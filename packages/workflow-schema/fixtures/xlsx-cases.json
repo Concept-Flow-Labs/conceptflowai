@@ -1,0 +1,1327 @@
+[
+  {
+    "name": "explicit worksheet and header selection",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_workbook_report",
+      "revision": 0,
+      "name": "Sales workbook report",
+      "description": "Read an explicitly selected worksheet and create a private report.",
+      "entry_node_id": "parse",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sales_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "sales_file"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "parse",
+          "type": "file.read_xlsx",
+          "type_version": "1.0.0",
+          "label": "Read sales worksheet",
+          "inputs": {
+            "artifact_id": {
+              "source": "input",
+              "pointer": "/sales_file"
+            }
+          },
+          "config": {
+            "required_columns": [
+              "region",
+              "product",
+              "revenue"
+            ],
+            "max_rows": 10000,
+            "sheet_name": "销售 Sales",
+            "header_row": 2
+          }
+        },
+        {
+          "id": "aggregate",
+          "type": "table.aggregate",
+          "type_version": "1.0.0",
+          "label": "Calculate revenue by region",
+          "inputs": {
+            "table_artifact": {
+              "source": "node",
+              "node_id": "parse",
+              "pointer": "/table_artifact"
+            }
+          },
+          "config": {
+            "group_by": [
+              "region"
+            ],
+            "metrics": [
+              {
+                "column": "revenue",
+                "operation": "sum",
+                "output": "revenue_total"
+              }
+            ],
+            "decimal_mode": "decimal",
+            "inline_metrics_required": true,
+            "null_policy": "reject",
+            "invalid_value_policy": "reject",
+            "max_output_rows": 1000,
+            "preview_rows": 20
+          }
+        },
+        {
+          "id": "pdf",
+          "type": "report.render_pdf",
+          "type_version": "1.0.0",
+          "label": "Create report PDF",
+          "inputs": {
+            "metrics": {
+              "source": "node",
+              "node_id": "aggregate",
+              "pointer": "/metrics"
+            }
+          },
+          "config": {
+            "template_id": "sales_digest_v1"
+          }
+        },
+        {
+          "id": "download",
+          "type": "artifact.output",
+          "type_version": "1.0.0",
+          "label": "Download report",
+          "inputs": {
+            "artifact_id": {
+              "source": "node",
+              "node_id": "pdf",
+              "pointer": "/artifact_id"
+            }
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "from": "parse",
+          "port": "success",
+          "to": "aggregate"
+        },
+        {
+          "from": "aggregate",
+          "port": "success",
+          "to": "pdf"
+        },
+        {
+          "from": "pdf",
+          "port": "success",
+          "to": "download"
+        }
+      ],
+      "connection_bindings": {},
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "report": {
+          "source": "node",
+          "node_id": "download",
+          "pointer": "/artifact_id"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "empty sheet",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_workbook_report",
+      "revision": 0,
+      "name": "Sales workbook report",
+      "description": "Read an explicitly selected worksheet and create a private report.",
+      "entry_node_id": "parse",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sales_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "sales_file"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "parse",
+          "type": "file.read_xlsx",
+          "type_version": "1.0.0",
+          "label": "Read sales worksheet",
+          "inputs": {
+            "artifact_id": {
+              "source": "input",
+              "pointer": "/sales_file"
+            }
+          },
+          "config": {
+            "required_columns": [
+              "region",
+              "product",
+              "revenue"
+            ],
+            "max_rows": 10000,
+            "sheet_name": "",
+            "header_row": 2
+          }
+        },
+        {
+          "id": "aggregate",
+          "type": "table.aggregate",
+          "type_version": "1.0.0",
+          "label": "Calculate revenue by region",
+          "inputs": {
+            "table_artifact": {
+              "source": "node",
+              "node_id": "parse",
+              "pointer": "/table_artifact"
+            }
+          },
+          "config": {
+            "group_by": [
+              "region"
+            ],
+            "metrics": [
+              {
+                "column": "revenue",
+                "operation": "sum",
+                "output": "revenue_total"
+              }
+            ],
+            "decimal_mode": "decimal",
+            "inline_metrics_required": true,
+            "null_policy": "reject",
+            "invalid_value_policy": "reject",
+            "max_output_rows": 1000,
+            "preview_rows": 20
+          }
+        },
+        {
+          "id": "pdf",
+          "type": "report.render_pdf",
+          "type_version": "1.0.0",
+          "label": "Create report PDF",
+          "inputs": {
+            "metrics": {
+              "source": "node",
+              "node_id": "aggregate",
+              "pointer": "/metrics"
+            }
+          },
+          "config": {
+            "template_id": "sales_digest_v1"
+          }
+        },
+        {
+          "id": "download",
+          "type": "artifact.output",
+          "type_version": "1.0.0",
+          "label": "Download report",
+          "inputs": {
+            "artifact_id": {
+              "source": "node",
+              "node_id": "pdf",
+              "pointer": "/artifact_id"
+            }
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "from": "parse",
+          "port": "success",
+          "to": "aggregate"
+        },
+        {
+          "from": "aggregate",
+          "port": "success",
+          "to": "pdf"
+        },
+        {
+          "from": "pdf",
+          "port": "success",
+          "to": "download"
+        }
+      ],
+      "connection_bindings": {},
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "report": {
+          "source": "node",
+          "node_id": "download",
+          "pointer": "/artifact_id"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "missing sheet",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_workbook_report",
+      "revision": 0,
+      "name": "Sales workbook report",
+      "description": "Read an explicitly selected worksheet and create a private report.",
+      "entry_node_id": "parse",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sales_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "sales_file"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "parse",
+          "type": "file.read_xlsx",
+          "type_version": "1.0.0",
+          "label": "Read sales worksheet",
+          "inputs": {
+            "artifact_id": {
+              "source": "input",
+              "pointer": "/sales_file"
+            }
+          },
+          "config": {
+            "required_columns": [
+              "region",
+              "product",
+              "revenue"
+            ],
+            "max_rows": 10000,
+            "header_row": 2
+          }
+        },
+        {
+          "id": "aggregate",
+          "type": "table.aggregate",
+          "type_version": "1.0.0",
+          "label": "Calculate revenue by region",
+          "inputs": {
+            "table_artifact": {
+              "source": "node",
+              "node_id": "parse",
+              "pointer": "/table_artifact"
+            }
+          },
+          "config": {
+            "group_by": [
+              "region"
+            ],
+            "metrics": [
+              {
+                "column": "revenue",
+                "operation": "sum",
+                "output": "revenue_total"
+              }
+            ],
+            "decimal_mode": "decimal",
+            "inline_metrics_required": true,
+            "null_policy": "reject",
+            "invalid_value_policy": "reject",
+            "max_output_rows": 1000,
+            "preview_rows": 20
+          }
+        },
+        {
+          "id": "pdf",
+          "type": "report.render_pdf",
+          "type_version": "1.0.0",
+          "label": "Create report PDF",
+          "inputs": {
+            "metrics": {
+              "source": "node",
+              "node_id": "aggregate",
+              "pointer": "/metrics"
+            }
+          },
+          "config": {
+            "template_id": "sales_digest_v1"
+          }
+        },
+        {
+          "id": "download",
+          "type": "artifact.output",
+          "type_version": "1.0.0",
+          "label": "Download report",
+          "inputs": {
+            "artifact_id": {
+              "source": "node",
+              "node_id": "pdf",
+              "pointer": "/artifact_id"
+            }
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "from": "parse",
+          "port": "success",
+          "to": "aggregate"
+        },
+        {
+          "from": "aggregate",
+          "port": "success",
+          "to": "pdf"
+        },
+        {
+          "from": "pdf",
+          "port": "success",
+          "to": "download"
+        }
+      ],
+      "connection_bindings": {},
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "report": {
+          "source": "node",
+          "node_id": "download",
+          "pointer": "/artifact_id"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "too long sheet",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_workbook_report",
+      "revision": 0,
+      "name": "Sales workbook report",
+      "description": "Read an explicitly selected worksheet and create a private report.",
+      "entry_node_id": "parse",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sales_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "sales_file"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "parse",
+          "type": "file.read_xlsx",
+          "type_version": "1.0.0",
+          "label": "Read sales worksheet",
+          "inputs": {
+            "artifact_id": {
+              "source": "input",
+              "pointer": "/sales_file"
+            }
+          },
+          "config": {
+            "required_columns": [
+              "region",
+              "product",
+              "revenue"
+            ],
+            "max_rows": 10000,
+            "sheet_name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "header_row": 2
+          }
+        },
+        {
+          "id": "aggregate",
+          "type": "table.aggregate",
+          "type_version": "1.0.0",
+          "label": "Calculate revenue by region",
+          "inputs": {
+            "table_artifact": {
+              "source": "node",
+              "node_id": "parse",
+              "pointer": "/table_artifact"
+            }
+          },
+          "config": {
+            "group_by": [
+              "region"
+            ],
+            "metrics": [
+              {
+                "column": "revenue",
+                "operation": "sum",
+                "output": "revenue_total"
+              }
+            ],
+            "decimal_mode": "decimal",
+            "inline_metrics_required": true,
+            "null_policy": "reject",
+            "invalid_value_policy": "reject",
+            "max_output_rows": 1000,
+            "preview_rows": 20
+          }
+        },
+        {
+          "id": "pdf",
+          "type": "report.render_pdf",
+          "type_version": "1.0.0",
+          "label": "Create report PDF",
+          "inputs": {
+            "metrics": {
+              "source": "node",
+              "node_id": "aggregate",
+              "pointer": "/metrics"
+            }
+          },
+          "config": {
+            "template_id": "sales_digest_v1"
+          }
+        },
+        {
+          "id": "download",
+          "type": "artifact.output",
+          "type_version": "1.0.0",
+          "label": "Download report",
+          "inputs": {
+            "artifact_id": {
+              "source": "node",
+              "node_id": "pdf",
+              "pointer": "/artifact_id"
+            }
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "from": "parse",
+          "port": "success",
+          "to": "aggregate"
+        },
+        {
+          "from": "aggregate",
+          "port": "success",
+          "to": "pdf"
+        },
+        {
+          "from": "pdf",
+          "port": "success",
+          "to": "download"
+        }
+      ],
+      "connection_bindings": {},
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "report": {
+          "source": "node",
+          "node_id": "download",
+          "pointer": "/artifact_id"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "zero header",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_workbook_report",
+      "revision": 0,
+      "name": "Sales workbook report",
+      "description": "Read an explicitly selected worksheet and create a private report.",
+      "entry_node_id": "parse",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sales_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "sales_file"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "parse",
+          "type": "file.read_xlsx",
+          "type_version": "1.0.0",
+          "label": "Read sales worksheet",
+          "inputs": {
+            "artifact_id": {
+              "source": "input",
+              "pointer": "/sales_file"
+            }
+          },
+          "config": {
+            "required_columns": [
+              "region",
+              "product",
+              "revenue"
+            ],
+            "max_rows": 10000,
+            "sheet_name": "销售 Sales",
+            "header_row": 0
+          }
+        },
+        {
+          "id": "aggregate",
+          "type": "table.aggregate",
+          "type_version": "1.0.0",
+          "label": "Calculate revenue by region",
+          "inputs": {
+            "table_artifact": {
+              "source": "node",
+              "node_id": "parse",
+              "pointer": "/table_artifact"
+            }
+          },
+          "config": {
+            "group_by": [
+              "region"
+            ],
+            "metrics": [
+              {
+                "column": "revenue",
+                "operation": "sum",
+                "output": "revenue_total"
+              }
+            ],
+            "decimal_mode": "decimal",
+            "inline_metrics_required": true,
+            "null_policy": "reject",
+            "invalid_value_policy": "reject",
+            "max_output_rows": 1000,
+            "preview_rows": 20
+          }
+        },
+        {
+          "id": "pdf",
+          "type": "report.render_pdf",
+          "type_version": "1.0.0",
+          "label": "Create report PDF",
+          "inputs": {
+            "metrics": {
+              "source": "node",
+              "node_id": "aggregate",
+              "pointer": "/metrics"
+            }
+          },
+          "config": {
+            "template_id": "sales_digest_v1"
+          }
+        },
+        {
+          "id": "download",
+          "type": "artifact.output",
+          "type_version": "1.0.0",
+          "label": "Download report",
+          "inputs": {
+            "artifact_id": {
+              "source": "node",
+              "node_id": "pdf",
+              "pointer": "/artifact_id"
+            }
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "from": "parse",
+          "port": "success",
+          "to": "aggregate"
+        },
+        {
+          "from": "aggregate",
+          "port": "success",
+          "to": "pdf"
+        },
+        {
+          "from": "pdf",
+          "port": "success",
+          "to": "download"
+        }
+      ],
+      "connection_bindings": {},
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "report": {
+          "source": "node",
+          "node_id": "download",
+          "pointer": "/artifact_id"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "header beyond bound",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_workbook_report",
+      "revision": 0,
+      "name": "Sales workbook report",
+      "description": "Read an explicitly selected worksheet and create a private report.",
+      "entry_node_id": "parse",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sales_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "sales_file"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "parse",
+          "type": "file.read_xlsx",
+          "type_version": "1.0.0",
+          "label": "Read sales worksheet",
+          "inputs": {
+            "artifact_id": {
+              "source": "input",
+              "pointer": "/sales_file"
+            }
+          },
+          "config": {
+            "required_columns": [
+              "region",
+              "product",
+              "revenue"
+            ],
+            "max_rows": 10000,
+            "sheet_name": "销售 Sales",
+            "header_row": 21
+          }
+        },
+        {
+          "id": "aggregate",
+          "type": "table.aggregate",
+          "type_version": "1.0.0",
+          "label": "Calculate revenue by region",
+          "inputs": {
+            "table_artifact": {
+              "source": "node",
+              "node_id": "parse",
+              "pointer": "/table_artifact"
+            }
+          },
+          "config": {
+            "group_by": [
+              "region"
+            ],
+            "metrics": [
+              {
+                "column": "revenue",
+                "operation": "sum",
+                "output": "revenue_total"
+              }
+            ],
+            "decimal_mode": "decimal",
+            "inline_metrics_required": true,
+            "null_policy": "reject",
+            "invalid_value_policy": "reject",
+            "max_output_rows": 1000,
+            "preview_rows": 20
+          }
+        },
+        {
+          "id": "pdf",
+          "type": "report.render_pdf",
+          "type_version": "1.0.0",
+          "label": "Create report PDF",
+          "inputs": {
+            "metrics": {
+              "source": "node",
+              "node_id": "aggregate",
+              "pointer": "/metrics"
+            }
+          },
+          "config": {
+            "template_id": "sales_digest_v1"
+          }
+        },
+        {
+          "id": "download",
+          "type": "artifact.output",
+          "type_version": "1.0.0",
+          "label": "Download report",
+          "inputs": {
+            "artifact_id": {
+              "source": "node",
+              "node_id": "pdf",
+              "pointer": "/artifact_id"
+            }
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "from": "parse",
+          "port": "success",
+          "to": "aggregate"
+        },
+        {
+          "from": "aggregate",
+          "port": "success",
+          "to": "pdf"
+        },
+        {
+          "from": "pdf",
+          "port": "success",
+          "to": "download"
+        }
+      ],
+      "connection_bindings": {},
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "report": {
+          "source": "node",
+          "node_id": "download",
+          "pointer": "/artifact_id"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "fractional header",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_workbook_report",
+      "revision": 0,
+      "name": "Sales workbook report",
+      "description": "Read an explicitly selected worksheet and create a private report.",
+      "entry_node_id": "parse",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sales_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "sales_file"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "parse",
+          "type": "file.read_xlsx",
+          "type_version": "1.0.0",
+          "label": "Read sales worksheet",
+          "inputs": {
+            "artifact_id": {
+              "source": "input",
+              "pointer": "/sales_file"
+            }
+          },
+          "config": {
+            "required_columns": [
+              "region",
+              "product",
+              "revenue"
+            ],
+            "max_rows": 10000,
+            "sheet_name": "销售 Sales",
+            "header_row": 1.5
+          }
+        },
+        {
+          "id": "aggregate",
+          "type": "table.aggregate",
+          "type_version": "1.0.0",
+          "label": "Calculate revenue by region",
+          "inputs": {
+            "table_artifact": {
+              "source": "node",
+              "node_id": "parse",
+              "pointer": "/table_artifact"
+            }
+          },
+          "config": {
+            "group_by": [
+              "region"
+            ],
+            "metrics": [
+              {
+                "column": "revenue",
+                "operation": "sum",
+                "output": "revenue_total"
+              }
+            ],
+            "decimal_mode": "decimal",
+            "inline_metrics_required": true,
+            "null_policy": "reject",
+            "invalid_value_policy": "reject",
+            "max_output_rows": 1000,
+            "preview_rows": 20
+          }
+        },
+        {
+          "id": "pdf",
+          "type": "report.render_pdf",
+          "type_version": "1.0.0",
+          "label": "Create report PDF",
+          "inputs": {
+            "metrics": {
+              "source": "node",
+              "node_id": "aggregate",
+              "pointer": "/metrics"
+            }
+          },
+          "config": {
+            "template_id": "sales_digest_v1"
+          }
+        },
+        {
+          "id": "download",
+          "type": "artifact.output",
+          "type_version": "1.0.0",
+          "label": "Download report",
+          "inputs": {
+            "artifact_id": {
+              "source": "node",
+              "node_id": "pdf",
+              "pointer": "/artifact_id"
+            }
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "from": "parse",
+          "port": "success",
+          "to": "aggregate"
+        },
+        {
+          "from": "aggregate",
+          "port": "success",
+          "to": "pdf"
+        },
+        {
+          "from": "pdf",
+          "port": "success",
+          "to": "download"
+        }
+      ],
+      "connection_bindings": {},
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "report": {
+          "source": "node",
+          "node_id": "download",
+          "pointer": "/artifact_id"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "boolean header",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_workbook_report",
+      "revision": 0,
+      "name": "Sales workbook report",
+      "description": "Read an explicitly selected worksheet and create a private report.",
+      "entry_node_id": "parse",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sales_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "sales_file"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "parse",
+          "type": "file.read_xlsx",
+          "type_version": "1.0.0",
+          "label": "Read sales worksheet",
+          "inputs": {
+            "artifact_id": {
+              "source": "input",
+              "pointer": "/sales_file"
+            }
+          },
+          "config": {
+            "required_columns": [
+              "region",
+              "product",
+              "revenue"
+            ],
+            "max_rows": 10000,
+            "sheet_name": "销售 Sales",
+            "header_row": true
+          }
+        },
+        {
+          "id": "aggregate",
+          "type": "table.aggregate",
+          "type_version": "1.0.0",
+          "label": "Calculate revenue by region",
+          "inputs": {
+            "table_artifact": {
+              "source": "node",
+              "node_id": "parse",
+              "pointer": "/table_artifact"
+            }
+          },
+          "config": {
+            "group_by": [
+              "region"
+            ],
+            "metrics": [
+              {
+                "column": "revenue",
+                "operation": "sum",
+                "output": "revenue_total"
+              }
+            ],
+            "decimal_mode": "decimal",
+            "inline_metrics_required": true,
+            "null_policy": "reject",
+            "invalid_value_policy": "reject",
+            "max_output_rows": 1000,
+            "preview_rows": 20
+          }
+        },
+        {
+          "id": "pdf",
+          "type": "report.render_pdf",
+          "type_version": "1.0.0",
+          "label": "Create report PDF",
+          "inputs": {
+            "metrics": {
+              "source": "node",
+              "node_id": "aggregate",
+              "pointer": "/metrics"
+            }
+          },
+          "config": {
+            "template_id": "sales_digest_v1"
+          }
+        },
+        {
+          "id": "download",
+          "type": "artifact.output",
+          "type_version": "1.0.0",
+          "label": "Download report",
+          "inputs": {
+            "artifact_id": {
+              "source": "node",
+              "node_id": "pdf",
+              "pointer": "/artifact_id"
+            }
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "from": "parse",
+          "port": "success",
+          "to": "aggregate"
+        },
+        {
+          "from": "aggregate",
+          "port": "success",
+          "to": "pdf"
+        },
+        {
+          "from": "pdf",
+          "port": "success",
+          "to": "download"
+        }
+      ],
+      "connection_bindings": {},
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "report": {
+          "source": "node",
+          "node_id": "download",
+          "pointer": "/artifact_id"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  }
+]

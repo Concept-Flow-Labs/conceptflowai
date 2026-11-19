@@ -208,6 +208,49 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# JavaScript workspaces and local developer tooling
+node_modules/
+.pnpm-store/
+.tools/
+.env.*
+!/.env.example
+!/.env.migrations.example
+!/.env.artifacts.example
+!/.env.runtime.example
+!/.env.planning.example
+!/.env.delivery.example
+!/.env.scheduler.example
+!/.env.connections.example
+!/.env.operations.example
+
+# Local credentials and cloud state (public examples belong outside these paths)
+/.aws/
+/.azure/
+/.ssh/
+/.kube/
+/.config/gcloud/
+/.secrets/
+/*.key
+/*.p12
+/*.pfx
+/id_rsa
+/id_ecdsa
+/id_ed25519
+
+# Operating-system files and editor-local state; shared editor settings stay public
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/shelf/
+.idea/httpRequests/
+.vscode/*.local.json
+
 # Ruff stuff:
 .ruff_cache/
 
@@ -221,3 +264,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Generated PDF visual QA output
+output/pdf/
+tmp/pdfs/
+
+# Browser build and test caches
+apps/web/dist/
+apps/web/.vite/
+apps/web/coverage/
+playwright-report/
+test-results/
+blob-report/
+junit.xml

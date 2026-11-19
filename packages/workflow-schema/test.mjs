@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import test from 'node:test';
+import {validateWorkflow} from './validate.mjs';
+
+const fixture = JSON.parse(await readFile(new URL('./fixtures/sales-report.valid.json', import.meta.url), 'utf8'));
+const rejectionCases = JSON.parse(await readFile(new URL('./fixtures/rejection-cases.json', import.meta.url), 'utf8'));
+test('shared golden report document satisfies the authoritative schema', () => {
+  assert.equal(validateWorkflow(fixture).valid, true);
+});
+test('distinct aggregate output names remain valid', () => {
+  const document = structuredClone(fixture);
+  document.nodes[1].config.metrics.push({column: 'revenue', operation: 'average', output: 'revenue_average'});
+  assert.equal(validateWorkflow(document).valid, true);
+});
+for (const {name, path, value} of rejectionCases) {
+  test(`shared rejection corpus: ${name}`, () => {
+    const document = structuredClone(fixture);
+    const parent = path.slice(0, -1).reduce((current, key) => current[key], document);
+    parent[path.at(-1)] = value;
+    assert.equal(validateWorkflow(document).valid, false);
+  });
+}
+for (const [label, mutate] of [
+  ['unsupported graph schema', doc => {doc.graph_schema_version = '2.0';}],
+  ['unsupported node implementation', doc => {doc.nodes[0].type = 'python.custom';}],
+  ['unsupported node version', doc => {doc.nodes[0].type_version = '2.0.0';}],
+  ['invalid node configuration', doc => {doc.nodes[0].config.max_rows = 10001;}],
+  ['missing node input', doc => {doc.nodes[0].inputs = {};}],
+  ['unknown document property', doc => {doc.credentials = 'secret';}],
+  ['excessive retry limit', doc => {doc.policy.max_attempts = 4;}],
+  ['custom expression in binding', doc => {doc.nodes[0].inputs.artifact_id = {source: 'expression', code: 'process.exit()'};}],
+  ['malformed JSON pointer', doc => {doc.nodes[0].inputs.artifact_id.pointer = '/bad~2name';}],
+  ['arbitrary system secret', doc => {doc.nodes[0].inputs.artifact_id = {source: 'system', key: 'api_key'};}],
+  ['extra edges beyond limit', doc => {doc.edges = Array.from({length: 201}, () => ({from: 'parse', port: 'success', to: 'aggregate'}));}],
+]) {
+  test(`rejects ${label}`, () => {
+    const document = structuredClone(fixture);
+    mutate(document);
+    assert.equal(validateWorkflow(document).valid, false);
+  });
+}
+
+const advancedCases = JSON.parse(await readFile(new URL('./fixtures/advanced-cases.json', import.meta.url), 'utf8'));
+for (const {name, document, valid, codes} of advancedCases) {
+  test(`shared advanced contract: ${name}`, () => {
+    const result = validateWorkflow(document);
+    assert.equal(result.valid, valid, JSON.stringify(result.issues));
+    const actual = new Set(result.issues.map(issue => issue.code));
+    for (const code of codes) assert.ok(actual.has(code), `Expected ${code}; received ${[...actual]}`);
+  });
+}
+
+for (const [label, mutate] of [
+  ['non-finite numbers', doc => {doc.ui = {value: Number.POSITIVE_INFINITY};}],
+  ['non-JSON undefined values', doc => {doc.ui = {value: undefined};}],
+  ['circular object values', doc => {doc.ui = {}; doc.ui.parent = doc.ui;}],
+  ['unpaired Unicode surrogate', doc => {doc.name = '\ud800';}],
+  ['oversized documents', doc => {doc.description = 'x'.repeat(1_048_577);}],
+  ['sparse non-JSON array values', doc => {doc.ui = {values: new Array(3)};}],
+  ['remote input schema references', doc => {doc.input_schema.properties.sales_file = {$ref: 'https://example.com/private'};}],
+  ['nonlinear ordinary fork', doc => {doc.edges.push({from: 'parse', port: 'success', to: 'pdf'});}],
+  ['unknown edge producer', doc => {doc.edges[0].from = 'missing';}],
+  ['duplicate node IDs', doc => {doc.nodes[1].id = doc.nodes[0].id;}],
+  ['non-dominating self input', doc => {doc.nodes[0].inputs.artifact_id = {source: 'node', node_id: 'parse', pointer: '/table_artifact'};}],
+  ['missing required input pointer', doc => {doc.nodes[0].inputs.artifact_id.pointer = '/missing';}],
+]) {
+  test(`bounded semantic admission rejects ${label}`, () => {
+    const document = structuredClone(fixture);
+    mutate(document);
+    assert.equal(validateWorkflow(document).valid, false);
+  });
+}
+
+test('non-JSON getter properties are rejected without invoking them', () => {
+  const document = structuredClone(fixture);
+  let calls = 0;
+  document.ui = {};
+  Object.defineProperty(document.ui, 'value', {enumerable: true, get() {calls += 1; return 'unsafe';}});
+  assert.equal(validateWorkflow(document).valid, false);
+  assert.equal(calls, 0);
+});
+
+test('non-JSON hidden serializer hooks are rejected without invocation', () => {
+  const document = structuredClone(fixture);
+  let calls = 0;
+  document.ui = {};
+  Object.defineProperty(document.ui, 'toJSON', {value() {calls += 1; return {};}});
+  assert.equal(validateWorkflow(document).valid, false);
+  assert.equal(calls, 0);
+});
+
+
+const xlsxCases = JSON.parse(await readFile(new URL('./fixtures/xlsx-cases.json', import.meta.url), 'utf8'));
+for (const {name, document, valid, codes} of xlsxCases) {
+  test(`shared XLSX source contract: ${name}`, () => {
+    const result = validateWorkflow(document);
+    assert.equal(result.valid, valid, JSON.stringify(result.issues));
+    const actual = new Set(result.issues.map(issue => issue.code));
+    for (const code of codes) assert.ok(actual.has(code));
+  });
+}
+
+const aggregationCases = JSON.parse(await readFile(new URL('./fixtures/aggregation-cases.json', import.meta.url), 'utf8'));
+for (const {name, updates, valid, codes} of aggregationCases) {
+  test(`shared versioned aggregation contract: ${name}`, () => {
+    const document = structuredClone(fixture);
+    for (const {path, value} of updates) {
+      const parent = path.slice(0, -1).reduce((current, key) => current[key], document);
+      parent[path.at(-1)] = structuredClone(value);
+    }
+    const result = validateWorkflow(document);
+    assert.equal(result.valid, valid, JSON.stringify(result.issues));
+    const actual = new Set(result.issues.map(issue => issue.code));
+    for (const code of codes) assert.ok(actual.has(code), `Expected ${code}; received ${[...actual]}`);
+  });
+}
+
+const filteredFixture = JSON.parse(await readFile(new URL('./fixtures/filtered-sales-report.valid.json', import.meta.url), 'utf8'));
+const filterCases = JSON.parse(await readFile(new URL('./fixtures/filter-cases.json', import.meta.url), 'utf8'));
+for (const {name, document, valid, codes} of filterCases) {
+  test(`shared table.filter workflow contract: ${name}`, () => {
+    const result = validateWorkflow(document);
+    assert.equal(result.valid, valid, JSON.stringify(result.issues));
+    const actual = new Set(result.issues.map(issue => issue.code));
+    for (const code of codes) assert.ok(actual.has(code), `Expected ${code}; received ${[...actual]}`);
+  });
+}
+
+const filterConfigCases = JSON.parse(await readFile(new URL('../../docs/contracts/table-filter-v1.cases.json', import.meta.url), 'utf8'));
+for (const {id, config, valid} of filterConfigCases.cases) {
+  test(`active table.filter configuration contract: ${id}`, () => {
+    const document = structuredClone(filteredFixture);
+    document.nodes[1].config = structuredClone(config);
+    if (valid) {
+      document.nodes[0].config.required_columns = [...new Set([
+        'region', 'product', 'revenue', ...config.predicates.map(predicate => predicate.column),
+      ])];
+    }
+    const result = validateWorkflow(document);
+    assert.equal(result.valid, valid, JSON.stringify(result.issues));
+  });
+}

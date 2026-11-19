@@ -1,0 +1,247 @@
+UV ?= uv
+PNPM ?= pnpm
+DOCKER ?= docker
+API_PORT ?= 8000
+COMPOSE = $(DOCKER) compose -f infra/compose/development.yml
+UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
+UV_PYTHON_INSTALL_DIR ?= $(CURDIR)/.cache/uv/python
+export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
+
+.PHONY: connection-worker connection-once help bootstrap bootstrap-python bootstrap-node dev-up identity-up objectstore-up dev-down db-roles migrate dev-api dev-web check-web build-web artifact-worker artifact-scan-once artifacts-cleanup runtime-worker runtime-once runtime-reconcile runtime-dispatch planning-worker planning-once planning-reconcile planning-purge delivery-worker delivery-once delivery-reconcile lint format typecheck test test-unit test-contracts test-js-contracts test-integration test-oidc generate-contracts check-contract-drift check build compose-check
+.PHONY: scheduler-setup scheduler-worker scheduler-once
+.PHONY: plan-integration-isolated test-integration-isolated test-integration-harness
+.PHONY: operations-help
+.PHONY: eval-ai-fixtures eval-ai-live backup-check restore-drill
+AI_PROVIDER ?= openai
+AI_MODEL ?= gpt-6-luna
+AI_EVAL_ARGS ?=
+RESTORE_ARGS ?=
+
+help:
+	@printf '%s\n' \
+	  'bootstrap         Install locked Python and Node dependencies (requires uv/pnpm)' \
+	  'dev-up/dev-down   Start/stop PostgreSQL, Redis and private object storage; retain data' \
+	  'objectstore-up    Start and provision the versioned private object store' \
+	  'identity-up       Start dependencies and the optional local Keycloak provider' \
+	  'db-roles          Provision the restricted local application database role' \
+	  'migrate           Apply migrations with the separate migration principal' \
+	  'dev-api           Start the development API on localhost:8000' \
+	  'dev-web           Start the browser app on 8000; API uses API_PORT=8001' \
+	  'check-web         Check browser lint/types/tests and API-type drift' \
+	  'build-web         Build the production browser assets' \
+	  'artifact-worker   Run the separate artifact validation worker' \
+	  'artifact-scan-once Process one pending artifact validation job' \
+	  'artifacts-cleanup Expire metadata and collect eligible orphan object versions' \
+	  'runtime-worker   Run the separate durable linear runtime worker' \
+	  'runtime-once     Process one eligible runtime step' \
+	  'runtime-reconcile Recover expired leases, cancellations and missed wakeups' \
+	  'runtime-dispatch Dispatch pending identifier-only outbox wakeups' \
+	  'scheduler-setup Generate private credentials for the two restricted local scheduler roles' \
+	  'scheduler-worker Admit recurring reports with explicit fresh-input collections' \
+	  'scheduler-once  Process one bounded due-binding batch' \
+	  'connection-worker/connection-once Import reviewed read-only mailbox sources' \
+	  'operations-help  Inspect the explicit local erasure operator commands' \
+	  'planning-worker  Process bounded AI planning jobs with the separate worker role' \
+	  'planning-once    Process one eligible planning job' \
+	  'planning-reconcile/planning-purge Recover leases / purge expired private prompts' \
+	  'delivery-worker  Process approved post-run report notices with a restricted role' \
+	  'delivery-once    Process one eligible delivery or read-only reconciliation' \
+	  'delivery-reconcile Recover expired delivery leases without blind resend' \
+	  'eval-ai-fixtures Run deterministic synthetic planning corpus checks' \
+	  'eval-ai-live      Preview bounded synthetic provider evaluation; AI_EVAL_ARGS=--execute opts in' \
+	  'backup-check      Check a supplied BACKUP_MANIFEST; external recovery gates remain explicit' \
+	  'restore-drill     Preview isolated metadata/native-object recovery; RESTORE_ARGS=--execute opts in' \
+	  'lint/typecheck    Check formatting, lint rules and Python types' \
+	  'format            Apply Python formatting' \
+	  'test-unit         Run isolated API/config/domain tests' \
+	  'test-security     Run targeted security checks and disposable SQL/Redis acceptance' \
+	  'test-runtime-faults Run bounded child/recovery checks and disposable SQL/Redis acceptance' \
+	  'test-contracts    Validate shared fixtures in Python and JavaScript' \
+	  'generate-contracts Generate TypeScript from the shared JSON Schema' \
+	  'test-integration  Test real dependencies (requires dev-up)' \
+	  'plan-integration-isolated Preview disposable Linux integration resources; no Docker actions' \
+	  'test-integration-isolated Run the reviewed isolated harness; never uses dev services' \
+	  'test-oidc         Test real local Keycloak sign-in (requires identity-up)' \
+	  'check             Run lint, types and isolated tests' \
+	  'build             Build the API container image' \
+	  'compose-check     Validate the development Compose configuration'
+
+bootstrap: bootstrap-python bootstrap-node
+
+bootstrap-python:
+	@command -v $(UV) >/dev/null || { printf '%s\n' 'Install uv as documented in README.md, then retry make bootstrap.' >&2; exit 1; }
+	$(UV) sync --locked
+
+bootstrap-node:
+	@command -v node >/dev/null || { printf '%s\n' 'Install Node.js 22.15.0 as documented in README.md.' >&2; exit 1; }
+	@command -v $(PNPM) >/dev/null || { printf '%s\n' 'Install pnpm 10.11.0 as documented in README.md.' >&2; exit 1; }
+	$(PNPM) install --frozen-lockfile
+
+dev-up:
+	$(COMPOSE) up -d --wait
+
+identity-up:
+	$(COMPOSE) --profile identity up -d --wait
+
+objectstore-up:
+	$(COMPOSE) up -d --wait objectstore objectstore-init
+
+dev-down:
+	$(COMPOSE) --profile identity down
+
+db-roles:
+	$(COMPOSE) exec -T postgres psql -U conceptflowai -d conceptflowai -v ON_ERROR_STOP=1 < infra/compose/initdb/010-roles.sql
+
+migrate:
+	$(UV) run --locked alembic upgrade head
+
+dev-api:
+	$(UV) run --locked uvicorn conceptflowai.api.app:create_app --factory --host 127.0.0.1 --port $(API_PORT) --no-proxy-headers --reload
+
+dev-web:
+	$(PNPM) --filter @conceptflowai/web dev
+
+check-web:
+	$(PNPM) --filter @conceptflowai/web format:check
+	$(PNPM) --filter @conceptflowai/web lint
+	$(PNPM) --filter @conceptflowai/web typecheck
+	$(PNPM) --filter @conceptflowai/web test
+	$(PNPM) --filter @conceptflowai/web generate:api:check
+
+build-web:
+	$(PNPM) --filter @conceptflowai/web build
+
+artifact-worker:
+	$(UV) run --locked python -m conceptflowai.artifacts.worker
+
+artifact-scan-once:
+	$(UV) run --locked python -m conceptflowai.artifacts.worker --once
+
+artifacts-cleanup:
+	$(UV) run --locked python -m conceptflowai.artifacts.worker --cleanup-once
+
+runtime-worker:
+	$(UV) run --locked python -m conceptflowai.runtime.worker
+
+scheduler-worker:
+	$(UV) run --locked python -m conceptflowai.scheduling.worker
+
+scheduler-setup:
+	$(UV) run --locked python -m conceptflowai.scheduling.setup
+
+scheduler-once:
+	$(UV) run --locked python -m conceptflowai.scheduling.worker --once
+
+connection-worker:
+	$(UV) run --locked python -m conceptflowai.connections.worker
+
+connection-once:
+	$(UV) run --locked python -m conceptflowai.connections.worker --once
+
+operations-help:
+	$(UV) run --locked python -m conceptflowai.operations.operator --help
+
+eval-ai-fixtures:
+	$(UV) run --locked pytest tests/unit/test_planning_evaluation.py tests/unit/test_planning_live_evaluation.py
+
+eval-ai-live:
+	$(UV) run --locked python -m conceptflowai.planning.live_evaluation --provider $(AI_PROVIDER) --model $(AI_MODEL) $(AI_EVAL_ARGS)
+
+backup-check:
+	@test -n "$(BACKUP_MANIFEST)" || { printf '%s\n' 'Set BACKUP_MANIFEST to the reviewed manifest path.' >&2; exit 1; }
+	$(UV) run --locked python -m conceptflowai.operations.backup "$(BACKUP_MANIFEST)"
+
+restore-drill:
+	$(UV) run --locked python -m conceptflowai.operations.metadata_restore $(RESTORE_ARGS)
+
+runtime-once:
+	$(UV) run --locked python -m conceptflowai.runtime.worker --once
+
+runtime-reconcile:
+	$(UV) run --locked python -m conceptflowai.runtime.worker --reconcile-once
+
+runtime-dispatch:
+	$(UV) run --locked python -m conceptflowai.runtime.worker --dispatch-once
+
+planning-worker:
+	$(UV) run --locked python -m conceptflowai.planning.worker
+
+planning-once:
+	$(UV) run --locked python -m conceptflowai.planning.worker --once
+
+planning-reconcile:
+	$(UV) run --locked python -m conceptflowai.planning.worker --reconcile-once
+
+planning-purge:
+	$(UV) run --locked python -m conceptflowai.planning.worker --purge-once
+
+delivery-worker:
+	$(UV) run --locked python -m conceptflowai.delivery.worker
+
+delivery-once:
+	$(UV) run --locked python -m conceptflowai.delivery.worker --once
+
+delivery-reconcile:
+	$(UV) run --locked python -m conceptflowai.delivery.worker --reconcile-once
+
+lint:
+	$(UV) run --locked ruff check .
+	$(UV) run --locked ruff format --check .
+
+format:
+	$(UV) run --locked ruff format .
+
+typecheck:
+	$(UV) run --locked mypy src tests migrations
+
+test:
+	$(UV) run --locked pytest -m 'not integration'
+
+test-unit:
+	$(UV) run --locked pytest tests/unit
+
+test-contracts: test-js-contracts
+	$(UV) run --locked pytest tests/contracts
+
+test-js-contracts:
+	$(PNPM) test:contracts
+
+generate-contracts:
+	$(PNPM) generate:contracts
+
+check-contract-drift:
+	$(PNPM) --filter @conceptflowai/workflow-schema generate:check
+
+test-integration:
+	CFA_REQUIRE_INTEGRATION=1 $(UV) run --locked pytest tests/integration -m 'integration and not oidc'
+
+plan-integration-isolated:
+	$(UV) run --locked python infra/testing/isolated_integration.py
+
+test-integration-isolated:
+	$(UV) run --locked python infra/testing/isolated_integration.py --run
+
+test-integration-harness:
+	$(UV) run --locked python infra/testing/test_harness.py
+
+test-oidc:
+	CFA_REQUIRE_INTEGRATION=1 CFA_TEST_OIDC=1 $(UV) run --locked pytest tests/integration/test_local_oidc.py -m oidc
+
+check: lint typecheck test test-js-contracts check-contract-drift check-web
+
+build:
+	$(DOCKER) build -f infra/images/api.Dockerfile -t conceptflowai-api:dev .
+
+compose-check:
+	$(COMPOSE) --profile identity config --quiet
+
+# Fixed coverage selections followed by the disposable PostgreSQL/Redis profile.
+# These never run integration cleanup against existing development services.
+.PHONY: test-runtime-faults test-security
+test-runtime-faults:
+	$(UV) run --locked pytest -q tests/unit/test_runtime_process_cleanup.py tests/unit/test_runtime_worker.py tests/unit/test_runtime_worker_io.py tests/unit/test_runtime_transport.py tests/unit/test_delivery_worker.py tests/unit/test_connection_worker.py tests/unit/test_xlsx_runtime_isolation.py
+	$(UV) run --locked python infra/testing/isolated_integration.py --run --profile database
+
+test-security:
+	$(UV) run --locked pytest -q tests/unit/test_oidc.py tests/unit/test_workflow_documents.py tests/unit/test_runtime_kernel.py tests/unit/test_connection_broker.py tests/unit/test_delivery_domain.py tests/unit/test_planning_prompts.py tests/unit/test_planning_providers.py
+	$(UV) run --locked python infra/testing/isolated_integration.py --run --profile database

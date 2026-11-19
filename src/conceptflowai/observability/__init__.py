@@ -1,0 +1,1 @@
+"""Safe operational telemetry primitives."""

@@ -1,0 +1,1082 @@
+{
+  "manifest_schema_version": "1.0",
+  "profile": "linear_report_contract_v1",
+  "nodes": [
+    {
+      "type": "file.read_csv",
+      "type_version": "1.0.0",
+      "label": "Read sales CSV",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "trusted_io",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "artifact_id"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "table_artifact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "table_artifact"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "required_columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "max_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "required_columns",
+          "max_rows"
+        ],
+        "additionalProperties": false
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [
+        "artifact.read",
+        "artifact.write"
+      ],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 60,
+      "test_behavior": "pure_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
+      "type": "table.filter",
+      "type_version": "1.0.0",
+      "label": "Filter table rows",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "trusted_compute",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table_artifact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "table_artifact"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "table_artifact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "input_row_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "matched_row_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "excluded_row_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "table_artifact",
+          "input_row_count",
+          "matched_row_count",
+          "excluded_row_count"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "all",
+              "any"
+            ]
+          },
+          "predicates": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/text_predicate"
+                },
+                {
+                  "$ref": "#/$defs/decimal_predicate"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "predicates"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "text_predicate": {
+            "type": "object",
+            "properties": {
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+              },
+              "type": {
+                "type": "string",
+                "const": "text"
+              },
+              "operator": {
+                "type": "string",
+                "enum": [
+                  "eq",
+                  "ne",
+                  "contains"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 10000
+              }
+            },
+            "required": [
+              "column",
+              "type",
+              "operator",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "decimal_predicate": {
+            "type": "object",
+            "properties": {
+              "column": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+              },
+              "type": {
+                "type": "string",
+                "const": "decimal"
+              },
+              "operator": {
+                "type": "string",
+                "enum": [
+                  "eq",
+                  "ne",
+                  "lt",
+                  "lte",
+                  "gt",
+                  "gte"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[+-]?0*[0-9]{1,40}(?:\\.[0-9]{1,25})?$(?![\\s\\S])"
+              }
+            },
+            "required": [
+              "column",
+              "type",
+              "operator",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [
+        "artifact.read",
+        "artifact.write"
+      ],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 60,
+      "test_behavior": "pure_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
+      "type": "table.aggregate",
+      "type_version": "1.0.0",
+      "label": "Calculate grouped totals",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "trusted_compute",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table_artifact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "table_artifact"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "table_artifact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "table_artifact",
+          "metrics"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "group_by": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "operation": {
+                  "enum": [
+                    "sum",
+                    "count",
+                    "min",
+                    "max",
+                    "average"
+                  ]
+                },
+                "output": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "column",
+                "operation",
+                "output"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "decimal_mode": {
+            "const": "decimal"
+          },
+          "inline_metrics_required": {
+            "const": true
+          },
+          "null_policy": {
+            "const": "reject"
+          },
+          "invalid_value_policy": {
+            "const": "reject"
+          },
+          "max_output_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "preview_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "group_by",
+          "metrics",
+          "decimal_mode",
+          "inline_metrics_required",
+          "null_policy",
+          "invalid_value_policy",
+          "max_output_rows",
+          "preview_rows"
+        ],
+        "additionalProperties": false
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [
+        "artifact.read",
+        "artifact.write"
+      ],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 60,
+      "test_behavior": "pure_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
+      "type": "report.render_pdf",
+      "type_version": "1.0.0",
+      "label": "Create sales report PDF",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "trusted_compute",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "metrics"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "artifact_id"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "const": "sales_digest_v1"
+          }
+        },
+        "required": [
+          "template_id"
+        ],
+        "additionalProperties": false
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [
+        "artifact.write"
+      ],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 60,
+      "test_behavior": "pure_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
+      "type": "artifact.output",
+      "type_version": "1.0.0",
+      "label": "Download report",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "trusted_compute",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "artifact_id"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "artifact_id"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [
+        "artifact.read"
+      ],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 60,
+      "test_behavior": "pure_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
+      "type": "logic.if",
+      "type_version": "1.0.0",
+      "label": "Choose a branch",
+      "status": "contract_only",
+      "enabled_for_execution": false,
+      "implementation_digest": null,
+      "execution_class": "control",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "selected_port": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
+          }
+        },
+        "required": [
+          "selected_port"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "condition",
+          "merge_node_id"
+        ],
+        "properties": {
+          "condition": {
+            "$ref": "#/$defs/condition"
+          },
+          "merge_node_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$"
+          }
+        },
+        "$defs": {
+          "identifier": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$"
+          },
+          "pointer": {
+            "type": "string",
+            "maxLength": 1000,
+            "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+          },
+          "binding": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "value"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "literal"
+                  },
+                  "value": {}
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "pointer"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "input"
+                  },
+                  "pointer": {
+                    "$ref": "#/$defs/pointer"
+                  },
+                  "optional": {
+                    "const": true
+                  },
+                  "default": {}
+                },
+                "dependentRequired": {
+                  "optional": [
+                    "default"
+                  ],
+                  "default": [
+                    "optional"
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "node_id",
+                  "pointer"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "node"
+                  },
+                  "node_id": {
+                    "$ref": "#/$defs/identifier"
+                  },
+                  "pointer": {
+                    "$ref": "#/$defs/pointer"
+                  },
+                  "optional": {
+                    "const": true
+                  },
+                  "default": {}
+                },
+                "dependentRequired": {
+                  "optional": [
+                    "default"
+                  ],
+                  "default": [
+                    "optional"
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "key"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "system"
+                  },
+                  "key": {
+                    "enum": [
+                      "run_id",
+                      "scheduled_occurrence_time"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "pointer"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "iteration"
+                  },
+                  "pointer": {
+                    "$ref": "#/$defs/pointer"
+                  }
+                }
+              }
+            ]
+          },
+          "condition": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "left",
+                  "right"
+                ],
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "eq",
+                      "ne",
+                      "lt",
+                      "lte",
+                      "gt",
+                      "gte",
+                      "contains"
+                    ]
+                  },
+                  "left": {
+                    "$ref": "#/$defs/binding"
+                  },
+                  "right": {
+                    "$ref": "#/$defs/binding"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "args"
+                ],
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "and",
+                      "or"
+                    ]
+                  },
+                  "args": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 20,
+                    "items": {
+                      "$ref": "#/$defs/condition"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "arg"
+                ],
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "not"
+                    ]
+                  },
+                  "arg": {
+                    "$ref": "#/$defs/condition"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "value"
+                ],
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "exists"
+                    ]
+                  },
+                  "value": {
+                    "$ref": "#/$defs/binding"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "control_ports": [
+        "true",
+        "false"
+      ],
+      "required_capabilities": [],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 1,
+      "test_behavior": "contract_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
+      "type": "logic.merge",
+      "type_version": "1.0.0",
+      "label": "Merge the selected branch",
+      "status": "contract_only",
+      "enabled_for_execution": false,
+      "implementation_digest": null,
+      "execution_class": "control",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "true_value": {},
+          "false_value": {}
+        },
+        "required": [
+          "true_value",
+          "false_value"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "value": {}
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "branch_node_id",
+          "value_schema"
+        ],
+        "properties": {
+          "branch_node_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$"
+          },
+          "value_schema": {
+            "type": "object"
+          }
+        }
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 1,
+      "test_behavior": "contract_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
+      "type": "file.read_xlsx",
+      "type_version": "1.0.0",
+      "label": "Read Excel worksheet",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "trusted_io",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "artifact_id"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "table_artifact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "table_artifact"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "required_columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "max_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "sheet_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 31
+          },
+          "header_row": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "required_columns",
+          "max_rows",
+          "sheet_name",
+          "header_row"
+        ],
+        "additionalProperties": false
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [
+        "artifact.read",
+        "artifact.write"
+      ],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 60,
+      "test_behavior": "pure_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
+      "type": "table.aggregate",
+      "type_version": "1.1.0",
+      "label": "Calculate totals",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "trusted_compute",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table_artifact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "table_artifact"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "table_artifact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "table_artifact",
+          "metrics"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "group_by": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 0,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "operation": {
+                  "enum": [
+                    "sum",
+                    "count",
+                    "min",
+                    "max",
+                    "average",
+                    "count_nonempty"
+                  ]
+                },
+                "output": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "column",
+                "operation",
+                "output"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "decimal_mode": {
+            "const": "decimal"
+          },
+          "inline_metrics_required": {
+            "const": true
+          },
+          "null_policy": {
+            "const": "reject"
+          },
+          "invalid_value_policy": {
+            "const": "reject"
+          },
+          "max_output_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "preview_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "group_by",
+          "metrics",
+          "decimal_mode",
+          "inline_metrics_required",
+          "null_policy",
+          "invalid_value_policy",
+          "max_output_rows",
+          "preview_rows"
+        ],
+        "additionalProperties": false
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [
+        "artifact.read",
+        "artifact.write"
+      ],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 60,
+      "test_behavior": "pure_only",
+      "implementation_digest_source": "server_registry"
+    }
+  ]
+}

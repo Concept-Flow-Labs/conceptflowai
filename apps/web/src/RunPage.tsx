@@ -1,0 +1,576 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useParams } from "react-router-dom";
+import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
+import {
+  activeRun,
+  errorLocation,
+  failureMessage,
+  filterCounts,
+  filterFailureMessage,
+  type FilterCounts,
+  mutate,
+  reportArtifact,
+  reportMetricStep,
+  request,
+  type Artifact,
+  type Run,
+  type Step,
+  type StepDetail,
+  type Revision,
+  type Workflow,
+} from "./api";
+import { useWorkspace } from "./App";
+import { ErrorNotice, Loading, PageHeading, shortDate, Status } from "./ui";
+import { stepPollingInterval } from "./queryPolicy";
+import { RunDelivery } from "./RunDelivery";
+
+export function RunPage() {
+  const { runId = "" } = useParams();
+  return <RunDetails key={runId} runId={runId} />;
+}
+
+function RunDetails({ runId }: { runId: string }) {
+  const { session, setWorkspace } = useWorkspace();
+  const client = useQueryClient();
+  const [downloadError, setDownloadError] = useState<unknown>(null);
+  const [downloading, setDownloading] = useState(false);
+  const run = useQuery({
+    queryKey: ["run", runId],
+    queryFn: () => request<Run>(`/api/v1/runs/${runId}`),
+    refetchInterval: (query) =>
+      query.state.data && activeRun(query.state.data.value.state)
+        ? 1500
+        : false,
+  });
+  const workflow = useQuery({
+    queryKey: ["workflow", run.data?.value.workflow_id],
+    enabled: !!run.data,
+    queryFn: async () =>
+      (
+        await request<Workflow>(
+          `/api/v1/workflows/${run.data?.value.workflow_id}`,
+        )
+      ).value,
+  });
+  const revision = useQuery({
+    queryKey: [
+      "revision",
+      run.data?.value.workflow_id,
+      run.data?.value.revision,
+    ],
+    enabled: !!run.data,
+    queryFn: async () =>
+      (
+        await request<Revision>(
+          `/api/v1/workflows/${run.data?.value.workflow_id}/revisions/${run.data?.value.revision}`,
+        )
+      ).value,
+  });
+  const definition = revision.data?.definition as
+    WorkflowDefinition | undefined;
+  const steps = useQuery({
+    queryKey: ["run-steps", runId],
+    queryFn: async () =>
+      (await request<Step[]>(`/api/v1/runs/${runId}/steps`)).value,
+    refetchInterval: (query) =>
+      stepPollingInterval(
+        run.data?.value.state,
+        query.state.data,
+        query.state.status === "error",
+      ),
+  });
+  const aggregateStep = reportMetricStep(definition, steps.data);
+  const filterNode = definition?.nodes.find(
+    (node) => node.type === "table.filter",
+  );
+  const filterStep = steps.data?.find(
+    (step) => step.node_id === filterNode?.id,
+  );
+  const detail = useQuery({
+    queryKey: [
+      "step-detail",
+      runId,
+      aggregateStep?.id,
+      aggregateStep?.attempts,
+      aggregateStep?.state,
+    ],
+    enabled: !!aggregateStep,
+    queryFn: async () =>
+      (
+        await request<StepDetail>(
+          `/api/v1/runs/${runId}/steps/${aggregateStep?.id}`,
+        )
+      ).value,
+  });
+  const filterDetail = useQuery({
+    queryKey: [
+      "step-detail",
+      runId,
+      filterStep?.id,
+      filterStep?.attempts,
+      filterStep?.state,
+    ],
+    enabled: filterStep?.state === "SUCCEEDED",
+    queryFn: async () =>
+      (
+        await request<StepDetail>(
+          `/api/v1/runs/${runId}/steps/${filterStep?.id}`,
+        )
+      ).value,
+  });
+  const selectedCounts = filterCounts(filterDetail.data?.output);
+  const output = run.data ? reportArtifact(run.data.value) : null;
+  const artifact = useQuery({
+    queryKey: ["artifact", output],
+    enabled: !!output,
+    queryFn: async () =>
+      (await request<Artifact>(`/api/v1/artifacts/${output}`)).value,
+  });
+  useEffect(() => {
+    if (run.data) setWorkspace(run.data.value.workspace_id);
+  }, [run.data, setWorkspace]);
+  const cancel = useMutation({
+    mutationFn: async () => {
+      if (!run.data?.etag)
+        throw new Error("Refresh the run status before cancelling.");
+      return mutate<Run>(
+        `/api/v1/runs/${runId}/cancel`,
+        session.csrf_token,
+        undefined,
+        { token: run.data.etag },
+      );
+    },
+    onSuccess: (result) => {
+      client.setQueryData(["run", runId], result);
+      void steps.refetch();
+    },
+  });
+  async function download() {
+    if (!output) return;
+    setDownloadError(null);
+    setDownloading(true);
+    try {
+      const link = (
+        await request<{ url: string }>(`/api/v1/artifacts/${output}/download`)
+      ).value;
+      const url = new URL(link.url);
+      if (!["http:", "https:"].includes(url.protocol))
+        throw new Error("The download link is unavailable.");
+      window.location.assign(url.href);
+    } catch (error) {
+      setDownloadError(error);
+    } finally {
+      setDownloading(false);
+    }
+  }
+  if (run.isPending) return <Loading label="Loading run details…" />;
+  if (run.error || !run.data)
+    return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
+  const record = run.data.value;
+  const metricValues = detail.data?.output?.metrics;
+  const metrics = Array.isArray(metricValues)
+    ? metricValues.filter(
+        (item): item is Record<string, unknown> =>
+          typeof item === "object" && item !== null && !Array.isArray(item),
+      )
+    : [];
+  const progress =
+    steps.data?.filter((step) => step.state === "SUCCEEDED").length ?? 0;
+  return (
+    <>
+      <Link
+        className="text-link breadcrumb"
+        to={`/app/workflows/${record.workflow_id}`}
+      >
+        Back to workflow
+      </Link>
+      <PageHeading
+        eyebrow={`RUN · VERSION ${record.revision}`}
+        title={definition?.name ?? workflow.data?.name ?? "Report run"}
+        action={<Status state={record.state} />}
+      >
+        Started {shortDate(record.created_at)}. This run uses a pinned workflow
+        version and source file.
+      </PageHeading>
+      <ErrorNotice
+        error={cancel.error || steps.error || revision.error || downloadError}
+        onRetry={() => {
+          void run.refetch();
+          void steps.refetch();
+          void revision.refetch();
+          cancel.reset();
+        }}
+      />
+      <div className="run-layout">
+        <div>
+          <section className="panel run-overview">
+            <div className="run-outcome-icon" aria-hidden="true">
+              {record.state === "SUCCEEDED"
+                ? "✓"
+                : record.state === "FAILED"
+                  ? "!"
+                  : activeRun(record.state)
+                    ? "◷"
+                    : "−"}
+            </div>
+            <div>
+              <h2>
+                {record.state === "SUCCEEDED"
+                  ? "Your report is ready"
+                  : record.state === "FAILED"
+                    ? "This run needs attention"
+                    : record.state === "CANCELLED"
+                      ? "Run cancelled"
+                      : record.state === "EXPIRED"
+                        ? "This run expired"
+                        : record.state === "CANCEL_REQUESTED"
+                          ? "Stopping the current step"
+                          : "Your report is taking shape"}
+              </h2>
+              <p>
+                {record.state === "SUCCEEDED"
+                  ? "The workflow completed. Your private result is available within its retention period."
+                  : record.state === "FAILED"
+                    ? "Review the issue below. Correct the input or workflow, then start a new run."
+                    : record.state === "CANCELLED"
+                      ? "No further steps will start. Previously completed work stays in the history."
+                      : record.state === "CANCEL_REQUESTED"
+                        ? "Cancellation is in progress. The current attempt is being stopped safely."
+                        : record.state === "EXPIRED"
+                          ? "The run reached its time limit. Review the workflow before starting again."
+                          : `${steps.data ? `${progress} of ${steps.data.length} steps completed.` : "Waiting for step details."} You can keep this page open or return later.`}
+              </p>
+              {record.error_code && (
+                <div className="failure-code">
+                  {filterFailureMessage(record.error_code, selectedCounts)}
+                  <span className="error-code">{record.error_code}</span>
+                </div>
+              )}
+            </div>
+            {output && (
+              <button
+                className="button"
+                type="button"
+                onClick={() => void download()}
+                disabled={downloading || !!artifact.error}
+              >
+                {downloading
+                  ? "Preparing…"
+                  : artifact.data?.media_type === "application/pdf"
+                    ? "Download PDF"
+                    : "Download result"}
+              </button>
+            )}
+          </section>
+          {record.state === "SUCCEEDED" &&
+            output &&
+            artifact.data?.state === "READY" &&
+            artifact.data.media_type === "application/pdf" && (
+              <RunDelivery run={record} artifactId={output} />
+            )}
+          {filterStep?.state === "SUCCEEDED" && (
+            <FilterResults
+              counts={selectedCounts}
+              pending={filterDetail.isPending}
+              error={filterDetail.error}
+              onRetry={() => void filterDetail.refetch()}
+            />
+          )}
+          <section className="panel" aria-labelledby="timeline-heading">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">EVERY STEP, VISIBLE</p>
+                <h2 id="timeline-heading">Run progress</h2>
+              </div>
+              {steps.isFetching && (
+                <span className="muted small" role="status">
+                  Updating…
+                </span>
+              )}
+            </div>
+            <ol className="step-list timeline">
+              {steps.data?.map((step, index) => (
+                <li
+                  className={`step-item timeline-${step.state.toLowerCase()}`}
+                  key={step.id}
+                >
+                  <span className="step-number" aria-hidden="true">
+                    {step.state === "SUCCEEDED" ? "✓" : index + 1}
+                  </span>
+                  <div>
+                    <h3>
+                      {definition?.nodes.find(
+                        (node) => node.id === step.node_id,
+                      )?.label ?? `Step ${step.ordinal + 1}`}
+                    </h3>
+                    <p>
+                      {step.error_code
+                        ? filterFailureMessage(step.error_code, selectedCounts)
+                        : step.id === filterStep?.id && selectedCounts
+                          ? `${selectedCounts.matched} of ${selectedCounts.input} rows kept; ${selectedCounts.excluded} excluded`
+                          : step.attempts
+                            ? `${step.attempts} ${step.attempts === 1 ? "attempt" : "attempts"}`
+                            : "Waiting for the previous step"}
+                    </p>
+                    {step.error_details && (
+                      <p className="danger-text">
+                        {errorLocation(step.error_details)}
+                      </p>
+                    )}
+                    <AttemptHistory runId={runId} step={step} />
+                  </div>
+                  <Status state={step.state} />
+                </li>
+              ))}
+            </ol>
+          </section>
+          {aggregateStep && (
+            <MetricResults
+              metrics={metrics}
+              error={detail.error}
+              pending={detail.isPending}
+              onRetry={() => void detail.refetch()}
+            />
+          )}
+        </div>
+        <aside>
+          <section className="panel">
+            <p className="eyebrow">RUN DETAILS</p>
+            <h2>A record you can trace</h2>
+            <dl className="detail-list">
+              <div>
+                <dt>Workflow version</dt>
+                <dd>{record.revision}</dd>
+              </div>
+              <div>
+                <dt>Accepted</dt>
+                <dd>{shortDate(record.created_at)}</dd>
+              </div>
+              <div>
+                <dt>Finished</dt>
+                <dd>
+                  {record.finished_at
+                    ? shortDate(record.finished_at)
+                    : "In progress"}
+                </dd>
+              </div>
+              <div>
+                <dt>Run reference</dt>
+                <dd className="reference">{record.id}</dd>
+              </div>
+            </dl>
+            {activeRun(record.state) && (
+              <button
+                className="button button-secondary button-wide"
+                type="button"
+                onClick={() => cancel.mutate()}
+                disabled={
+                  cancel.isPending || record.state === "CANCEL_REQUESTED"
+                }
+              >
+                {cancel.isPending || record.state === "CANCEL_REQUESTED"
+                  ? "Cancelling…"
+                  : "Cancel run"}
+              </button>
+            )}
+            {artifact.data && (
+              <div className="output-file">
+                <strong>{artifact.data.file_name}</strong>
+                <p>
+                  Private output · expires {shortDate(artifact.data.expires_at)}
+                </p>
+              </div>
+            )}
+            <ErrorNotice error={artifact.error} />
+            <Link
+              className="text-link"
+              to={`/app/workflows/${record.workflow_id}`}
+            >
+              Return to the saved workflow
+            </Link>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+export function FilterResults({
+  counts,
+  pending,
+  error,
+  onRetry,
+}: {
+  counts: FilterCounts | null;
+  pending: boolean;
+  error: unknown;
+  onRetry: () => void;
+}) {
+  return (
+    <section className="panel" aria-labelledby="filter-result-heading">
+      <p className="eyebrow">SELECTED ROWS</p>
+      <h2 id="filter-result-heading">Filter result</h2>
+      <ErrorNotice error={error} onRetry={onRetry} />
+      {pending ? (
+        <Loading label="Loading filter counts…" />
+      ) : !error && counts ? (
+        <>
+          <dl className="detail-list">
+            <div>
+              <dt>Input rows</dt>
+              <dd>{counts.input.toLocaleString()}</dd>
+            </div>
+            <div>
+              <dt>Rows kept</dt>
+              <dd>{counts.matched.toLocaleString()}</dd>
+            </div>
+            <div>
+              <dt>Rows excluded</dt>
+              <dd>{counts.excluded.toLocaleString()}</dd>
+            </div>
+          </dl>
+          <p className="field-help">
+            {counts.matched === 0
+              ? counts.input > 0
+                ? "No rows matched. Review the filter before starting a new run; no zero-valued report was invented."
+                : "The selected source contains no data rows."
+              : "Only retained rows continue to the calculation. No temporal filter was applied."}
+          </p>
+        </>
+      ) : !error ? (
+        <p className="field-help">
+          Filter counts are unavailable. Refresh the step details.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function AttemptHistory({ runId, step }: { runId: string; step: Step }) {
+  const [open, setOpen] = useState(false);
+  const history = useQuery({
+    queryKey: ["step-detail", runId, step.id, step.attempts, step.state],
+    enabled: open,
+    queryFn: async () =>
+      (await request<StepDetail>(`/api/v1/runs/${runId}/steps/${step.id}`))
+        .value,
+    refetchInterval: (query) =>
+      open &&
+      query.state.data?.history.some((attempt) => attempt.outcome === "RUNNING")
+        ? 1500
+        : false,
+  });
+  return (
+    <details
+      className="attempt-history"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Attempt history ({step.attempts})</summary>
+      {open && (
+        <>
+          <ErrorNotice
+            error={history.error}
+            onRetry={() => void history.refetch()}
+          />
+          {history.isPending ? (
+            <Loading label="Loading attempts…" />
+          ) : history.data ? (
+            <AttemptHistoryContent value={history.data} />
+          ) : null}
+        </>
+      )}
+    </details>
+  );
+}
+
+export function AttemptHistoryContent({ value }: { value: StepDetail }) {
+  return value.history.length ? (
+    <ol>
+      {value.history.map((attempt) => (
+        <li key={attempt.attempt_number}>
+          <strong>
+            Attempt {attempt.attempt_number} ·{" "}
+            {attempt.outcome.toLowerCase().replaceAll("_", " ")}
+          </strong>
+          <p>
+            Started {shortDate(attempt.started_at)}
+            {attempt.finished_at
+              ? ` · Finished ${shortDate(attempt.finished_at)}`
+              : " · In progress"}
+          </p>
+          {attempt.error_code && (
+            <p>
+              {failureMessage(attempt.error_code)}{" "}
+              <span className="error-code">{attempt.error_code}</span>
+            </p>
+          )}
+          {attempt.error_details && (
+            <p>{errorLocation(attempt.error_details)}</p>
+          )}
+        </li>
+      ))}
+    </ol>
+  ) : (
+    <p className="field-help">No attempt has started yet.</p>
+  );
+}
+
+export function MetricResults({
+  metrics,
+  error,
+  pending,
+  onRetry,
+}: {
+  metrics: Record<string, unknown>[];
+  error: unknown;
+  pending: boolean;
+  onRetry: () => void;
+}) {
+  const columns = metrics[0] ? Object.keys(metrics[0]) : [];
+  return (
+    <section className="panel table-panel">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">THE FIGURES</p>
+          <h2>Calculated totals</h2>
+        </div>
+        <span className="muted small">Exact decimal values</span>
+      </div>
+      <ErrorNotice error={error} onRetry={onRetry} />
+      {pending ? (
+        <Loading label="Loading calculated totals…" />
+      ) : !error && metrics.length > 0 ? (
+        <>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  {columns.map((column) => (
+                    <th key={column}>{column.replaceAll("_", " ")}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {metrics.slice(0, 20).map((row, index) => (
+                  <tr key={index}>
+                    {columns.map((column) => (
+                      <td key={column}>{String(row[column] ?? "")}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="field-help">
+            {metrics.length > 20
+              ? `Showing 20 of ${metrics.length} result rows. The report contains the complete supported result.`
+              : `${metrics.length} result ${metrics.length === 1 ? "row" : "rows"}. Values are shown without floating-point conversion.`}
+          </p>
+        </>
+      ) : !error ? (
+        <p className="muted">This step returned no result rows.</p>
+      ) : null}
+    </section>
+  );
+}

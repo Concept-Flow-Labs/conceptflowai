@@ -1,0 +1,23 @@
+{
+  "name": "@conceptflowai/workflow-schema",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "exports": {
+    ".": {
+      "types": "./generated/workflow.d.ts",
+      "import": "./validate.mjs"
+    }
+  },
+  "scripts": {
+    "generate": "node generate.mjs",
+    "generate:check": "node generate.mjs --check",
+    "test": "node --test test.mjs table-filter-contract.test.mjs"
+  },
+  "dependencies": {
+    "ajv": "8.18.0"
+  }
+}

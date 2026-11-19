@@ -1,0 +1,404 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://conceptflowai.invalid/schemas/workflow/1.0",
+  "title": "ConceptFLowAI workflow definition",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "graph_schema_version",
+    "workflow_id",
+    "revision",
+    "name",
+    "description",
+    "entry_node_id",
+    "input_schema",
+    "nodes",
+    "edges",
+    "connection_bindings",
+    "policy",
+    "outputs"
+  ],
+  "properties": {
+    "graph_schema_version": {
+      "const": "1.0"
+    },
+    "workflow_id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "entry_node_id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "input_schema": {
+      "type": "object"
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "maxItems": 200,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/edge"
+      }
+    },
+    "connection_bindings": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "policy": {
+      "$ref": "#/$defs/policy"
+    },
+    "outputs": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 100,
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/binding"
+      }
+    },
+    "ui": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$"
+    },
+    "pointer": {
+      "type": "string",
+      "maxLength": 1000,
+      "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+    },
+    "binding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "value"
+          ],
+          "properties": {
+            "source": {
+              "const": "literal"
+            },
+            "value": {}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "pointer"
+          ],
+          "properties": {
+            "source": {
+              "const": "input"
+            },
+            "pointer": {
+              "$ref": "#/$defs/pointer"
+            },
+            "optional": {
+              "const": true
+            },
+            "default": {}
+          },
+          "dependentRequired": {
+            "optional": [
+              "default"
+            ],
+            "default": [
+              "optional"
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "node_id",
+            "pointer"
+          ],
+          "properties": {
+            "source": {
+              "const": "node"
+            },
+            "node_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "pointer": {
+              "$ref": "#/$defs/pointer"
+            },
+            "optional": {
+              "const": true
+            },
+            "default": {}
+          },
+          "dependentRequired": {
+            "optional": [
+              "default"
+            ],
+            "default": [
+              "optional"
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "key"
+          ],
+          "properties": {
+            "source": {
+              "const": "system"
+            },
+            "key": {
+              "enum": [
+                "run_id",
+                "scheduled_occurrence_time"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "pointer"
+          ],
+          "properties": {
+            "source": {
+              "const": "iteration"
+            },
+            "pointer": {
+              "$ref": "#/$defs/pointer"
+            }
+          }
+        }
+      ]
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "type_version",
+        "label",
+        "inputs",
+        "config"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "maxLength": 100
+        },
+        "type_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "inputs": {
+          "type": "object",
+          "maxProperties": 100,
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/binding"
+          }
+        },
+        "config": {
+          "type": "object"
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "port",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/identifier"
+        },
+        "port": {
+          "$ref": "#/$defs/identifier"
+        },
+        "to": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_timeout_seconds",
+        "max_parallel_steps",
+        "max_attempts",
+        "max_ai_tokens",
+        "max_external_actions"
+      ],
+      "properties": {
+        "run_timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1800
+        },
+        "max_parallel_steps": {
+          "const": 1
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "max_ai_tokens": {
+          "const": 0
+        },
+        "max_external_actions": {
+          "const": 0
+        }
+      }
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "left",
+            "right"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "eq",
+                "ne",
+                "lt",
+                "lte",
+                "gt",
+                "gte",
+                "contains"
+              ]
+            },
+            "left": {
+              "$ref": "#/$defs/binding"
+            },
+            "right": {
+              "$ref": "#/$defs/binding"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "args"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "and",
+                "or"
+              ]
+            },
+            "args": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 20,
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "arg"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "not"
+              ]
+            },
+            "arg": {
+              "$ref": "#/$defs/condition"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "exists"
+              ]
+            },
+            "value": {
+              "$ref": "#/$defs/binding"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

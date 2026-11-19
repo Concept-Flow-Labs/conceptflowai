@@ -1,0 +1,1261 @@
+"""Private acceptance and fenced, transactional linear execution transitions."""
+
+import copy
+import random
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import Engine, and_, delete, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session, load_only
+
+from conceptflowai.artifacts.models import Artifact
+from conceptflowai.db import RuntimeRoleError, transaction, verify_runtime_role
+from conceptflowai.operations.lifecycle import workspace_active
+from conceptflowai.runtime.models import (
+    ArtifactReference,
+    Run,
+    RunEvent,
+    RunStep,
+    RuntimeOutbox,
+    RuntimeWorkspaceCapacity,
+    StepAttempt,
+)
+from conceptflowai.tenancy.models import Membership, User, Workspace
+from conceptflowai.workflows.lifecycle import require_active_workflow
+from conceptflowai.workflows.models import WorkflowRevision
+from conceptflowai.workflows.repository import RevisionRecord, _revision
+
+JsonObject = dict[str, Any]
+ACTIVE = {"QUEUED", "RUNNING", "CANCEL_REQUESTED"}
+TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"}
+START_ROLES = {"owner", "admin", "builder", "operator"}
+_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+
+
+class RuntimeNotFoundError(Exception):
+    pass
+
+
+class RuntimePermissionError(Exception):
+    pass
+
+
+class RuntimeConflictError(Exception):
+    pass
+
+
+class RuntimeIdempotencyConflict(Exception):
+    pass
+
+
+class RuntimeCapacityError(Exception):
+    pass
+
+
+class RuntimeInputError(Exception):
+    pass
+
+
+class RuntimeArtifactBudgetError(RuntimeInputError):
+    pass
+
+
+@dataclass(frozen=True)
+class PreparedRun:
+    inputs: JsonObject = field(repr=False)
+    ordered_node_ids: list[str]
+    timeout_seconds: int
+    max_attempts: int
+    artifact_ids: list[UUID] = field(default_factory=list, repr=False)
+    step_timeout_seconds: dict[str, int] = field(default_factory=dict)
+    max_active_runs: int = 10
+    max_artifact_bytes: int = 104_857_600
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    id: UUID
+    workspace_id: UUID
+    workflow_id: UUID
+    revision: int
+    initiator_user_id: UUID
+    definition: JsonObject = field(repr=False)
+    definition_hash: str
+    execution_hash: str
+    pinned_dependencies: list[JsonObject] = field(repr=False)
+    inputs: JsonObject = field(repr=False)
+    artifact_snapshots: list[JsonObject] = field(repr=False)
+    state: str
+    state_version: int
+    max_attempts: int
+    outputs: JsonObject | None = field(repr=False)
+    error_code: str | None
+    created_at: datetime
+    expires_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+@dataclass(frozen=True)
+class StepRecord:
+    id: UUID
+    workspace_id: UUID
+    run_id: UUID
+    node_id: str
+    ordinal: int
+    state: str
+    attempts: int
+    timeout_seconds: int
+    wake_version: int
+    available_at: datetime
+    lease_token: UUID | None = field(repr=False)
+    lease_expires_at: datetime | None
+    hard_deadline_at: datetime | None
+    output: JsonObject | None = field(repr=False)
+    error_code: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    error_details: JsonObject | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class AttemptRecord:
+    id: UUID
+    step_id: UUID
+    attempt_number: int
+    worker_id: str
+    state: str
+    input_digest: str | None
+    output: JsonObject | None = field(repr=False)
+    error_code: str | None
+    started_at: datetime
+    heartbeat_at: datetime
+    hard_deadline_at: datetime
+    finished_at: datetime | None
+    error_details: JsonObject | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class RunEventRecord:
+    sequence: int
+    event_type: str
+    state: str
+    step_id: UUID | None
+    node_id: str | None
+    error_code: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class Claim:
+    run: RunRecord
+    step: StepRecord
+    attempt_id: UUID
+    lease_token: UUID = field(repr=False)
+    prior_outputs: dict[str, JsonObject] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class OutboxClaim:
+    id: UUID
+    workspace_id: UUID
+    run_id: UUID
+    step_id: UUID
+    lease_token: UUID = field(repr=False)
+    attempts: int
+
+
+def _run(row: Run) -> RunRecord:
+    return RunRecord(
+        **{name: copy.deepcopy(getattr(row, name)) for name in RunRecord.__dataclass_fields__}
+    )
+
+
+def _step(row: RunStep) -> StepRecord:
+    return StepRecord(
+        **{name: copy.deepcopy(getattr(row, name)) for name in StepRecord.__dataclass_fields__}
+    )
+
+
+def _attempt(row: StepAttempt) -> AttemptRecord:
+    return AttemptRecord(
+        **{name: copy.deepcopy(getattr(row, name)) for name in AttemptRecord.__dataclass_fields__}
+    )
+
+
+def _now(session: Session) -> datetime:
+    return session.scalar(select(func.clock_timestamp()))  # type: ignore[return-value]
+
+
+def _event(session: Session, run: Run, kind: str, step: RunStep | None = None) -> None:
+    # All callers hold the parent run lock (acceptance owns its newly inserted row).
+    sequence = (
+        session.scalar(select(func.max(RunEvent.sequence)).where(RunEvent.run_id == run.id)) or 0
+    ) + 1
+    session.add(
+        RunEvent(
+            id=uuid4(),
+            workspace_id=run.workspace_id,
+            run_id=run.id,
+            sequence=sequence,
+            event_type=kind,
+            state=run.state,
+            step_id=step.id if step else None,
+            node_id=step.node_id if step else None,
+            error_code=step.error_code if step else run.error_code,
+        )
+    )
+    session.flush()
+
+
+def _wake(session: Session, run: Run, step: RunStep) -> None:
+    session.add(
+        RuntimeOutbox(
+            id=uuid4(),
+            workspace_id=run.workspace_id,
+            run_id=run.id,
+            step_id=step.id,
+            wake_version=step.wake_version,
+            available_at=step.available_at,
+        )
+    )
+
+
+def _clear_lease(step: RunStep) -> None:
+    step.lease_token = None
+    step.lease_expires_at = None
+    step.hard_deadline_at = None
+
+
+def _role(session: Session, user_id: UUID, workspace_id: UUID, *, start: bool = False) -> str:
+    if not workspace_active(session, workspace_id):
+        raise RuntimeNotFoundError
+    role = session.scalar(
+        select(Membership.role)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.workspace_id == workspace_id,
+            Membership.user_id == user_id,
+            User.active.is_(True),
+        )
+    )
+    if role is None:
+        raise RuntimeNotFoundError
+    if start and role not in START_ROLES:
+        raise RuntimePermissionError
+    return role
+
+
+def admit_prepared_run(
+    session: Session,
+    user_id: UUID,
+    published: WorkflowRevision,
+    prepared: PreparedRun,
+    idempotency_key: str,
+    request_hash: str,
+    *,
+    run_id: UUID | None = None,
+) -> RunRecord:
+    """Admit inside the caller's transaction and held workspace admission lock.
+
+    Scheduling uses the same steps, capacity reservation, pins and outbox write.
+    A caller recovering an admission rejection must roll back its savepoint.
+    """
+    workflow_id, revision = published.workflow_id, published.revision
+    if (
+        not 1 <= prepared.timeout_seconds <= 1800
+        or not 1 <= prepared.max_attempts <= 3
+        or not 1 <= prepared.max_active_runs <= 10
+        or not 1 <= prepared.max_artifact_bytes <= 104_857_600
+    ):
+        raise ValueError("Use bounded runtime policy")
+    ids = prepared.ordered_node_ids
+    if (
+        not ids
+        or len(ids) > 100
+        or len(ids) != len(set(ids))
+        or set(ids) != {node["id"] for node in published.definition["nodes"]}
+    ):
+        raise ValueError("A bounded linear execution order is required")
+    session.execute(
+        insert(RuntimeWorkspaceCapacity)
+        .values(workspace_id=published.workspace_id, active_runs=0)
+        .on_conflict_do_nothing(index_elements=[RuntimeWorkspaceCapacity.workspace_id])
+    )
+    capacity = session.scalar(
+        select(RuntimeWorkspaceCapacity)
+        .where(RuntimeWorkspaceCapacity.workspace_id == published.workspace_id)
+        .with_for_update(of=RuntimeWorkspaceCapacity)
+    )
+    assert capacity is not None
+    if capacity.active_runs >= prepared.max_active_runs:
+        raise RuntimeCapacityError
+    capacity.active_runs += 1
+    _bounded_output(prepared.inputs)
+    now = _now(session)
+    artifacts = (
+        list(
+            session.scalars(
+                select(Artifact)
+                .options(
+                    load_only(
+                        Artifact.id,
+                        Artifact.workspace_id,
+                        Artifact.owner_user_id,
+                        Artifact.state,
+                        Artifact.expires_at,
+                        Artifact.object_key,
+                        Artifact.object_version_id,
+                        Artifact.verified_sha256,
+                        Artifact.verified_size_bytes,
+                        Artifact.media_type,
+                    )
+                )
+                .where(
+                    Artifact.id.in_(set(prepared.artifact_ids)),
+                    Artifact.workspace_id == published.workspace_id,
+                    Artifact.owner_user_id == user_id,
+                    Artifact.state == "READY",
+                    Artifact.expires_at > now,
+                )
+            )
+        )
+        if prepared.artifact_ids
+        else []
+    )
+    if {artifact.id for artifact in artifacts} != set(prepared.artifact_ids):
+        raise RuntimeInputError
+    if (
+        sum(artifact.verified_size_bytes or 0 for artifact in artifacts)
+        > prepared.max_artifact_bytes
+    ):
+        raise RuntimeArtifactBudgetError
+    snapshots = [
+        {
+            "artifact_id": str(artifact.id),
+            "object_key": artifact.object_key,
+            "object_version_id": artifact.object_version_id,
+            "sha256": artifact.verified_sha256,
+            "size_bytes": artifact.verified_size_bytes,
+            "media_type": artifact.media_type,
+        }
+        for artifact in artifacts
+    ]
+    row = Run(
+        id=run_id or uuid4(),
+        workspace_id=published.workspace_id,
+        workflow_id=workflow_id,
+        revision=revision,
+        initiator_user_id=user_id,
+        definition=copy.deepcopy(published.definition),
+        definition_hash=published.definition_hash,
+        execution_hash=published.execution_hash,
+        pinned_dependencies=copy.deepcopy(published.pinned_dependencies),
+        inputs=copy.deepcopy(prepared.inputs),
+        artifact_snapshots=snapshots,
+        max_attempts=prepared.max_attempts,
+        state="QUEUED",
+        state_version=1,
+        idempotency_key=idempotency_key,
+        request_hash=request_hash,
+        created_at=now,
+        expires_at=now + timedelta(seconds=prepared.timeout_seconds),
+    )
+    session.add(row)
+    session.flush()
+    for ordinal, node_id in enumerate(ids):
+        timeout = prepared.step_timeout_seconds.get(node_id, 60)
+        if not 1 <= timeout <= 1800:
+            raise ValueError("Use bounded node timeout")
+        step = RunStep(
+            id=uuid4(),
+            workspace_id=row.workspace_id,
+            run_id=row.id,
+            node_id=node_id,
+            ordinal=ordinal,
+            state="READY" if ordinal == 0 else "PENDING",
+            timeout_seconds=timeout,
+            attempts=0,
+            wake_version=1,
+            available_at=now,
+        )
+        session.add(step)
+        session.flush()
+        if ordinal == 0:
+            _wake(session, row, step)
+    for artifact in artifacts:
+        session.add(
+            ArtifactReference(
+                id=uuid4(),
+                workspace_id=row.workspace_id,
+                run_id=row.id,
+                artifact_id=artifact.id,
+                purpose="input",
+                required_until=row.expires_at,
+            )
+        )
+    session.flush()
+    # FK checks now hold key-share locks on inputs. Refresh after any
+    # janitor that committed between the initial read and pin insertion.
+    for artifact in artifacts:
+        session.refresh(artifact, attribute_names=["state", "expires_at"])
+        if artifact.state != "READY" or artifact.expires_at <= _now(session):
+            raise RuntimeInputError
+    _event(session, row, "run.accepted")
+    session.flush()
+    return _run(row)
+
+
+class RunRepository:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    @contextmanager
+    def _transaction(self, user_id: UUID) -> Iterator[Session]:
+        verify_runtime_role(self.engine)
+        with transaction(self.engine, user_id=user_id) as session:
+            yield session
+
+    @staticmethod
+    def _owned(session: Session, user_id: UUID, run_id: UUID, *, lock: bool = False) -> Run:
+        statement = (
+            select(Run)
+            .join(
+                Membership,
+                and_(Membership.workspace_id == Run.workspace_id, Membership.user_id == user_id),
+            )
+            .join(User, User.id == Membership.user_id)
+            .where(Run.id == run_id, Run.initiator_user_id == user_id, User.active.is_(True))
+        )
+        if lock:
+            statement = statement.with_for_update(of=Run)
+        row = session.scalar(statement)
+        if row is None:
+            raise RuntimeNotFoundError
+        return row
+
+    def accept(
+        self,
+        user_id: UUID,
+        workflow_id: UUID,
+        revision: int,
+        idempotency_key: str,
+        request_hash: str,
+        prepare: Callable[[Session, RevisionRecord], PreparedRun],
+    ) -> RunRecord:
+        with self._transaction(user_id) as session:
+            published = session.scalar(
+                select(WorkflowRevision).where(
+                    WorkflowRevision.workflow_id == workflow_id,
+                    WorkflowRevision.revision == revision,
+                )
+            )
+            if published is None:
+                raise RuntimeNotFoundError
+            _role(session, user_id, published.workspace_id, start=True)
+            # Transaction-scoped workspace reservation serializes concurrent quota checks.
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:workspace, 0))"),
+                {"workspace": str(published.workspace_id)},
+            )
+            existing = session.scalar(
+                select(Run).where(
+                    Run.workflow_id == workflow_id,
+                    Run.initiator_user_id == user_id,
+                    Run.idempotency_key == idempotency_key,
+                )
+            )
+            if existing is not None:
+                if existing.request_hash != request_hash:
+                    raise RuntimeIdempotencyConflict
+                return _run(existing)
+            require_active_workflow(session, workflow_id, published.workspace_id)
+            prepared = prepare(session, _revision(published))
+            return admit_prepared_run(
+                session, user_id, published, prepared, idempotency_key, request_hash
+            )
+
+    def get(self, user_id: UUID, run_id: UUID) -> RunRecord:
+        with self._transaction(user_id) as session:
+            return _run(self._owned(session, user_id, run_id))
+
+    def list_own(
+        self, user_id: UUID, workflow_id: UUID, limit: int = 50, before: UUID | None = None
+    ) -> list[RunRecord]:
+        if not 1 <= limit <= 100:
+            raise ValueError("Invalid runtime page size")
+        with self._transaction(user_id) as session:
+            published = session.scalar(
+                select(WorkflowRevision).where(WorkflowRevision.workflow_id == workflow_id).limit(1)
+            )
+            if published is None:
+                # A workflow with no revision can still be an authorized empty list.
+                from conceptflowai.workflows.models import Workflow
+
+                workflow = session.scalar(select(Workflow).where(Workflow.id == workflow_id))
+                if workflow is None:
+                    raise RuntimeNotFoundError
+                _role(session, user_id, workflow.workspace_id)
+            else:
+                _role(session, user_id, published.workspace_id)
+            statement = select(Run).where(
+                Run.workflow_id == workflow_id, Run.initiator_user_id == user_id
+            )
+            if before:
+                statement = statement.where(Run.id < before)
+            return [
+                _run(row) for row in session.scalars(statement.order_by(Run.id.desc()).limit(limit))
+            ]
+
+    def steps(self, user_id: UUID, run_id: UUID) -> list[StepRecord]:
+        with self._transaction(user_id) as session:
+            self._owned(session, user_id, run_id)
+            return [
+                _step(row)
+                for row in session.scalars(
+                    select(RunStep).where(RunStep.run_id == run_id).order_by(RunStep.ordinal)
+                )
+            ]
+
+    def get_step(
+        self, user_id: UUID, run_id: UUID, step_id: UUID
+    ) -> tuple[StepRecord, list[AttemptRecord]]:
+        with self._transaction(user_id) as session:
+            self._owned(session, user_id, run_id)
+            row = session.scalar(
+                select(RunStep).where(RunStep.id == step_id, RunStep.run_id == run_id)
+            )
+            if row is None:
+                raise RuntimeNotFoundError
+            attempts = [
+                _attempt(attempt)
+                for attempt in session.scalars(
+                    select(StepAttempt)
+                    .where(StepAttempt.step_id == step_id)
+                    .order_by(StepAttempt.attempt_number)
+                )
+            ]
+            return _step(row), attempts
+
+    def events(
+        self, user_id: UUID, run_id: UUID, after: int = 0, limit: int = 100
+    ) -> list[RunEventRecord]:
+        if after < 0 or not 1 <= limit <= 100:
+            raise ValueError("Invalid runtime event page")
+        with self._transaction(user_id) as session:
+            self._owned(session, user_id, run_id)
+            return [
+                RunEventRecord(
+                    **{name: getattr(row, name) for name in RunEventRecord.__dataclass_fields__}
+                )
+                for row in session.scalars(
+                    select(RunEvent)
+                    .where(RunEvent.run_id == run_id, RunEvent.sequence > after)
+                    .order_by(RunEvent.sequence)
+                    .limit(limit)
+                )
+            ]
+
+    def cancel(self, user_id: UUID, run_id: UUID, expected_state_version: int) -> RunRecord:
+        with self._transaction(user_id) as session:
+            row = self._owned(session, user_id, run_id)
+            _role(session, user_id, row.workspace_id, start=True)
+            row = self._owned(session, user_id, run_id, lock=True)
+            if row.state_version != expected_state_version:
+                raise RuntimeConflictError
+            if row.state in TERMINAL or row.state == "CANCEL_REQUESTED":
+                return _run(row)
+            now = _now(session)
+            running = session.scalar(
+                select(RunStep.id).where(RunStep.run_id == row.id, RunStep.state == "RUNNING")
+            )
+            for step in session.scalars(
+                select(RunStep).where(
+                    RunStep.run_id == row.id, RunStep.state.in_({"PENDING", "READY", "RETRY_WAIT"})
+                )
+            ):
+                step.state = "CANCELLED"
+                step.finished_at = now
+            row.state = "CANCEL_REQUESTED" if running else "CANCELLED"
+            row.state_version += 1
+            if not running:
+                row.finished_at = now
+                _settle_scheduled_input(session, row, now, "CANCELLED")
+                _release_capacity(session, row)
+                session.execute(delete(ArtifactReference).where(ArtifactReference.run_id == row.id))
+            _event(session, row, "run.cancel_requested" if running else "run.cancelled")
+            session.flush()
+            return _run(row)
+
+
+def verify_runtime_worker_role(engine: Engine) -> None:
+    with engine.connect() as connection:
+        allowed = connection.scalar(
+            text(
+                "SELECT current_user = 'conceptflowai_runtime_worker' "
+                "AND session_user = current_user "
+                "AND NOT r.rolsuper AND NOT r.rolbypassrls "
+                "AND NOT r.rolcreatedb AND NOT r.rolcreaterole "
+                "AND NOT EXISTS (SELECT 1 FROM pg_roles privileged WHERE (privileged.rolsuper "
+                "OR privileged.rolbypassrls OR privileged.oid IN (SELECT relowner FROM pg_class "
+                "WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p'))) "
+                "AND pg_has_role(current_user, privileged.oid, 'MEMBER')) "
+                "FROM pg_roles r WHERE r.rolname = current_user"
+            )
+        )
+    if not allowed:
+        raise RuntimeRoleError("Workflow execution requires its restricted worker database role")
+
+
+def _blocked_code(session: Session, run: Run, now: datetime) -> str | None:
+    if not workspace_active(session, run.workspace_id, lock=True):
+        return "WORKSPACE_DELETING"
+    current_role = session.scalar(
+        select(Membership.role)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.workspace_id == run.workspace_id,
+            Membership.user_id == run.initiator_user_id,
+            User.active.is_(True),
+        )
+    )
+    if current_role not in START_ROLES:
+        return "AUTHORIZATION_REVOKED"
+    if run.artifact_snapshots:
+        found = {
+            row.id: row
+            for row in session.execute(
+                select(
+                    Artifact.id,
+                    Artifact.object_version_id,
+                    Artifact.verified_sha256,
+                    Artifact.verified_size_bytes,
+                )
+                .join(
+                    ArtifactReference,
+                    and_(
+                        ArtifactReference.artifact_id == Artifact.id,
+                        ArtifactReference.workspace_id == Artifact.workspace_id,
+                    ),
+                )
+                .where(
+                    ArtifactReference.run_id == run.id,
+                    ArtifactReference.required_until > now,
+                    Artifact.workspace_id == run.workspace_id,
+                    Artifact.owner_user_id == run.initiator_user_id,
+                    Artifact.state == "READY",
+                )
+            )
+        }
+        for snapshot in run.artifact_snapshots:
+            artifact = found.get(UUID(snapshot["artifact_id"]))
+            if artifact is None or (
+                artifact.object_version_id != snapshot["object_version_id"]
+                or artifact.verified_sha256 != snapshot["sha256"]
+                or artifact.verified_size_bytes != snapshot["size_bytes"]
+            ):
+                return "INPUT_UNAVAILABLE"
+    return None
+
+
+def _attempt_row(session: Session, step: RunStep) -> StepAttempt:
+    row = session.scalar(
+        select(StepAttempt).where(
+            StepAttempt.step_id == step.id,
+            StepAttempt.attempt_number == step.attempts,
+            StepAttempt.lease_token == step.lease_token,
+        )
+    )
+    if row is None:
+        raise RuntimeConflictError
+    return row
+
+
+def _terminate(
+    session: Session,
+    run: Run,
+    state: str,
+    code: str | None,
+    now: datetime,
+    *,
+    invalid_source_node: str | None = None,
+) -> None:
+    target = "CANCELLED" if state == "CANCELLED" else "FAILED"
+    for step in session.scalars(
+        select(RunStep).where(
+            RunStep.run_id == run.id,
+            RunStep.state.in_({"PENDING", "READY", "RETRY_WAIT", "RUNNING"}),
+        )
+    ):
+        if step.state == "RUNNING":
+            attempt = _attempt_row(session, step)
+            attempt.state = target
+            attempt.error_code = code
+            attempt.finished_at = now
+        step.state = target
+        step.error_code = code
+        step.finished_at = now
+        _clear_lease(step)
+    run.state = state
+    run.state_version += 1
+    run.error_code = code
+    run.finished_at = now
+    _settle_scheduled_input(
+        session, run, now, code or state, invalid_source_node=invalid_source_node
+    )
+    _release_capacity(session, run)
+    session.execute(delete(ArtifactReference).where(ArtifactReference.run_id == run.id))
+    _event(session, run, "run." + state.lower())
+
+
+def _release_capacity(session: Session, run: Run) -> None:
+    capacity = session.scalar(
+        select(RuntimeWorkspaceCapacity)
+        .where(RuntimeWorkspaceCapacity.workspace_id == run.workspace_id)
+        .with_for_update(of=RuntimeWorkspaceCapacity)
+    )
+    if capacity is None or capacity.active_runs < 1:
+        raise RuntimeConflictError
+    capacity.active_runs -= 1
+
+
+def _retry_delay(attempts: int) -> timedelta:
+    return timedelta(seconds=min(60, 2 ** max(0, attempts - 1)) + random.uniform(0, 1))
+
+
+class RuntimeJobs:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    @contextmanager
+    def _transaction(self) -> Iterator[Session]:
+        verify_runtime_worker_role(self.engine)
+        with transaction(self.engine) as session:
+            yield session
+
+    @staticmethod
+    def _locked(session: Session, step_id: UUID) -> tuple[Run, RunStep] | None:
+        run_id = session.scalar(select(RunStep.run_id).where(RunStep.id == step_id))
+        if run_id is None:
+            return None
+        run = session.scalar(select(Run).where(Run.id == run_id).with_for_update(of=Run))
+        step = session.scalar(
+            select(RunStep).where(RunStep.id == step_id).with_for_update(of=RunStep)
+        )
+        if run is None or step is None:
+            return None
+        return run, step
+
+    @staticmethod
+    def _fenced(
+        session: Session, step_id: UUID, token: UUID
+    ) -> tuple[Run, RunStep, datetime] | None:
+        locked = RuntimeJobs._locked(session, step_id)
+        if locked is None:
+            return None
+        run, step = locked
+        now = _now(session)
+        if step.state != "RUNNING" or step.lease_token != token or run.state in TERMINAL:
+            return None
+        if run.state == "CANCEL_REQUESTED":
+            _terminate(session, run, "CANCELLED", None, now)
+            return None
+        if run.expires_at <= now:
+            _terminate(session, run, "EXPIRED", "RUN_EXPIRED", now)
+            return None
+        denied = _blocked_code(session, run, now)
+        if denied:
+            _terminate(session, run, "FAILED", denied, now)
+            return None
+        if (
+            step.lease_expires_at is None
+            or step.lease_expires_at <= now
+            or step.hard_deadline_at is None
+            or step.hard_deadline_at <= now
+        ):
+            return None
+        return run, step, now
+
+    def claim(self, worker_id: str, lease_seconds: int = 30) -> Claim | None:
+        if not 1 <= lease_seconds <= 600 or not worker_id or len(worker_id) > 100:
+            raise ValueError("Use bounded worker identity and lease")
+        with self._transaction() as session:
+            for _ in range(100):
+                now = _now(session)
+                run = session.scalar(
+                    select(Run)
+                    .join(RunStep, RunStep.run_id == Run.id)
+                    .where(
+                        Run.state.in_({"QUEUED", "RUNNING"}),
+                        RunStep.state == "READY",
+                        RunStep.available_at <= now,
+                    )
+                    .order_by(Run.created_at, Run.id)
+                    .with_for_update(of=Run, skip_locked=True)
+                    .limit(1)
+                )
+                if run is None:
+                    return None
+                if run.expires_at <= now:
+                    _terminate(session, run, "EXPIRED", "RUN_EXPIRED", now)
+                    continue
+                denied = _blocked_code(session, run, now)
+                if denied:
+                    _terminate(session, run, "FAILED", denied, now)
+                    continue
+                step = session.scalar(
+                    select(RunStep)
+                    .where(
+                        RunStep.run_id == run.id,
+                        RunStep.state == "READY",
+                        RunStep.available_at <= now,
+                    )
+                    .order_by(RunStep.ordinal)
+                    .with_for_update(of=RunStep)
+                    .limit(1)
+                )
+                assert step is not None
+                if step.attempts >= run.max_attempts:
+                    _terminate(session, run, "FAILED", "WORKER_ATTEMPTS_EXCEEDED", now)
+                    continue
+                token = uuid4()
+                step.state = "RUNNING"
+                step.attempts += 1
+                step.started_at = now
+                step.error_code = None
+                step.error_details = None
+                step.hard_deadline_at = min(
+                    run.expires_at, now + timedelta(seconds=step.timeout_seconds)
+                )
+                step.lease_token = token
+                step.lease_expires_at = min(
+                    step.hard_deadline_at, now + timedelta(seconds=lease_seconds)
+                )
+                attempt = StepAttempt(
+                    id=uuid4(),
+                    workspace_id=run.workspace_id,
+                    run_id=run.id,
+                    step_id=step.id,
+                    attempt_number=step.attempts,
+                    worker_id=worker_id,
+                    lease_token=token,
+                    state="RUNNING",
+                    started_at=now,
+                    heartbeat_at=now,
+                    hard_deadline_at=step.hard_deadline_at,
+                )
+                session.add(attempt)
+                run.state = "RUNNING"
+                run.state_version += 1
+                if run.started_at is None:
+                    run.started_at = now
+                _event(session, run, "step.started", step)
+                prior = {
+                    row.node_id: copy.deepcopy(row.output)
+                    for row in session.scalars(
+                        select(RunStep).where(
+                            RunStep.run_id == run.id, RunStep.state == "SUCCEEDED"
+                        )
+                    )
+                    if row.output is not None
+                }
+                session.flush()
+                return Claim(_run(run), _step(step), attempt.id, token, prior)
+            return None
+
+    def mark_started(self, step_id: UUID, lease_token: UUID, input_digest: str) -> bool:
+        if re.fullmatch(r"[0-9a-f]{64}", input_digest) is None:
+            raise ValueError("Use a SHA-256 input digest")
+        with self._transaction() as session:
+            fenced = self._fenced(session, step_id, lease_token)
+            if fenced is None:
+                return False
+            _, step, _ = fenced
+            attempt = _attempt_row(session, step)
+            if attempt.input_digest not in {None, input_digest}:
+                return False
+            attempt.input_digest = input_digest
+            return True
+
+    def heartbeat(self, step_id: UUID, lease_token: UUID, lease_seconds: int = 30) -> bool:
+        if not 1 <= lease_seconds <= 600:
+            raise ValueError("Use a bounded lease")
+        with self._transaction() as session:
+            fenced = self._fenced(session, step_id, lease_token)
+            if fenced is None:
+                return False
+            _, step, now = fenced
+            assert step.hard_deadline_at is not None
+            step.lease_expires_at = min(
+                step.hard_deadline_at, now + timedelta(seconds=lease_seconds)
+            )
+            _attempt_row(session, step).heartbeat_at = now
+            return True
+
+    def finish(
+        self,
+        step_id: UUID,
+        lease_token: UUID,
+        output: JsonObject,
+        *,
+        run_outputs: JsonObject | None = None,
+        generated_artifact_ids: list[UUID] | None = None,
+    ) -> bool:
+        _bounded_output(output)
+        if run_outputs is not None:
+            _bounded_output(run_outputs)
+        with self._transaction() as session:
+            fenced = self._fenced(session, step_id, lease_token)
+            if fenced is None:
+                return False
+            run, step, now = fenced
+            successor = session.scalar(
+                select(RunStep).where(RunStep.run_id == run.id, RunStep.ordinal == step.ordinal + 1)
+            )
+            if successor is None and run_outputs is None:
+                raise ValueError("Final completion requires resolved workflow outputs")
+            attempt = _attempt_row(session, step)
+            if attempt.input_digest is None:
+                return False
+            from conceptflowai.artifacts.generated import promote_generated
+
+            if not promote_generated(session, run, step, attempt, output, generated_artifact_ids):
+                return False
+            attempt.state = "SUCCEEDED"
+            attempt.output = copy.deepcopy(output)
+            attempt.finished_at = now
+            step.state = "SUCCEEDED"
+            step.output = copy.deepcopy(output)
+            step.finished_at = now
+            step.error_code = None
+            step.error_details = None
+            _clear_lease(step)
+            session.flush()
+            _consume_scheduled_input(session, run, step, attempt, now)
+            run.state_version += 1
+            _event(session, run, "step.succeeded", step)
+            if successor is not None:
+                if successor.state != "PENDING":
+                    raise RuntimeConflictError
+                successor.state = "READY"
+                successor.available_at = now
+                _wake(session, run, successor)
+                _event(session, run, "step.ready", successor)
+            else:
+                run.state = "SUCCEEDED"
+                run.state_version += 1
+                run.outputs = copy.deepcopy(run_outputs)
+                run.finished_at = now
+                _release_capacity(session, run)
+                session.execute(delete(ArtifactReference).where(ArtifactReference.run_id == run.id))
+                _event(session, run, "run.succeeded")
+            session.flush()
+            return True
+
+    def fail(
+        self,
+        step_id: UUID,
+        lease_token: UUID,
+        code: str,
+        *,
+        retryable: bool = False,
+        error_details: JsonObject | None = None,
+    ) -> bool:
+        if error_details is not None and (
+            not isinstance(error_details, dict)
+            or not set(error_details).issubset({"row", "column"})
+            or any(
+                type(value) is not int or not 1 <= value <= (10001 if key == "row" else 200)
+                for key, value in error_details.items()
+            )
+        ):
+            raise ValueError("Use bounded row/column error locations only")
+        if not _CODE.fullmatch(code):
+            raise ValueError("Use a safe bounded runtime error code")
+        with self._transaction() as session:
+            fenced = self._fenced(session, step_id, lease_token)
+            if fenced is None:
+                return False
+            run, step, now = fenced
+            step.error_details = copy.deepcopy(error_details)
+            _attempt_row(session, step).error_details = copy.deepcopy(error_details)
+            if not retryable or step.attempts >= run.max_attempts:
+                invalid_source = (
+                    not retryable
+                    and code.startswith(("CSV_", "XLSX_"))
+                    and code
+                    not in {
+                        "XLSX_TIMEOUT",
+                        "XLSX_RESOURCE_MONITOR_FAILED",
+                        "XLSX_PARSER_FAILED",
+                        "XLSX_MEMORY_LIMIT_EXCEEDED",
+                    }
+                )
+                _terminate(
+                    session,
+                    run,
+                    "FAILED",
+                    code,
+                    now,
+                    invalid_source_node=step.node_id if invalid_source else None,
+                )
+            else:
+                self._release_retry(session, run, step, code, now)
+            return True
+
+    @staticmethod
+    def _release_retry(session: Session, run: Run, step: RunStep, code: str, now: datetime) -> None:
+        attempt = _attempt_row(session, step)
+        attempt.state = "FAILED"
+        attempt.error_code = code
+        attempt.finished_at = now
+        step.state = "RETRY_WAIT"
+        step.error_code = code
+        step.available_at = now + _retry_delay(step.attempts)
+        _clear_lease(step)
+        run.state_version += 1
+        _event(session, run, "step.retry_wait", step)
+
+    def reconcile(self, limit: int = 100) -> int:
+        if not 1 <= limit <= 1000:
+            raise ValueError("Use a bounded reconciliation batch")
+        with self._transaction() as session:
+            now = _now(session)
+            candidates = list(
+                session.scalars(
+                    select(Run)
+                    .where(Run.state.in_(ACTIVE))
+                    .order_by(Run.last_reconciled_at.asc().nulls_first(), Run.created_at, Run.id)
+                    .with_for_update(of=Run, skip_locked=True)
+                    .limit(limit)
+                )
+            )
+            changed = 0
+            for run in candidates:
+                run.last_reconciled_at = now
+                if run.expires_at <= now:
+                    _terminate(session, run, "EXPIRED", "RUN_EXPIRED", now)
+                    changed += 1
+                    continue
+                denied = _blocked_code(session, run, now)
+                if denied:
+                    _terminate(session, run, "FAILED", denied, now)
+                    changed += 1
+                    continue
+                active_step = session.scalar(
+                    select(RunStep).where(RunStep.run_id == run.id, RunStep.state == "RUNNING")
+                )
+                if run.state == "CANCEL_REQUESTED":
+                    if (
+                        active_step is None
+                        or active_step.lease_expires_at is None
+                        or active_step.lease_expires_at <= now
+                    ):
+                        _terminate(session, run, "CANCELLED", None, now)
+                        changed += 1
+                    continue
+                if active_step is not None:
+                    if (
+                        active_step.lease_expires_at is not None
+                        and active_step.lease_expires_at > now
+                    ):
+                        continue
+                    if active_step.attempts >= run.max_attempts:
+                        _terminate(session, run, "FAILED", "WORKER_ATTEMPTS_EXCEEDED", now)
+                    else:
+                        self._release_retry(session, run, active_step, "WORKER_LEASE_EXPIRED", now)
+                    changed += 1
+                    continue
+                ready = session.scalar(
+                    select(RunStep)
+                    .where(
+                        RunStep.run_id == run.id,
+                        RunStep.state.in_({"READY", "RETRY_WAIT"}),
+                        RunStep.available_at <= now,
+                    )
+                    .order_by(RunStep.ordinal)
+                    .limit(1)
+                )
+                if ready is not None:
+                    pending = session.scalar(
+                        select(RuntimeOutbox.id)
+                        .where(
+                            RuntimeOutbox.step_id == ready.id, RuntimeOutbox.delivered_at.is_(None)
+                        )
+                        .limit(1)
+                    )
+                    if ready.state == "RETRY_WAIT" or pending is None:
+                        ready.state = "READY"
+                        ready.wake_version += 1
+                        ready.error_code = None
+                        ready.error_details = None
+                        _wake(session, run, ready)
+                        run.state_version += 1
+                        _event(session, run, "step.ready", ready)
+                        changed += 1
+            return changed
+
+    def claim_outbox(self, lease_seconds: int = 30) -> OutboxClaim | None:
+        if not 1 <= lease_seconds <= 600:
+            raise ValueError("Use a bounded outbox lease")
+        with self._transaction() as session:
+            now = _now(session)
+            row = session.scalar(
+                select(RuntimeOutbox)
+                .join(Run, Run.id == RuntimeOutbox.run_id)
+                .where(
+                    RuntimeOutbox.delivered_at.is_(None),
+                    RuntimeOutbox.available_at <= now,
+                    or_(RuntimeOutbox.lease_token.is_(None), RuntimeOutbox.lease_expires_at <= now),
+                    Run.state.in_({"QUEUED", "RUNNING"}),
+                    Run.expires_at > now,
+                    select(Workspace.id)
+                    .where(Workspace.id == Run.workspace_id, Workspace.lifecycle_state == "ACTIVE")
+                    .exists(),
+                )
+                .order_by(RuntimeOutbox.created_at, RuntimeOutbox.id)
+                .with_for_update(of=RuntimeOutbox, skip_locked=True)
+                .limit(1)
+            )
+            if row is None:
+                return None
+            row.lease_token = uuid4()
+            row.lease_expires_at = now + timedelta(seconds=lease_seconds)
+            row.attempts += 1
+            session.flush()
+            return OutboxClaim(
+                row.id, row.workspace_id, row.run_id, row.step_id, row.lease_token, row.attempts
+            )
+
+    def complete_outbox(self, outbox_id: UUID, lease_token: UUID) -> bool:
+        with self._transaction() as session:
+            result = session.execute(
+                update(RuntimeOutbox)
+                .where(
+                    RuntimeOutbox.id == outbox_id,
+                    RuntimeOutbox.lease_token == lease_token,
+                    RuntimeOutbox.lease_expires_at > func.clock_timestamp(),
+                    RuntimeOutbox.delivered_at.is_(None),
+                )
+                .values(
+                    delivered_at=func.clock_timestamp(), lease_token=None, lease_expires_at=None
+                )
+                .returning(RuntimeOutbox.id)
+            )
+            return result.scalar_one_or_none() is not None
+
+    def retry_outbox(self, outbox_id: UUID, lease_token: UUID) -> bool:
+        with self._transaction() as session:
+            row = session.scalar(
+                select(RuntimeOutbox)
+                .where(
+                    RuntimeOutbox.id == outbox_id,
+                    RuntimeOutbox.lease_token == lease_token,
+                    RuntimeOutbox.lease_expires_at > func.clock_timestamp(),
+                    RuntimeOutbox.delivered_at.is_(None),
+                )
+                .with_for_update(of=RuntimeOutbox)
+            )
+            if row is None:
+                return False
+            row.available_at = _now(session) + _retry_delay(min(row.attempts, 6))
+            row.lease_token = None
+            row.lease_expires_at = None
+            return True
+
+
+def _bounded_output(value: JsonObject) -> None:
+    from conceptflowai.workflows.documents import _bounded, _storage_json_size
+
+    try:
+        _bounded(value)
+        if not isinstance(value, dict) or _storage_json_size(value) > 262144:
+            raise ValueError
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError("Use finite bounded runtime JSON objects") from None
+
+
+def _consume_scheduled_input(
+    session: Session, run: Run, step: RunStep, attempt: StepAttempt, now: datetime
+) -> None:
+    from conceptflowai.scheduling.models import InputItem, RunInputAssignment
+
+    assignment = session.scalar(
+        select(RunInputAssignment)
+        .where(
+            RunInputAssignment.run_id == run.id,
+            RunInputAssignment.released_at.is_(None),
+        )
+        .with_for_update(of=RunInputAssignment)
+    )
+    if assignment is None or assignment.source_node_id != step.node_id:
+        return
+    if assignment.consumed_at is not None:
+        raise RuntimeConflictError
+    table_id = (step.output or {}).get("table_artifact")
+    try:
+        table_uuid = UUID(table_id)
+    except (ValueError, TypeError, AttributeError):
+        raise RuntimeInputError from None
+    table = session.scalar(
+        select(Artifact).where(
+            Artifact.id == table_uuid,
+            Artifact.generated_run_id == run.id,
+            Artifact.generated_step_id == step.id,
+            Artifact.generated_attempt_id == attempt.id,
+            Artifact.profile == "table-json-v1",
+            Artifact.state == "READY",
+        )
+    )
+    item = session.scalar(
+        select(InputItem).where(InputItem.id == assignment.item_id).with_for_update(of=InputItem)
+    )
+    if table is None or item is None or item.state != "RESERVED" or item.reserved_run_id != run.id:
+        raise RuntimeInputError
+    assignment.consumed_at = now
+    assignment.consumption_receipt = {
+        "attempt_id": str(attempt.id),
+        "source_node_id": step.node_id,
+        "input_pointer": assignment.input_pointer,
+        "source": copy.deepcopy(assignment.source_snapshot),
+        "table_artifact_id": str(table.id),
+        "table_version_id": table.object_version_id,
+        "table_sha256": table.verified_sha256,
+        "consumed_at": now.isoformat(),
+    }
+    item.state, item.consumed_at, item.updated_at = "CONSUMED", now, now
+    item.state_version += 1
+    session.flush()
+
+
+def _settle_scheduled_input(
+    session: Session, run: Run, now: datetime, code: str, *, invalid_source_node: str | None = None
+) -> None:
+    from conceptflowai.scheduling.models import InputItem, RunInputAssignment
+
+    assignment = session.scalar(
+        select(RunInputAssignment)
+        .where(
+            RunInputAssignment.run_id == run.id,
+            RunInputAssignment.released_at.is_(None),
+        )
+        .with_for_update(of=RunInputAssignment)
+    )
+    if assignment is None or assignment.consumed_at is not None:
+        return
+    item = session.scalar(
+        select(InputItem).where(InputItem.id == assignment.item_id).with_for_update(of=InputItem)
+    )
+    if item is None or item.state != "RESERVED":
+        return
+    invalid = invalid_source_node == assignment.source_node_id
+    item.state = "QUARANTINED" if invalid else "NEEDS_ATTENTION"
+    item.error_code, item.updated_at = code, now
+    item.state_version += 1
+    session.flush()

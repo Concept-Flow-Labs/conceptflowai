@@ -1,0 +1,4450 @@
+{
+  "fixture_schema_version": "1.0",
+  "prompt_version": "report-planner-v5",
+  "scope": "offline synthetic proposal compilation; no live quality score",
+  "cases": [
+    {
+      "id": "csv-explicit-text-and-decimal",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": true,
+      "issue": null
+    },
+    {
+      "id": "any-explicit",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "any",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep rows where region is North OR revenue >= 0."
+      ],
+      "accepted": true,
+      "issue": null
+    },
+    {
+      "id": "exact-large-decimal",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "9007199254740993.10"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 9007199254740993.10."
+      ],
+      "accepted": true,
+      "issue": null
+    },
+    {
+      "id": "numeric-equivalent-scale",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 0.00."
+      ],
+      "accepted": true,
+      "issue": null
+    },
+    {
+      "id": "clarification-segments",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep the specified region with revenue >= 0.",
+        "North"
+      ],
+      "accepted": true,
+      "issue": null
+    },
+    {
+      "id": "explicit-empty-text",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": ""
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep region=\"\" and revenue >= 0."
+      ],
+      "accepted": true,
+      "issue": null
+    },
+    {
+      "id": "literal-regex-looking-text",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "contains",
+                  "value": ".*"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep the literal region \".*\" and revenue >= 0."
+      ],
+      "accepted": true,
+      "issue": null
+    },
+    {
+      "id": "patch-add-filter",
+      "mode": "patch",
+      "candidate": [
+        {
+          "op": "add_node",
+          "node": {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "op": "disconnect_control",
+          "from_node_id": "parse",
+          "port": "success",
+          "to_node_id": "aggregate"
+        },
+        {
+          "op": "connect_control",
+          "from_node_id": "parse",
+          "port": "success",
+          "to_node_id": "filter"
+        },
+        {
+          "op": "connect_control",
+          "from_node_id": "filter",
+          "port": "success",
+          "to_node_id": "aggregate"
+        },
+        {
+          "op": "set_binding",
+          "node_id": "aggregate",
+          "input_name": "table_artifact",
+          "binding": {
+            "source": "node",
+            "node_id": "filter",
+            "pointer": "/table_artifact"
+          }
+        }
+      ],
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": true,
+      "issue": null
+    },
+    {
+      "id": "invented-text",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "South"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": false,
+      "issue": "PLANNING_FILTER_LITERAL_UNCONFIRMED"
+    },
+    {
+      "id": "changed-text-case",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "north"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": false,
+      "issue": "PLANNING_FILTER_LITERAL_UNCONFIRMED"
+    },
+    {
+      "id": "cross-segment-text",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Nor",
+        "th",
+        "Revenue >= 0; sum by region."
+      ],
+      "accepted": false,
+      "issue": "PLANNING_FILTER_LITERAL_UNCONFIRMED"
+    },
+    {
+      "id": "cross-segment-number",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North revenue >= 10",
+        "0; sum by region."
+      ],
+      "accepted": false,
+      "issue": "PLANNING_FILTER_LITERAL_UNCONFIRMED"
+    },
+    {
+      "id": "inside-longer-number",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "10"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North revenue >= 1000."
+      ],
+      "accepted": false,
+      "issue": "PLANNING_FILTER_LITERAL_UNCONFIRMED"
+    },
+    {
+      "id": "no-request-evidence",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [],
+      "accepted": false,
+      "issue": "PLANNING_FILTER_LITERAL_UNCONFIRMED"
+    },
+    {
+      "id": "unquoted-empty",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": ""
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep empty region rows with revenue >= 0."
+      ],
+      "accepted": false,
+      "issue": "PLANNING_FILTER_LITERAL_UNCONFIRMED"
+    },
+    {
+      "id": "request-exponent-not-inferred",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North revenue >= 1e2."
+      ],
+      "accepted": false,
+      "issue": "PLANNING_FILTER_LITERAL_UNCONFIRMED"
+    },
+    {
+      "id": "request-thousands-separator-not-inferred",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "1000"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North revenue >= 1,000."
+      ],
+      "accepted": false,
+      "issue": "PLANNING_FILTER_LITERAL_UNCONFIRMED"
+    },
+    {
+      "id": "date-predicate-unsupported",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "date",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": false,
+      "issue": "INVALID_NODE_CONFIG"
+    },
+    {
+      "id": "regex-operator-unsupported",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "regex",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": false,
+      "issue": "INVALID_NODE_CONFIG"
+    },
+    {
+      "id": "skip-policy-unsupported",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ],
+              "invalid_rows": "skip"
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": false,
+      "issue": "INVALID_NODE_CONFIG"
+    },
+    {
+      "id": "unknown-captured-column",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue",
+                "private_unknown"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "private_unknown",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "filter",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": false,
+      "issue": "PLANNING_COLUMN_UNAVAILABLE"
+    },
+    {
+      "id": "aggregate-cannot-skip-filter",
+      "mode": "create",
+      "candidate": {
+        "graph_schema_version": "1.0",
+        "workflow_id": "wf_sales_report",
+        "revision": 0,
+        "name": "Filtered sales report by region",
+        "description": "Read bounded CSV, select explicit North rows with nonnegative revenue, calculate exact totals and return a private PDF.",
+        "entry_node_id": "parse",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "sales_file": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "sales_file"
+          ],
+          "additionalProperties": false
+        },
+        "nodes": [
+          {
+            "id": "parse",
+            "type": "file.read_csv",
+            "type_version": "1.0.0",
+            "label": "Read sales file",
+            "inputs": {
+              "artifact_id": {
+                "source": "input",
+                "pointer": "/sales_file"
+              }
+            },
+            "config": {
+              "required_columns": [
+                "region",
+                "product",
+                "revenue"
+              ],
+              "max_rows": 10000
+            }
+          },
+          {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          },
+          {
+            "id": "aggregate",
+            "type": "table.aggregate",
+            "type_version": "1.1.0",
+            "label": "Calculate revenue by region",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "group_by": [
+                "region"
+              ],
+              "metrics": [
+                {
+                  "column": "revenue",
+                  "operation": "sum",
+                  "output": "revenue_total"
+                }
+              ],
+              "decimal_mode": "decimal",
+              "inline_metrics_required": true,
+              "null_policy": "reject",
+              "invalid_value_policy": "reject",
+              "max_output_rows": 1000,
+              "preview_rows": 20
+            }
+          },
+          {
+            "id": "pdf",
+            "type": "report.render_pdf",
+            "type_version": "1.0.0",
+            "label": "Create report PDF",
+            "inputs": {
+              "metrics": {
+                "source": "node",
+                "node_id": "aggregate",
+                "pointer": "/metrics"
+              }
+            },
+            "config": {
+              "template_id": "sales_digest_v1"
+            }
+          },
+          {
+            "id": "download",
+            "type": "artifact.output",
+            "type_version": "1.0.0",
+            "label": "Download report",
+            "inputs": {
+              "artifact_id": {
+                "source": "node",
+                "node_id": "pdf",
+                "pointer": "/artifact_id"
+              }
+            },
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "parse",
+            "port": "success",
+            "to": "filter"
+          },
+          {
+            "from": "filter",
+            "port": "success",
+            "to": "aggregate"
+          },
+          {
+            "from": "aggregate",
+            "port": "success",
+            "to": "pdf"
+          },
+          {
+            "from": "pdf",
+            "port": "success",
+            "to": "download"
+          }
+        ],
+        "connection_bindings": {},
+        "policy": {
+          "run_timeout_seconds": 1800,
+          "max_parallel_steps": 1,
+          "max_attempts": 3,
+          "max_ai_tokens": 0,
+          "max_external_actions": 0
+        },
+        "outputs": {
+          "report": {
+            "source": "node",
+            "node_id": "download",
+            "pointer": "/artifact_id"
+          }
+        },
+        "ui": {
+          "positions": {
+            "parse": {
+              "x": 0,
+              "y": 0
+            },
+            "aggregate": {
+              "x": 480,
+              "y": 0
+            },
+            "pdf": {
+              "x": 720,
+              "y": 0
+            },
+            "download": {
+              "x": 960,
+              "y": 0
+            },
+            "filter": {
+              "x": 240,
+              "y": 0
+            }
+          }
+        }
+      },
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": false,
+      "issue": "EXECUTION_PROFILE_UNSUPPORTED"
+    },
+    {
+      "id": "patch-does-not-implicitly-rewire",
+      "mode": "patch",
+      "candidate": [
+        {
+          "op": "add_node",
+          "node": {
+            "id": "filter",
+            "type": "table.filter",
+            "type_version": "1.0.0",
+            "label": "Keep North nonnegative rows",
+            "inputs": {
+              "table_artifact": {
+                "source": "node",
+                "node_id": "parse",
+                "pointer": "/table_artifact"
+              }
+            },
+            "config": {
+              "mode": "all",
+              "predicates": [
+                {
+                  "column": "region",
+                  "type": "text",
+                  "operator": "eq",
+                  "value": "North"
+                },
+                {
+                  "column": "revenue",
+                  "type": "decimal",
+                  "operator": "gte",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "op": "disconnect_control",
+          "from_node_id": "parse",
+          "port": "success",
+          "to_node_id": "aggregate"
+        },
+        {
+          "op": "connect_control",
+          "from_node_id": "parse",
+          "port": "success",
+          "to_node_id": "filter"
+        },
+        {
+          "op": "connect_control",
+          "from_node_id": "filter",
+          "port": "success",
+          "to_node_id": "aggregate"
+        }
+      ],
+      "request_texts": [
+        "Keep North rows with revenue >= 0; sum revenue by region."
+      ],
+      "accepted": false,
+      "issue": "EXECUTION_PROFILE_UNSUPPORTED"
+    }
+  ]
+}

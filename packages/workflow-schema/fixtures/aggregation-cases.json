@@ -1,0 +1,628 @@
+[
+  {
+    "name": "version 1.1 global exact sum",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": []
+      }
+    ],
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "version 1.1 grouped explicit nonempty count",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "count_nonempty",
+            "output": "revenue_nonempty_count"
+          }
+        ]
+      }
+    ],
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "version 1.1 global explicit nonempty count",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": []
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "count_nonempty",
+            "output": "revenue_nonempty_count"
+          }
+        ]
+      }
+    ],
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "version 1.1 global mixed exact metrics",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": []
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "sum",
+            "output": "revenue_total"
+          },
+          {
+            "column": "revenue",
+            "operation": "count_nonempty",
+            "output": "nonempty_count"
+          },
+          {
+            "column": "revenue",
+            "operation": "count",
+            "output": "strict_count"
+          },
+          {
+            "column": "revenue",
+            "operation": "min",
+            "output": "minimum_revenue"
+          },
+          {
+            "column": "revenue",
+            "operation": "max",
+            "output": "maximum_revenue"
+          },
+          {
+            "column": "revenue",
+            "operation": "average",
+            "output": "average_revenue"
+          }
+        ]
+      }
+    ],
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "version 1.1 preserves grouped sum",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      }
+    ],
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "version 1.0 retains strict grouped count",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "count",
+            "output": "revenue_count"
+          }
+        ]
+      }
+    ],
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "version 1.0 rejects global grouping",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": []
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.0 rejects nonempty count",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "count_nonempty",
+            "output": "revenue_nonempty_count"
+          }
+        ]
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.0 rejects global nonempty count",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": []
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "count_nonempty",
+            "output": "revenue_nonempty_count"
+          }
+        ]
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "unknown aggregation version is unavailable",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.2.0"
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "UNSUPPORTED_NODE"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects unknown count operation",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": []
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "count_all",
+            "output": "revenue_total"
+          }
+        ]
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects implicit null skipping",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "null_policy"
+        ],
+        "value": "skip"
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects implicit invalid-value skipping",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "invalid_value_policy"
+        ],
+        "value": "skip"
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects duplicate grouping columns",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": [
+          "region",
+          "region"
+        ]
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects duplicate metric output names",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": []
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "sum",
+            "output": "revenue_total"
+          },
+          {
+            "column": "revenue",
+            "operation": "count_nonempty",
+            "output": "revenue_total"
+          }
+        ]
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects duplicate metric definitions",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": []
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "sum",
+            "output": "revenue_total"
+          },
+          {
+            "column": "revenue",
+            "operation": "sum",
+            "output": "revenue_total"
+          }
+        ]
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects metric output colliding with group column",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "count_nonempty",
+            "output": "region"
+          }
+        ]
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects an empty metric list",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": []
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": []
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects null grouping",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "group_by"
+        ],
+        "value": null
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "version 1.1 rejects extra operation settings",
+    "updates": [
+      {
+        "path": [
+          "nodes",
+          1,
+          "type_version"
+        ],
+        "value": "1.1.0"
+      },
+      {
+        "path": [
+          "nodes",
+          1,
+          "config",
+          "metrics"
+        ],
+        "value": [
+          {
+            "column": "revenue",
+            "operation": "count_nonempty",
+            "output": "revenue_total",
+            "skip_invalid": true
+          }
+        ]
+      }
+    ],
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  }
+]

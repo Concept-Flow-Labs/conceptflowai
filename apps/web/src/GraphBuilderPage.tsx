@@ -1,0 +1,1037 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useParams } from "react-router-dom";
+import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
+import {
+  Background,
+  Controls,
+  Handle,
+  MarkerType,
+  Position,
+  ReactFlow,
+  type Connection,
+  type Edge,
+  type Node,
+  type NodeProps,
+  type OnEdgesChange,
+  type OnNodesChange,
+  type ReactFlowInstance,
+} from "@xyflow/react";
+import "@xyflow/react/style.css";
+import {
+  commandIdentity,
+  mutate,
+  parseValidation,
+  request,
+  type CommandIdentity,
+  type Draft,
+  type Revision,
+  type Versioned,
+} from "./api";
+import { useWorkspace } from "./App";
+import {
+  workflowArchived,
+  workflowPermissions,
+  workflowLifecycleChanged,
+  type WorkflowState,
+} from "./workflowLifecycle";
+import { ArchivedWorkflowNotice } from "./WorkflowLifecycleViews";
+import {
+  INSTALLED_NODE_TYPES,
+  connectionOperations,
+  diffGraph,
+  editorProjection,
+  orderedNodes,
+  upgradeAggregate,
+  type GraphNodeData,
+  type GraphOperation,
+  type InstalledNodeType,
+  type WorkflowNode,
+} from "./graph";
+import { NodeConfigEditor } from "./NodeConfigEditor";
+import {
+  addNodeOperations,
+  applyCanvasOperations,
+  filterInsertionAvailable,
+  filterConfigOperations,
+  removeNodeOperations,
+} from "./graphCommands";
+import { draftNeedsReload } from "./queryPolicy";
+import { ErrorNotice, Loading, PageHeading, Status } from "./ui";
+
+type CanvasNode = Node<GraphNodeData, "workflowStep">;
+interface EditableDraft {
+  base: WorkflowDefinition;
+  value: WorkflowDefinition;
+  token: string;
+}
+const palette: Record<
+  InstalledNodeType,
+  { name: string; detail: string; icon: string }
+> = {
+  "file.read_xlsx": {
+    name: "Read XLSX",
+    detail: "Selected worksheet → typed table",
+    icon: "XLSX",
+  },
+  "file.read_csv": {
+    name: "Read CSV",
+    detail: "Sales file → typed table",
+    icon: "CSV",
+  },
+  "table.aggregate": {
+    name: "Calculate metrics",
+    detail: "Table → exact figures",
+    icon: "Σ",
+  },
+  "table.filter": {
+    name: "Filter rows",
+    detail: "Text or exact decimal conditions",
+    icon: "FILTER",
+  },
+  "report.render_pdf": {
+    name: "Create PDF",
+    detail: "Metrics → private report",
+    icon: "PDF",
+  },
+  "artifact.output": {
+    name: "Report result",
+    detail: "Return a private artifact",
+    icon: "↓",
+  },
+};
+function editable(result: Versioned<Draft>): EditableDraft {
+  const value = result.value.definition as WorkflowDefinition;
+  return {
+    base: value,
+    value: structuredClone(value),
+    token: result.etag ?? `"${result.value.draft_edit_token}"`,
+  };
+}
+function StepNode({ data, isConnectable }: NodeProps<CanvasNode>) {
+  return (
+    <div className="graph-step">
+      <span className="graph-step-type">
+        {palette[data.type as InstalledNodeType]?.icon ?? "STEP"}
+      </span>
+      <strong>{data.label}</strong>
+      {data.issues.length > 0 && (
+        <span className="graph-step-warning">
+          {data.issues.length} to review
+        </span>
+      )}
+      <div className="graph-step-ports">
+        <div>
+          {data.inputs.map((port) => (
+            <div className="graph-port" key={port.id}>
+              <Handle
+                type="target"
+                id={port.id}
+                position={Position.Left}
+                isConnectable={isConnectable}
+                style={{ top: "50%" }}
+              />
+              <span>{port.name.replaceAll("_", " ")}</span>
+            </div>
+          ))}
+        </div>
+        <div>
+          {data.outputs.map((port) => (
+            <div className="graph-port" key={port.id}>
+              <span>{port.name.replaceAll("_", " ")}</span>
+              <Handle
+                type="source"
+                id={port.id}
+                position={Position.Right}
+                isConnectable={isConnectable}
+                style={{ top: "50%" }}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+const nodeTypes = { workflowStep: StepNode };
+
+export function GraphBuilderPage() {
+  const { workflowId = "" } = useParams();
+  return <GraphBuilder key={workflowId} workflowId={workflowId} />;
+}
+
+function GraphBuilder({ workflowId }: { workflowId: string }) {
+  const { session, workspace, setWorkspace, capabilities } = useWorkspace();
+  const client = useQueryClient();
+  const [editing, setEditing] = useState<EditableDraft | null>(null);
+  const editingRef = useRef<EditableDraft | null>(null);
+  const replaceEditing = useCallback((value: EditableDraft) => {
+    editingRef.current = value;
+    setEditing(value);
+  }, []);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [localError, setLocalError] = useState<unknown>(null);
+  const [sourceId, setSourceId] = useState("");
+  const [targetId, setTargetId] = useState("");
+  const [panel, setPanel] = useState<"canvas" | "steps" | "settings">("canvas");
+  const [flow, setFlow] = useState<ReactFlowInstance<CanvasNode, Edge> | null>(
+    null,
+  );
+  const publishIdentity = useRef<CommandIdentity | null>(null);
+  const metadata = useQuery({
+    queryKey: ["workflow", workflowId],
+    queryFn: async () =>
+      (await request<WorkflowState>(`/api/v1/workflows/${workflowId}`)).value,
+  });
+  const draft = useQuery({
+    queryKey: ["draft", workflowId],
+    queryFn: () => request<Draft>(`/api/v1/workflows/${workflowId}/draft`),
+  });
+  const validation = useQuery({
+    queryKey: ["validation", workflowId, draft.data?.value.draft_edit_token],
+    enabled: !!draft.data,
+    queryFn: async () =>
+      parseValidation(
+        (
+          await mutate<unknown>(
+            `/api/v1/workflows/${workflowId}/validate`,
+            session.csrf_token,
+          )
+        ).value,
+      ),
+  });
+  useEffect(() => {
+    if (metadata.data) setWorkspace(metadata.data.workspace_id);
+  }, [metadata.data, setWorkspace]);
+  useEffect(() => {
+    if (draft.data && !editing) replaceEditing(editable(draft.data));
+  }, [draft.data, editing, replaceEditing]);
+  const projection = useMemo(
+    () =>
+      editing
+        ? editorProjection(editing.value)
+        : { nodes: [], edges: [], issues: [] },
+    [editing],
+  );
+  const pending = useMemo(() => {
+    if (!editing)
+      return {
+        patch: { operations: [] } as ReturnType<typeof diffGraph>,
+        error: null,
+      };
+    try {
+      return { patch: diffGraph(editing.base, editing.value), error: null };
+    } catch (error) {
+      return { patch: null, error };
+    }
+  }, [editing]);
+  const dirty = !!pending.patch?.operations.length || !!pending.error;
+  const currentToken = draft.data
+    ? (draft.data.etag ?? `"${draft.data.value.draft_edit_token}"`)
+    : null;
+  const conflict =
+    !!editing && !!currentToken && currentToken !== editing.token;
+  function refreshArchived(error: unknown) {
+    if (workflowLifecycleChanged(error)) void metadata.refetch();
+  }
+  const save = useMutation({
+    onError: refreshArchived,
+    mutationFn: () => {
+      if (!editing || !pending.patch?.operations.length)
+        throw new Error("There are no graph changes to save.");
+      return mutate<Draft>(
+        `/api/v1/workflows/${workflowId}/draft`,
+        session.csrf_token,
+        pending.patch,
+        { method: "PATCH", token: editing.token },
+      );
+    },
+    onSuccess: async (result) => {
+      client.setQueryData(["draft", workflowId], result);
+      replaceEditing(editable(result));
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["workflow", workflowId] }),
+        client.invalidateQueries({ queryKey: ["library"] }),
+        client.invalidateQueries({ queryKey: ["workflow-picker"] }),
+      ]);
+    },
+  });
+  const publish = useMutation({
+    onError: refreshArchived,
+    mutationFn: async () => {
+      if (!editing) throw new Error("Load the saved draft first.");
+      publishIdentity.current = commandIdentity(
+        publishIdentity.current,
+        JSON.stringify([workflowId, editing.token]),
+      );
+      return mutate<Revision>(
+        `/api/v1/workflows/${workflowId}/publish`,
+        session.csrf_token,
+        undefined,
+        { token: editing.token, key: publishIdentity.current.key },
+      );
+    },
+    onSuccess: async () => {
+      const fresh = await draft.refetch();
+      if (fresh.data) replaceEditing(editable(fresh.data));
+      await Promise.all([
+        metadata.refetch(),
+        client.invalidateQueries({ queryKey: ["library"] }),
+      ]);
+    },
+  });
+  const archived = workflowArchived(metadata.data);
+  const { canEdit } = workflowPermissions(workspace.role, metadata.data);
+  const staleCommand = draftNeedsReload(false, save.error, publish.error);
+  const locked =
+    !canEdit || save.isPending || publish.isPending || conflict || staleCommand;
+  const graphLocked = locked || settingsDirty;
+  const selected = editing?.value.nodes.find((node) => node.id === selectedId);
+  const canvasNodes: CanvasNode[] = projection.nodes.map((node) => ({
+    ...node,
+    type: "workflowStep",
+    selected: node.id === selectedId,
+    ariaLabel: `${node.data.label}. ${node.data.issues.length} issues.`,
+    draggable: !graphLocked,
+    connectable: !graphLocked,
+  }));
+  const canvasEdges: Edge[] = projection.edges.map((edge) => ({
+    ...edge,
+    selected: edge.id === selectedEdge,
+    markerEnd: { type: MarkerType.ArrowClosed },
+    ariaLabel: `Connection from ${editing?.value.nodes.find((node) => node.id === edge.source)?.label ?? edge.source} to ${editing?.value.nodes.find((node) => node.id === edge.target)?.label ?? edge.target}`,
+  }));
+
+  function commit(operations: GraphOperation[]) {
+    const current = editingRef.current;
+    if (!current || locked) return;
+    const value = applyCanvasOperations(current.value, operations);
+    replaceEditing({ ...current, value });
+    setLocalError(null);
+  }
+  function act(action: () => void) {
+    try {
+      action();
+    } catch (error) {
+      setLocalError(error);
+    }
+  }
+  function select(id: string | null, showSettings = false) {
+    if (settingsDirty && id !== selectedId) {
+      setLocalError(
+        new Error(
+          "Apply or discard the current step settings before selecting another step.",
+        ),
+      );
+      return;
+    }
+    setSelectedId(id);
+    setSelectedEdge(null);
+    if (id && showSettings) setPanel("settings");
+  }
+  function move(id: string, position: { x: number; y: number }) {
+    if (!editing || graphLocked) return;
+    const positions = Object.fromEntries(
+      projection.nodes.map((node) => [
+        node.id,
+        node.id === id ? position : node.position,
+      ]),
+    );
+    commit([{ op: "set_layout", ui: { ...editing.value.ui, positions } }]);
+  }
+  function add(type: InstalledNodeType, position?: { x: number; y: number }) {
+    if (
+      !editing ||
+      graphLocked ||
+      !capabilities.features.execution ||
+      !capabilities.executable_node_types.includes(type) ||
+      (type === "table.filter" && !filterInsertionAvailable(editing.value)) ||
+      editing.value.nodes.length >= capabilities.limits.graph_max_nodes
+    )
+      return;
+    const id = `step_${crypto.randomUUID().replaceAll("-", "")}`;
+    commit(addNodeOperations(editing.value, type, id, position));
+    setSelectedId(id);
+    setSelectedEdge(null);
+    setPanel("settings");
+  }
+  function connect(connection: Connection) {
+    if (!editing || graphLocked) return;
+    commit(
+      connectionOperations(
+        editing.value,
+        connection.source,
+        connection.target,
+        connection.sourceHandle,
+        connection.targetHandle,
+      ),
+    );
+  }
+  function disconnect(id: string) {
+    if (!editing || graphLocked) return;
+    const edge = projection.edges.find((item) => item.id === id);
+    if (edge)
+      commit([
+        {
+          op: "disconnect_control",
+          from_node_id: edge.source,
+          port: "success",
+          to_node_id: edge.target,
+        },
+      ]);
+    setSelectedEdge(null);
+  }
+  const onNodesChange: OnNodesChange<CanvasNode> = (changes) => {
+    if (!editing) return;
+    const positions = Object.fromEntries(
+      projection.nodes.map((node) => [node.id, node.position]),
+    );
+    const operations: GraphOperation[] = [];
+    let positioned = false;
+    for (const change of changes) {
+      if (change.type === "select" && change.selected) select(change.id);
+      if (graphLocked) continue;
+      if (change.type === "remove") {
+        operations.push(
+          ...removeNodeOperations(
+            applyCanvasOperations(editing.value, operations),
+            change.id,
+          ),
+        );
+        delete positions[change.id];
+        if (change.id === selectedId) setSelectedId(null);
+      }
+      if (change.type === "position" && change.position) {
+        positions[change.id] = change.position;
+        positioned = true;
+      }
+    }
+    if (positioned)
+      operations.push({
+        op: "set_layout",
+        ui: { ...editing.value.ui, positions },
+      });
+    if (operations.length) act(() => commit(operations));
+  };
+  const onEdgesChange: OnEdgesChange = (changes) => {
+    for (const change of changes) {
+      if (change.type === "select" && change.selected)
+        setSelectedEdge(change.id);
+      if (change.type === "remove") act(() => disconnect(change.id));
+    }
+  };
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    const type = event.dataTransfer.getData("application/conceptflow-node");
+    if (!INSTALLED_NODE_TYPES.includes(type as InstalledNodeType) || !flow)
+      return;
+    act(() =>
+      add(
+        type as InstalledNodeType,
+        flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+      ),
+    );
+  }
+  async function reload() {
+    const fresh = await draft.refetch();
+    if (fresh.data) {
+      replaceEditing(editable(fresh.data));
+      setSelectedId(null);
+      setSettingsDirty(false);
+      setLocalError(null);
+      save.reset();
+      publish.reset();
+    }
+  }
+  if (metadata.error || draft.error)
+    return (
+      <ErrorNotice
+        error={metadata.error || draft.error}
+        onRetry={() => {
+          void metadata.refetch();
+          void draft.refetch();
+        }}
+      />
+    );
+  if (!editing || !metadata.data)
+    return <Loading label="Opening workflow builder…" />;
+  const resultBinding = editing.value.outputs.report;
+  const resultId =
+    resultBinding?.source === "node" ? resultBinding.node_id : "";
+  return (
+    <div className="graph-builder">
+      <Link
+        className="text-link breadcrumb"
+        to={`/app/workflows/${workflowId}`}
+      >
+        Back to report and runs
+      </Link>
+      <PageHeading
+        eyebrow="WORKFLOW BUILDER"
+        title={metadata.data.name}
+        action={
+          <div className="heading-actions">
+            <Status
+              state={
+                archived
+                  ? "ARCHIVED"
+                  : dirty || settingsDirty
+                    ? "UNSAVED_CHANGES"
+                    : "DRAFT_SAVED"
+              }
+            />
+            <button
+              className="button"
+              disabled={locked || settingsDirty || !dirty || !pending.patch}
+              onClick={() => save.mutate()}
+            >
+              {save.isPending ? "Saving…" : "Save draft"}
+            </button>
+          </div>
+        }
+      >
+        Add and connect steps. Save drafts as you go; publish when validation
+        passes.
+      </PageHeading>
+      {archived && <ArchivedWorkflowNotice />}
+      <ErrorNotice
+        error={localError || pending.error || save.error || publish.error}
+      />
+      {(conflict || staleCommand) && (
+        <div className="notice notice-warning" role="alert">
+          <div>
+            <strong>This draft changed in another session.</strong>
+            <p>Reloading replaces your unsaved graph and step settings.</p>
+          </div>
+          <button
+            className="button button-secondary"
+            onClick={() => void reload()}
+          >
+            Reload saved draft
+          </button>
+        </div>
+      )}
+      <section
+        className="graph-palette panel"
+        aria-labelledby="palette-heading"
+      >
+        <div className="graph-palette-heading">
+          <h2 id="palette-heading">Available steps</h2>
+          <p className="field-help">Select to add, or drag onto the canvas.</p>
+          <details className="graph-guide">
+            <summary>Editing tips</summary>
+            <p>
+              A filter is inserted between the first file reader and its
+              connected calculation. Configure its conditions before publishing.
+              Incomplete filter drafts can be saved and reopened here to finish
+              their settings.
+            </p>
+            <p>
+              Use the step list and connection controls for keyboard editing.
+              Publication requires a valid linear workflow.
+            </p>
+          </details>
+          {!capabilities.features.execution && (
+            <p className="field-help">
+              Installed report steps are unavailable in this deployment. You can
+              inspect saved drafts.
+            </p>
+          )}
+        </div>
+        <div className="graph-palette-items">
+          {INSTALLED_NODE_TYPES.map((type) => (
+            <button
+              key={type}
+              className="palette-node"
+              type="button"
+              disabled={
+                graphLocked ||
+                !capabilities.features.execution ||
+                !capabilities.executable_node_types.includes(type) ||
+                (type === "table.filter" &&
+                  !filterInsertionAvailable(editing.value)) ||
+                editing.value.nodes.length >=
+                  capabilities.limits.graph_max_nodes
+              }
+              draggable={
+                !graphLocked &&
+                capabilities.features.execution &&
+                capabilities.executable_node_types.includes(type) &&
+                (type !== "table.filter" ||
+                  filterInsertionAvailable(editing.value))
+              }
+              onDragStart={(event) => {
+                event.dataTransfer.setData(
+                  "application/conceptflow-node",
+                  type,
+                );
+                event.dataTransfer.effectAllowed = "copy";
+              }}
+              onClick={() => act(() => add(type))}
+            >
+              <span className="palette-icon" aria-hidden="true">
+                {palette[type].icon}
+              </span>
+              <span>
+                <strong>{palette[type].name}</strong>
+                <span>{palette[type].detail}</span>
+              </span>
+              <span aria-hidden="true">+</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <div className="graph-tabs" role="group" aria-label="Builder views">
+        {(["canvas", "steps", "settings"] as const).map((view) => (
+          <button
+            key={view}
+            type="button"
+            className={panel === view ? "active" : ""}
+            aria-pressed={panel === view}
+            onClick={() => setPanel(view)}
+          >
+            {view === "canvas"
+              ? "Canvas"
+              : view === "steps"
+                ? "Step list"
+                : "Step settings"}
+          </button>
+        ))}
+      </div>
+      <div className={`graph-builder-grid graph-panel-${panel}`}>
+        <section
+          className="graph-workspace panel"
+          aria-label={
+            panel === "steps" ? "Workflow step list" : "Workflow canvas"
+          }
+        >
+          {panel === "steps" ? (
+            <GraphStepList
+              nodes={orderedNodes(editing.value)}
+              selectedId={selectedId}
+              entryId={editing.value.entry_node_id}
+              onSelect={(id) => select(id, true)}
+            />
+          ) : (
+            <>
+              <div
+                className="graph-canvas"
+                onDrop={drop}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "copy";
+                }}
+              >
+                <ReactFlow<CanvasNode, Edge>
+                  nodes={canvasNodes}
+                  edges={canvasEdges}
+                  nodeTypes={nodeTypes}
+                  onInit={setFlow}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  onNodeClick={(_, node) => select(node.id, true)}
+                  onConnect={(connection) => act(() => connect(connection))}
+                  isValidConnection={(connection) => {
+                    try {
+                      connectionOperations(
+                        editing.value,
+                        connection.source,
+                        connection.target,
+                        connection.sourceHandle,
+                        connection.targetHandle,
+                      );
+                      return true;
+                    } catch {
+                      return false;
+                    }
+                  }}
+                  nodesDraggable={!graphLocked}
+                  nodesConnectable={!graphLocked}
+                  elementsSelectable
+                  nodesFocusable
+                  edgesFocusable
+                  disableKeyboardA11y={false}
+                  deleteKeyCode={graphLocked ? null : ["Backspace", "Delete"]}
+                  fitView
+                  fitViewOptions={{ padding: 40 }}
+                  minZoom={0.3}
+                  maxZoom={1.5}
+                  forceColorMode="light"
+                  ariaLabelConfig={{ "controls.ariaLabel": "Canvas controls" }}
+                >
+                  <Background gap={20} size={1} />
+                  <Controls showInteractive={false} />
+                </ReactFlow>
+                {!editing.value.nodes.length && (
+                  <div className="graph-empty">
+                    <strong>Your workflow starts here</strong>
+                    <p>
+                      Add a Read CSV or Read XLSX step from the palette, then
+                      connect the steps you need.
+                    </p>
+                  </div>
+                )}
+              </div>
+              <p className="graph-canvas-help">
+                Select a step to inspect it. Connect output ports to matching
+                input ports. Use the step list and connection controls below for
+                keyboard-only editing.
+              </p>
+            </>
+          )}
+          <div className="graph-connection-controls">
+            <h3>Connect steps</h3>
+            <div className="graph-connect-row">
+              <div>
+                <label htmlFor="connect-source">From step</label>
+                <select
+                  id="connect-source"
+                  value={sourceId}
+                  disabled={graphLocked}
+                  onChange={(event) => setSourceId(event.target.value)}
+                >
+                  <option value="">Choose source</option>
+                  {orderedNodes(editing.value).map((node, index) => (
+                    <option key={node.id} value={node.id}>
+                      {index + 1}. {node.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="connect-target">To step</label>
+                <select
+                  id="connect-target"
+                  value={targetId}
+                  disabled={graphLocked}
+                  onChange={(event) => setTargetId(event.target.value)}
+                >
+                  <option value="">Choose next step</option>
+                  {orderedNodes(editing.value).map((node, index) => (
+                    <option key={node.id} value={node.id}>
+                      {index + 1}. {node.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                className="button button-secondary"
+                disabled={graphLocked || !sourceId || !targetId}
+                onClick={() =>
+                  act(() =>
+                    commit(
+                      connectionOperations(editing.value, sourceId, targetId),
+                    ),
+                  )
+                }
+              >
+                Connect
+              </button>
+            </div>
+            {projection.edges.length > 0 && (
+              <ul className="graph-connections">
+                {projection.edges.map((edge) => (
+                  <li key={edge.id}>
+                    <span>
+                      {
+                        editing.value.nodes.find(
+                          (node) => node.id === edge.source,
+                        )?.label
+                      }{" "}
+                      →{" "}
+                      {
+                        editing.value.nodes.find(
+                          (node) => node.id === edge.target,
+                        )?.label
+                      }
+                    </span>
+                    <button
+                      type="button"
+                      className="text-link"
+                      disabled={graphLocked}
+                      onClick={() => act(() => disconnect(edge.id))}
+                    >
+                      Disconnect
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="field-help">
+              Connections set both the control order and the matching data
+              binding. One incoming and outgoing connection per step; no
+              branches or loops.
+            </p>
+          </div>
+        </section>
+        <aside className="graph-inspector panel" aria-label="Step settings">
+          <p className="eyebrow">INSPECT AND CONFIGURE</p>
+          {selected ? (
+            <>
+              <h2>{selected.label}</h2>
+              <p className="graph-node-reference">{selected.type}</p>
+              <NodeConfigEditor
+                key={`${selected.id}:${selected.type_version}`}
+                node={selected}
+                disabled={locked}
+                onDirty={setSettingsDirty}
+                onUpgrade={() =>
+                  act(() =>
+                    commit(
+                      diffGraph(
+                        editing.value,
+                        upgradeAggregate(editing.value, selected.id),
+                      ).operations,
+                    ),
+                  )
+                }
+                onApply={(changes) =>
+                  commit(
+                    selected.type === "table.filter"
+                      ? filterConfigOperations(
+                          editing.value,
+                          selected.id,
+                          changes,
+                        )
+                      : [
+                          {
+                            op: "update_node_config",
+                            node_id: selected.id,
+                            changes,
+                          },
+                        ],
+                  )
+                }
+              />
+              <div className="graph-node-actions">
+                <button
+                  type="button"
+                  className="button button-small button-secondary"
+                  disabled={
+                    graphLocked ||
+                    editing.value.entry_node_id === selected.id ||
+                    selected.type === "table.filter"
+                  }
+                  onClick={() =>
+                    act(() =>
+                      commit([{ op: "set_entry_node", node_id: selected.id }]),
+                    )
+                  }
+                >
+                  {editing.value.entry_node_id === selected.id
+                    ? "First step"
+                    : "Make first step"}
+                </button>
+                <button
+                  type="button"
+                  className="button button-small button-danger"
+                  disabled={graphLocked}
+                  onClick={() =>
+                    act(() => {
+                      commit(removeNodeOperations(editing.value, selected.id));
+                      setSelectedId(null);
+                    })
+                  }
+                >
+                  Delete step
+                </button>
+              </div>
+              <fieldset className="graph-move" disabled={graphLocked}>
+                <legend>Move step without dragging</legend>
+                {(
+                  [
+                    [-40, 0, "Left"],
+                    [40, 0, "Right"],
+                    [0, -40, "Up"],
+                    [0, 40, "Down"],
+                  ] as const
+                ).map(([x, y, label]) => (
+                  <button
+                    key={label}
+                    className="button button-small button-secondary"
+                    type="button"
+                    onClick={() =>
+                      act(() => {
+                        const position = projection.nodes.find(
+                          (node) => node.id === selected.id,
+                        )!.position;
+                        move(selected.id, {
+                          x: position.x + x,
+                          y: position.y + y,
+                        });
+                      })
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </fieldset>
+              {settingsDirty && (
+                <p className="field-help">
+                  Apply step settings before saving or changing the graph.
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <h2>Select a step</h2>
+              <p className="muted">
+                Choose a canvas node or open the step list to configure it.
+              </p>
+            </>
+          )}
+          <div className="graph-result-setting">
+            <label htmlFor="graph-result">Report result</label>
+            <select
+              id="graph-result"
+              value={resultId}
+              disabled={graphLocked}
+              onChange={(event) =>
+                act(() =>
+                  commit([
+                    {
+                      op: "set_outputs",
+                      outputs: event.target.value
+                        ? {
+                            ...editing.value.outputs,
+                            report: {
+                              source: "node",
+                              node_id: event.target.value,
+                              pointer: "/artifact_id",
+                            },
+                          }
+                        : Object.fromEntries(
+                            Object.entries(editing.value.outputs).filter(
+                              ([key]) => key !== "report",
+                            ),
+                          ),
+                    },
+                  ]),
+                )
+              }
+            >
+              <option value="">Choose output step</option>
+              {editing.value.nodes
+                .filter((node) => node.type === "artifact.output")
+                .map((node) => (
+                  <option key={node.id} value={node.id}>
+                    {node.label}
+                  </option>
+                ))}
+            </select>
+            <p className="field-help">
+              Uses the private CSV or XLSX selected on the report page. The
+              selected result becomes its download.
+            </p>
+          </div>
+        </aside>
+      </div>
+      <section
+        className="panel graph-validation"
+        aria-labelledby="graph-validation-heading"
+      >
+        <div>
+          <h2 id="graph-validation-heading">Draft validation</h2>
+          <p className="muted">
+            {dirty
+              ? "Local graph checks are shown below. Save to run complete server validation."
+              : "The server validates installed steps, bindings and publication requirements."}
+          </p>
+        </div>
+        {projection.issues.length > 0 && (
+          <ul>
+            {projection.issues.slice(0, 12).map((issue, index) => (
+              <li key={index}>{issue.message}</li>
+            ))}
+          </ul>
+        )}
+        {!dirty && validation.data?.issues.length ? (
+          <ul>
+            {validation.data.issues.slice(0, 12).map((issue, index) => (
+              <li key={index}>{issue.message}</li>
+            ))}
+          </ul>
+        ) : null}
+        {!dirty && validation.data?.publishable && (
+          <p className="success-text">Saved draft is ready to publish.</p>
+        )}
+        <ErrorNotice
+          error={validation.error}
+          onRetry={() => void validation.refetch()}
+        />
+        <div className="heading-actions">
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={
+              locked || dirty || settingsDirty || !validation.data?.publishable
+            }
+            onClick={() => publish.mutate()}
+          >
+            {publish.isPending ? "Publishing…" : "Publish saved draft"}
+          </button>
+          <Link
+            className="button button-secondary"
+            to={`/app/workflows/${workflowId}`}
+          >
+            Open report and runs
+          </Link>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function GraphStepList({
+  nodes,
+  selectedId,
+  entryId,
+  onSelect,
+}: {
+  nodes: WorkflowNode[];
+  selectedId: string | null;
+  entryId: string;
+  onSelect: (id: string) => void;
+}) {
+  return nodes.length ? (
+    <ol className="graph-accessible-list">
+      {nodes.map((node, index) => (
+        <li key={node.id}>
+          <button
+            type="button"
+            aria-pressed={node.id === selectedId}
+            onClick={() => onSelect(node.id)}
+          >
+            <span className="step-number" aria-hidden="true">
+              {index + 1}
+            </span>
+            <span>
+              <strong>
+                {index + 1}. {node.label}
+              </strong>
+              <span>
+                {palette[node.type as InstalledNodeType]?.detail ?? node.type}
+                {node.id === entryId ? " · First step" : ""}
+              </span>
+            </span>
+            <span className="text-link">Configure</span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  ) : (
+    <div className="empty">
+      <h2>No steps yet</h2>
+      <p>Add a step from the palette to start your workflow.</p>
+    </div>
+  );
+}

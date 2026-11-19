@@ -1,0 +1,419 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { useWorkspace } from "./App";
+import { request, type CommandIdentity } from "./api";
+import { ErrorNotice, shortDate, Status } from "./ui";
+import { createCompletionScope } from "./queryPolicy";
+import {
+  canManageWorkflowLifecycle,
+  transitionWorkflow,
+  workflowArchived,
+  workflowLifecycleChanged,
+  workflowLifecycleIdentity,
+  workflowMutable,
+  workflowOwnerLabel,
+  type WorkflowLibraryItem,
+  type WorkflowState,
+} from "./workflowLifecycle";
+
+interface CapturedTransition {
+  workflow: WorkflowState;
+  action: "archive" | "unarchive";
+  identity: CommandIdentity | null;
+}
+
+export function ArchivedWorkflowNotice() {
+  return (
+    <div className="notice notice-warning" role="status">
+      <div>
+        <strong>This workflow is archived</strong>
+        <p>
+          Its saved definition is read-only and new runs are blocked. Existing
+          runs can finish, and run history is retained. Restore it to make
+          changes or start another run.
+        </p>
+        <p>
+          Restoring leaves its schedules paused until explicitly reactivated.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function WorkflowLifecycleResult({
+  workflow,
+  onConfirmed,
+}: {
+  workflow: WorkflowState;
+  onConfirmed: (latest: WorkflowState) => void;
+}) {
+  const metadata = useQuery({
+    queryKey: ["workflow", workflow.id],
+    queryFn: async () =>
+      (await request<WorkflowState>(`/api/v1/workflows/${workflow.id}`)).value,
+  });
+  const latest = metadata.data ?? workflow;
+  return (
+    <section className="panel" aria-label="Latest workflow state change">
+      <h2>Latest saved state</h2>
+      <p className="reference">
+        <strong>{latest.name}</strong> is{" "}
+        {workflowArchived(latest) ? "archived" : "active"}.
+      </p>
+      <p className="field-help">
+        Restoring a workflow leaves its schedules paused until explicitly
+        reactivated.
+      </p>
+      <WorkflowLifecycleControl workflow={latest} onConfirmed={onConfirmed} />
+    </section>
+  );
+}
+
+export function WorkflowLifecycleControl({
+  workflow,
+  reviewImmediately = false,
+  onClose,
+  onConfirmed,
+}: {
+  workflow: WorkflowState;
+  reviewImmediately?: boolean;
+  onClose?: () => void;
+  onConfirmed?: (latest: WorkflowState) => void;
+}) {
+  const { workspace, session } = useWorkspace();
+  return (
+    <LifecycleControl
+      key={`${workspace.id}:${session.user_id}:${workflow.id}`}
+      workflow={workflow}
+      reviewImmediately={reviewImmediately}
+      onClose={onClose}
+      onConfirmed={onConfirmed}
+    />
+  );
+}
+
+function LifecycleControl({
+  workflow,
+  reviewImmediately,
+  onClose,
+  onConfirmed,
+}: {
+  workflow: WorkflowState;
+  reviewImmediately: boolean;
+  onClose?: () => void;
+  onConfirmed?: (latest: WorkflowState) => void;
+}) {
+  const { workspace, session } = useWorkspace();
+  const client = useQueryClient();
+  const [completion] = useState(createCompletionScope);
+  useEffect(
+    () => () => completion.invalidate(),
+    [completion, workspace.id, session.user_id],
+  );
+  const generation = useRef(0);
+  const command = useRef<CapturedTransition | null>(null);
+  const [review, setReview] = useState<CapturedTransition | null>(() =>
+    reviewImmediately
+      ? {
+          workflow,
+          action: workflowArchived(workflow) ? "unarchive" : "archive",
+          identity: null,
+        }
+      : null,
+  );
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [completed, setCompleted] = useState<"ACTIVE" | "ARCHIVED" | null>(
+    null,
+  );
+  const metadata = useQuery({
+    queryKey: ["workflow", workflow.id],
+    queryFn: async () =>
+      (await request<WorkflowState>(`/api/v1/workflows/${workflow.id}`)).value,
+  });
+  const latest = metadata.data ?? workflow;
+  const allowed =
+    workspace.id === latest.workspace_id &&
+    canManageWorkflowLifecycle(workspace.role);
+  const hasState = workflowMutable(latest) || workflowArchived(latest);
+
+  function reset() {
+    generation.current += 1;
+    command.current = null;
+    setReview(null);
+    setError(null);
+    setCompleted(null);
+    onClose?.();
+  }
+  function openReview() {
+    if (
+      pending ||
+      !allowed ||
+      !hasState ||
+      !latest.lifecycle_etag ||
+      metadata.isError
+    )
+      return;
+    generation.current += 1;
+    command.current = null;
+    setError(null);
+    setCompleted(null);
+    setReview({
+      workflow: latest,
+      action: workflowArchived(latest) ? "unarchive" : "archive",
+      identity: null,
+    });
+  }
+  async function submit() {
+    if (!allowed || pending || !review) return;
+    if (!command.current) {
+      command.current = {
+        ...review,
+        identity: workflowLifecycleIdentity(
+          null,
+          session.user_id,
+          review.workflow.id,
+          review.action,
+          review.workflow.lifecycle_etag,
+        ),
+      };
+    }
+    const selected = command.current;
+    if (!selected.identity) return;
+    const scope = completion.capture();
+    const selectedGeneration = generation.current;
+    const current = () => scope() && selectedGeneration === generation.current;
+    setPending(true);
+    setError(null);
+    try {
+      await transitionWorkflow(
+        selected.workflow.id,
+        selected.action,
+        session.csrf_token,
+        selected.workflow.lifecycle_etag,
+        selected.identity.key,
+      );
+      if (!current()) return;
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["library", workspace.id] }),
+        client.invalidateQueries({
+          queryKey: ["workflow", selected.workflow.id],
+        }),
+        client.invalidateQueries({
+          queryKey: ["schedule-workflows", workspace.id],
+        }),
+        client.invalidateQueries({ queryKey: ["schedules", workspace.id] }),
+        client.invalidateQueries({
+          queryKey: ["workflow-picker", workspace.id],
+        }),
+        client.invalidateQueries({ queryKey: ["schedule"] }),
+        client.invalidateQueries({
+          queryKey: ["planning-history", workspace.id],
+        }),
+      ]);
+      if (!current()) return;
+      // A replay acknowledges the original command. Fetch current metadata
+      // instead of treating an old archive/restore acknowledgement as authority.
+      const currentWorkflow = await client.fetchQuery({
+        queryKey: ["workflow", selected.workflow.id],
+        queryFn: async () =>
+          (
+            await request<WorkflowState>(
+              `/api/v1/workflows/${selected.workflow.id}`,
+            )
+          ).value,
+        staleTime: 0,
+      });
+      if (!current()) return;
+      command.current = null;
+      setReview(null);
+      setCompleted(currentWorkflow.lifecycle_state);
+      onConfirmed?.(currentWorkflow);
+    } catch (failure) {
+      if (current()) {
+        setError(failure);
+        if (workflowLifecycleChanged(failure)) {
+          command.current = null;
+          setReview(null);
+          await Promise.all([
+            client.invalidateQueries({ queryKey: ["library", workspace.id] }),
+            client.invalidateQueries({ queryKey: ["workflow", workflow.id] }),
+          ]);
+        }
+      }
+    } finally {
+      if (current()) setPending(false);
+    }
+  }
+  if (!allowed || !hasState) return null;
+  return (
+    <div className="workflow-lifecycle">
+      <ErrorNotice
+        error={error || metadata.error}
+        onRetry={() => void metadata.refetch()}
+      />
+      {completed && (
+        <p className="field-help" role="status">
+          {completed === "ARCHIVED"
+            ? "State change confirmed. The workflow is currently archived."
+            : "State change confirmed. The workflow is currently active. Restoring does not reactivate schedules."}
+        </p>
+      )}
+      {review ? (
+        <LifecycleReview
+          workflowName={review.workflow.name}
+          action={review.action}
+          pending={pending}
+          retry={command.current !== null}
+          onConfirm={() => void submit()}
+          onCancel={reset}
+        />
+      ) : (
+        <button
+          type="button"
+          className="button button-small button-secondary"
+          disabled={pending || !latest.lifecycle_etag || metadata.isError}
+          onClick={openReview}
+        >
+          {workflowArchived(latest) ? "Restore workflow" : "Archive workflow"}
+        </button>
+      )}
+      {command.current && !!error && (
+        <p className="field-help" role="status">
+          The change may already have been saved. Retry sends the same reviewed
+          action, state token and request key. Check the refreshed library
+          before starting another review.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function LifecycleReview({
+  workflowName,
+  action,
+  pending,
+  retry,
+  onConfirm,
+  onCancel,
+}: {
+  workflowName: string;
+  action: "archive" | "unarchive";
+  pending: boolean;
+  retry: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const restoring = action === "unarchive";
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <section
+      className="lifecycle-review"
+      aria-label={`Review workflow state change for ${workflowName}`}
+    >
+      <h3 tabIndex={-1} ref={heading}>
+        {restoring ? "Restore" : "Archive"} {workflowName}?
+      </h3>
+      <p>
+        {restoring
+          ? "The workflow becomes editable and can accept new manual runs. Its schedules stay paused and require separate review and activation."
+          : "Stop future schedules and make this workflow read-only. New runs are blocked; existing runs continue and history is retained."}
+      </p>
+      <div className="heading-actions">
+        <button
+          type="button"
+          className="button button-small"
+          disabled={pending}
+          onClick={onConfirm}
+        >
+          {pending
+            ? "Saving state…"
+            : retry
+              ? "Retry state change"
+              : restoring
+                ? "Restore workflow"
+                : "Archive workflow"}
+        </button>
+        <button
+          type="button"
+          className="button button-small button-secondary"
+          disabled={pending}
+          onClick={onCancel}
+        >
+          {retry ? "Start another review" : "Cancel"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function WorkflowLibraryCard({
+  workflow,
+  actorId,
+  action,
+}: {
+  workflow: WorkflowLibraryItem;
+  actorId: string;
+  action?: ReactNode;
+}) {
+  const archived = workflowArchived(workflow);
+  return (
+    <article className="workflow-card library-card">
+      <div className="card-top">
+        <span className="workflow-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 4h6v6H4zM14 14h6v6h-6zM10 7h7v7M7 10v7h7" />
+          </svg>
+        </span>
+        <Status
+          state={
+            archived
+              ? "ARCHIVED"
+              : workflow.published_revision
+                ? "PUBLISHED"
+                : "DRAFT"
+          }
+        />
+      </div>
+      <h3>
+        <Link to={`/app/workflows/${workflow.id}`}>{workflow.name}</Link>
+      </h3>
+      <p>{workflow.description || "A saved workflow in your workspace."}</p>
+      <dl className="library-summary">
+        <div>
+          <dt>Owner</dt>
+          <dd>{workflowOwnerLabel(workflow.owner_user_id, actorId)}</dd>
+        </div>
+        <div>
+          <dt>Your last run</dt>
+          <dd>
+            {workflow.your_last_run ? (
+              <Link to={`/app/runs/${workflow.your_last_run.id}`}>
+                <Status state={workflow.your_last_run.state} /> · Version{" "}
+                {workflow.your_last_run.revision} ·{" "}
+                {shortDate(workflow.your_last_run.created_at)}
+              </Link>
+            ) : (
+              "No runs by you"
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Your active schedules</dt>
+          <dd>{workflow.your_active_schedule_count}</dd>
+        </div>
+      </dl>
+      <div className="card-bottom">
+        <span>
+          {workflow.published_revision
+            ? `Version ${workflow.published_revision}`
+            : "Unpublished draft"}
+        </span>
+        <span>Updated {shortDate(workflow.updated_at)}</span>
+      </div>
+      {action}
+    </article>
+  );
+}

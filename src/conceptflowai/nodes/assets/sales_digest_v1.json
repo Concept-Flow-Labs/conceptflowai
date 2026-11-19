@@ -1,0 +1,21 @@
+{
+  "template_id": "sales_digest_v1",
+  "page": "landscape_a4",
+  "margin": 38,
+  "body_font_size": 9,
+  "body_leading": 12,
+  "header_font_size": 8.5,
+  "header_leading": 11,
+  "cell_padding": 7,
+  "max_columns": 12,
+  "max_pages": 100,
+  "max_header_lines": 5,
+  "colors": {
+    "ink": "#172B3A",
+    "muted": "#526674",
+    "accent": "#1E6D74",
+    "tint": "#F0F6F6",
+    "grid": "#D5E1E3",
+    "white": "#FFFFFF"
+  }
+}

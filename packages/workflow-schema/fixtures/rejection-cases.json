@@ -1,0 +1,13 @@
+[
+  {"name": "unsupported graph version", "path": ["graph_schema_version"], "value": "2.0"},
+  {"name": "unsupported node type", "path": ["nodes", 0, "type"], "value": "python.custom"},
+  {"name": "unsupported node version", "path": ["nodes", 0, "type_version"], "value": "2.0.0"},
+  {"name": "excessive retries", "path": ["policy", "max_attempts"], "value": 4},
+  {"name": "invalid CSV row limit", "path": ["nodes", 0, "config", "max_rows"], "value": 10001},
+  {"name": "missing node inputs", "path": ["nodes", 0, "inputs"], "value": {}},
+  {"name": "custom expression binding", "path": ["nodes", 0, "inputs", "artifact_id"], "value": {"source": "expression", "code": "execute()"}},
+  {"name": "secret system binding", "path": ["nodes", 0, "inputs", "artifact_id"], "value": {"source": "system", "key": "api_key"}},
+  {"name": "invalid JSON pointer escape", "path": ["nodes", 0, "inputs", "artifact_id", "pointer"], "value": "/file~2id"},
+  {"name": "duplicate aggregate output name", "path": ["nodes", 1, "config", "metrics"], "value": [{"column": "revenue", "operation": "sum", "output": "revenue_total"}, {"column": "revenue", "operation": "average", "output": "revenue_total"}]},
+  {"name": "aggregate output collides with grouping column", "path": ["nodes", 1, "config", "metrics"], "value": [{"column": "revenue", "operation": "sum", "output": "region"}]}
+]

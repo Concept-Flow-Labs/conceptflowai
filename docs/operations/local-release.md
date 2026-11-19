@@ -1,0 +1,212 @@
+# Local release and support boundary
+
+This document describes the supported self-hosted **local development/test**
+profile and the evidence to retain for a candidate build. It complements the
+[operations runbook](local-operations.md); it does not authorize provisioning,
+migration, external provider calls or deletion. `PROGRESS.md` records the actual
+installed revision and successful acceptance results.
+
+## Supported versions and deployment shape
+
+| Component        | Repository baseline                                               |
+| ---------------- | ----------------------------------------------------------------- |
+| Application      | `conceptflowai` / frontend `0.1.0`; repository MIT license        |
+| Python           | `>=3.13,<3.14`; API image `python:3.13.18-slim-bookworm`          |
+| Node / pnpm      | Node `22.15.0` (web requires `>=22.12,<23`); pnpm `10.11.0`       |
+| Python installer | uv `0.9.11`; exact dependency resolution in `uv.lock`             |
+| PostgreSQL       | `17.12-bookworm`; PostgreSQL remains the durable authority        |
+| Redis            | `7.4.12-bookworm`; identifier-only runtime wakeups                |
+| Object storage   | Silo `RELEASE.2026-11-12T00-00-00Z`; private/versioned S3 profile |
+| Local identity   | Keycloak `26.8.2`, existing registered loopback callback          |
+
+These are the configured/tested baselines, not a compatibility promise for other
+major versions, storage services or reverse proxies. Image tags remain distinct
+from immutable release digests. The current host Python may differ from the
+image patch version; capture the final image's installed metadata separately.
+
+The API serves the compiled frontend and requires the configured PostgreSQL,
+Redis and optional private storage. Scanner, runtime, scheduler, planning, source
+import and delivery processes use separate restricted database/storage identities.
+The purge operator is an explicit command, not an API/background worker. There is
+no hosted environment setting: application/API public origins are matching
+loopback origins and `APP_ENV` accepts only `development` or `test`.
+
+## Feature and principal gates
+
+All optional switches below default to false. Enabling a switch does not create
+its database principal, policy, provider registration or credentials.
+
+| Switch                                | Additional requirement                                                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `ARTIFACTS_ENABLED`                   | Private/versioned bucket, separate scanner and API storage permissions                                                          |
+| `REPORT_NODES_ENABLED`                | Artifacts enabled in API; matching flag and installed implementation pins in runtime                                            |
+| `SCHEDULES_ENABLED`                   | Report profile, restricted scheduler principal, explicit pinned activation and fresh-input collection                           |
+| `PLANNING_ENABLED`                    | Reviewed provider/model/origin/pricing policy, explicit context consent and separate planning worker                            |
+| `DELIVERY_ENABLED`                    | Verified sender/recipient, reviewed exact payload or scoped standing authorization, separate delivery worker                    |
+| `CONNECTIONS_ENABLED`                 | Reviewed IMAP endpoint/account policy, explicit private grant and separate source worker; recurring cadence is opt-in per grant |
+| `WORKSPACE_DELETION_REQUESTS_ENABLED` | Owner-only exact plan/ETag request; immediately fences new workspace work                                                       |
+| `OPERATIONS_PURGE_ENABLED`            | Separate restricted operator, independent erasure-journal watermark and reviewed drain attestations                             |
+
+Use the separate ignored environment files documented in the repository. Before
+an upgrade, compare the live revision with the exact candidate migration chain,
+review every new role/grant and provision only the specifically authorized roles.
+Worker migrations assert their restricted principals; they do not silently create
+LOGIN roles. A broad `make db-roles` changes more than one feature's access and is
+not a substitute for that review. Use migration credentials only for the reviewed
+migration; application and worker processes never receive them. Do not migrate
+an existing database merely to make an acceptance fixture pass.
+
+## Upgrade, rollback and support
+
+Stop new admissions and dispatchers before changing authoritative schema or
+implementation pins. Retain a paired, verified metadata/native-object backup,
+the prior image ID, current schema revision, private configuration version and
+independently held erasure/revocation watermarks. Exercise the candidate migration
+and recovery path in a fresh isolated fixture first. Start the matching API and
+workers only after schema/readiness checks pass; inspect capabilities before
+reenabling optional features.
+
+Prefer a reviewed forward fix after new data has been accepted. There is no
+general automatic downgrade path: several downgrades intentionally refuse while
+their feature rows exist. Never truncate those rows, disable triggers or change
+publication/input pins to force rollback. An older executable may also reject a
+newer schema. Restore is a separate paused procedure with external journal replay
+and uncertain-effect reconciliation; see the [restore proof](restore-proof.md).
+
+Published implementation hashes are immutable. A code change can require explicit
+new publication, schedule activation or provider/grant review. A rollback cannot
+undo a remotely accepted email or model/mailbox call. Unknown outcomes preserve
+their conservative quota/ledger state and require their documented recovery path.
+
+For support retain logical resource IDs, safe codes, state/attempt/lease versions,
+timestamps and the exact source/image/schema fingerprints. Use the
+[operations runbook](local-operations.md) for triage and redaction. Incident owner,
+support contact, response times and patch cadence still need named operational
+owners before hosted use; no support SLA is implied by local acceptance.
+
+## Current profile limits
+
+| Area          | Default boundary                                                                                                                                                            |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reports       | Manual/activated linear CSV or selected XLSX worksheet → optional text/decimal filter → exact aggregates → PDF; no arbitrary Python, branches, loops or email workflow node |
+| Upload/table  | 25 MiB, 10,000 data rows, 200 columns; selected XLSX header row 1–20; unsupported active content/formulas reject                                                            |
+| Runtime       | 100 nodes / 200 edges, 10 active runs per workspace, 30-minute run deadline, 100 MiB run artifact allowance                                                                 |
+| Fresh inputs  | 20 schedule bindings per workspace, 1,000 pending collection items; one immutable validated source is consumed by one successful parse                                      |
+| AI planning   | 500,000 tokens / USD1 per workspace UTC day; 40,000 tokens / USD0.02 reservation per attempt, at most three attempts / two validation repairs                               |
+| Report notice | Link only, verified account owner, 10 actor / 20 workspace possible submissions per UTC day; uncertain submission never automatically retries                               |
+| IMAP intake   | Reviewed read-only TLS account; up to five messages / 25 MiB per import, one active import by default, 5,000 bounded requests per policy/day                                |
+| Retention     | Source/planning content defaults to seven days, bounded by configured ceilings and active pins; signed links retain their short capability lifetime                         |
+
+Configuration can lower these limits; selected ceilings and immutable policy
+snapshots remain authoritative. XLSX uses bounded stored values and explicit
+worksheet/header selection rather than formula calculation. Provider adapters and
+synthetic tests do not establish that a real account, OAuth registration, sender,
+mailbox or model quality review is complete. General Drive/Sheets/Slack/Teams/
+Notion connector workflows remain outside the current installed execution profile.
+
+## License inventory and reproducible browser notices
+
+The application retains its existing MIT license; this does not relicense its
+dependencies or infrastructure services. `pnpm-lock.yaml` records resolution and
+integrity, while installed package metadata supplies license declarations/texts.
+The production web build now emits:
+
+```text
+apps/web/dist/assets/THIRD_PARTY_NOTICES.txt
+```
+
+The existing static route serves it at
+`/app/assets/THIRD_PARTY_NOTICES.txt`. Generation runs offline after Vite using
+pnpm10's production dependency closure, copies the application license and actual
+upstream LICENSE/LICENCE/COPYING/NOTICE files, and sorts exact names/versions.
+It includes source references, content hashes and the lockfile hash, without
+timestamps or host paths. Missing license declarations/texts fail the build.
+Development-only packages are excluded; production peers/types can be included
+even when a bundler emits none of their bytes.
+
+One explicit exception covers `react-compiler-runtime@1.0.0`, whose installed
+archive omits a standalone LICENSE. Its preserved source header points to the
+React repository root license. The generator pins that source file's SHA-256,
+declared MIT/repository metadata and the exact installed `react@19.3.1` LICENSE
+hash/version, then copies that root text with provenance. Other missing licenses
+have no generic fallback. React's official
+[runtime source header](https://github.com/react/react/blob/main/compiler/packages/react-compiler-runtime/src/index.ts)
+and [root MIT license](https://github.com/react/react/blob/main/LICENSE) were checked
+on 19 November 2026; builds use only the pinned installed files, never remote HEAD.
+
+The local host inventory on that date contained 93 Python distributions matching
+their locked versions (95 total lock entries; host lacks `colorama` and `tzdata`)
+and 37 pnpm production entries with MIT/ISC/BSD-3-Clause declarations. This is
+host metadata evidence, not an inventory of the final Linux image. In particular,
+Python `psycopg`/`psycopg-binary` declare LGPL-3.0-only, `certifi` declares MPL-2.0,
+and Pillow declares MIT-CMU. Silo is a separate AGPLv3 service as recorded in
+[ADR-003](../adr/0003-private-artifacts.md). Preserve upstream notices and review
+the actual distribution/source obligations before shipping. This inventory is
+not a legal/compliance certification.
+
+## Evidence after the final image build
+
+Use the pinned pnpm executable; this checkout provides
+`.tools/pnpm/node_modules/.bin/pnpm`. An ambient pnpm of another version is not
+equivalent. Retain these outputs in a new private evidence directory:
+
+```sh
+umask 077
+mkdir -m 700 .cache/release-evidence-FINAL
+.tools/pnpm/node_modules/.bin/pnpm --version
+.tools/pnpm/node_modules/.bin/pnpm --filter @conceptflowai/web... licenses list --prod --json > .cache/release-evidence-FINAL/web-licenses.json
+.tools/pnpm/node_modules/.bin/pnpm --filter @conceptflowai/web notices
+shasum -a 256 uv.lock pnpm-lock.yaml apps/web/dist/assets/THIRD_PARTY_NOTICES.txt
+```
+
+After the final `make build`, substitute its reviewed immutable local image ID.
+The following inspection starts no application worker, uses no environment file,
+mount, published port or network, and captures installed Python declarations:
+
+```sh
+release_image_id=sha256:REPLACE_WITH_FINAL_IMAGE_ID
+docker image inspect "$release_image_id" --format '{{.Id}} {{json .RepoDigests}}'
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$release_image_id" -c 'import importlib.metadata as m,json,platform; print(json.dumps({"python":platform.python_version(),"packages":sorted([{"name":d.metadata["Name"],"version":d.version,"license_expression":d.metadata.get("License-Expression"),"license":d.metadata.get("License"),"license_files":d.metadata.get_all("License-File",[])} for d in m.distributions()],key=lambda d:d["name"].lower())},sort_keys=True))' > .cache/release-evidence-FINAL/image-python-licenses.json
+```
+
+Retain `make check`, frontend build, isolated integration, migration round-trip,
+browser journey and recovery evidence for that same source/image candidate.
+The final-image helper defaults to an offline plan:
+
+```sh
+uv run --locked python infra/testing/image_smoke.py
+```
+
+After the final theme/source/assets are frozen, prepare its public expected
+fingerprints in a new mode0700 directory. Build the image, review its exact local
+image ID, then request explicit execution of the bounded smoke:
+
+```sh
+uv run --locked python infra/testing/image_smoke.py --prepare --output /ABSOLUTE/PRIVATE/manifest.json
+uv run --locked python infra/testing/image_smoke.py --execute --image-id sha256:FINAL_REVIEWED_ID --manifest /ABSOLUTE/PRIVATE/manifest.json --output /ABSOLUTE/PRIVATE/new-image-evidence.json
+```
+
+The helper creates one fresh owned container using the existing fixture lifecycle:
+UID10001, network none, read-only root, dropped capabilities, no-new-privileges,
+bounded private tmpfs/resources, no host ports/mounts/environment files. It verifies
+installed source/contracts/migrations/kernel pins and package/license metadata,
+then starts Uvicorn only on its internal loopback for HTTP/static/security checks.
+Readiness must return503 because the injected dependency probe is unavailable;
+healthy PostgreSQL/Redis/storage acceptance remains the separate fixture gate.
+Prepared inputs that changed, failed checks or incomplete owned-resource cleanup
+fail the result. No provider/tenant data enters this smoke. Both commands leave
+fresh private evidence without overwriting previous files; neither builds or
+replaces an image. Only the explicit `--execute` mode invokes Docker.
+
+Recapture dependency advisories for the final installed runtime and locked web
+dependencies when network auditing is authorized. Existing `pip-audit` supports
+`--format cyclonedx-json`, but its current serializer supplies package/version/
+vulnerability records without license texts, file hashes or dependency edges;
+`--dry-run` performs no vulnerability audit and emits no component inventory.
+Keep that distinction in any release evidence.
+
+Final image/OS/native-library SBOM coverage, fresh image scanning, immutable base
+digest selection, signature/provenance generation and verification remain explicit
+release work; no image scan/signing tool or production signing identity is
+configured here. Select and pin that tooling before claiming these gates complete.
+The host Python inventory and a clean package advisory result do not satisfy them.
