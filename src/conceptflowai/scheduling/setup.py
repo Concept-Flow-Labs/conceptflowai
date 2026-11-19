@@ -43,6 +43,12 @@ def configure_local_scheduler(root: Path) -> bool:
         raise LocalSetupError(
             "This setup command supports only the documented local development database"
         )
+    try:
+        content = (root / "infra/env/scheduler.env.example").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        raise LocalSetupError("Restore the public scheduler template before setup") from None
+    if sum(line.startswith("SCHEDULER_DATABASE_URL=") for line in content.splitlines()) != 1:
+        raise LocalSetupError("Repair the public scheduler template before setup")
     password = secrets.token_urlsafe(32)
     worker_url = migration.set(
         username="conceptflowai_scheduler_worker", password=password, query={}
@@ -98,7 +104,6 @@ def configure_local_scheduler(root: Path) -> bool:
                     sql.Literal(password)
                 )
             )
-        content = (root / ".env.scheduler.example").read_text()
         content = (
             "\n".join(
                 "SCHEDULER_DATABASE_URL=" + worker_url

@@ -2,12 +2,13 @@ UV ?= uv
 PNPM ?= pnpm
 DOCKER ?= docker
 API_PORT ?= 8000
+ENV_SERVICES ?= api migrations artifacts runtime
 COMPOSE = $(DOCKER) compose -f infra/compose/development.yml
 UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
 UV_PYTHON_INSTALL_DIR ?= $(CURDIR)/.cache/uv/python
 export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 
-.PHONY: connection-worker connection-once help bootstrap bootstrap-python bootstrap-node dev-up identity-up objectstore-up dev-down db-roles migrate dev-api dev-web check-web build-web artifact-worker artifact-scan-once artifacts-cleanup runtime-worker runtime-once runtime-reconcile runtime-dispatch planning-worker planning-once planning-reconcile planning-purge delivery-worker delivery-once delivery-reconcile lint format typecheck test test-unit test-contracts test-js-contracts test-integration test-oidc generate-contracts check-contract-drift check build compose-check
+.PHONY: connection-worker connection-once help bootstrap bootstrap-python bootstrap-node env-init dev-up identity-up objectstore-up dev-down db-roles migrate dev-api dev-web check-web build-web artifact-worker artifact-scan-once artifacts-cleanup runtime-worker runtime-once runtime-reconcile runtime-dispatch planning-worker planning-once planning-reconcile planning-purge delivery-worker delivery-once delivery-reconcile lint format typecheck test test-unit test-contracts test-js-contracts test-integration test-oidc generate-contracts check-contract-drift check build compose-check
 .PHONY: scheduler-setup scheduler-worker scheduler-once
 .PHONY: plan-integration-isolated test-integration-isolated test-integration-harness
 .PHONY: operations-help
@@ -20,6 +21,7 @@ RESTORE_ARGS ?=
 help:
 	@printf '%s\n' \
 	  'bootstrap         Install locked Python and Node dependencies (requires uv/pnpm)' \
+	  'env-init          Create missing core private env files; preserve existing files (ENV_SERVICES selects optional services)' \
 	  'dev-up/dev-down   Start/stop PostgreSQL, Redis and private object storage; retain data' \
 	  'objectstore-up    Start and provision the versioned private object store' \
 	  'identity-up       Start dependencies and the optional local Keycloak provider' \
@@ -76,6 +78,9 @@ bootstrap-node:
 	@command -v node >/dev/null || { printf '%s\n' 'Install Node.js 22.15.0 as documented in README.md.' >&2; exit 1; }
 	@command -v $(PNPM) >/dev/null || { printf '%s\n' 'Install pnpm 10.11.0 as documented in README.md.' >&2; exit 1; }
 	$(PNPM) install --frozen-lockfile
+
+env-init:
+	$(UV) run --locked python -m conceptflowai.local_environment $(ENV_SERVICES)
 
 dev-up:
 	$(COMPOSE) up -d --wait

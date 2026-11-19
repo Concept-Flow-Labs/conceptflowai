@@ -213,15 +213,15 @@ node_modules/
 .pnpm-store/
 .tools/
 .env.*
-!/.env.example
-!/.env.migrations.example
-!/.env.artifacts.example
-!/.env.runtime.example
-!/.env.planning.example
-!/.env.delivery.example
-!/.env.scheduler.example
-!/.env.connections.example
-!/.env.operations.example
+
+# Public templates only; keep any accidental private files in this directory out
+!/infra/env/
+/infra/env/*
+!/infra/env/*.env.example
+
+# Local planning and session handoff documents; never publish these files
+/PROGRESS.md
+/PROJECT_SPEC.md
 
 # Local credentials and cloud state (public examples belong outside these paths)
 /.aws/

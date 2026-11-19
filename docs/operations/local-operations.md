@@ -1,8 +1,9 @@
 # Local operations and recovery
 
 This runbook covers the trusted local CSV/XLSX report profile. It is not a hosted
-service runbook or an arbitrary-code isolation claim. Read `PROGRESS.md` for the
-actual development schema and last successful checks before starting processes.
+service runbook or an arbitrary-code isolation claim. Inspect the installed schema
+and retained local verification records before starting processes; a source checkout
+does not establish which migrations or acceptance checks have run.
 Keep application, migration, scanner, runtime, scheduler, source, delivery and
 purge credentials in their separate ignored environment files.
 

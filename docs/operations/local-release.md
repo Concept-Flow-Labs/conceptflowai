@@ -3,8 +3,9 @@
 This document describes the supported self-hosted **local development/test**
 profile and the evidence to retain for a candidate build. It complements the
 [operations runbook](local-operations.md); it does not authorize provisioning,
-migration, external provider calls or deletion. `PROGRESS.md` records the actual
-installed revision and successful acceptance results.
+migration, external provider calls or deletion. Retain the actual installed revision
+and executed acceptance results in local operator-held release records; a source
+checkout alone does not establish installation status.
 
 ## Supported versions and deployment shape
 

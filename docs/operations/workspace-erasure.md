@@ -2,11 +2,12 @@
 
 The owner request fences new work. Physical erasure is a separate, explicit
 operator action. The local implementation requires migration0014 or later and
-the restricted `conceptflowai_purge_operator` role. See `PROGRESS.md` for actual
-verification and the current development revision; source code alone does not
+the restricted `conceptflowai_purge_operator` role. Verify the installed schema and
+principals against the [local release gates](local-release.md#feature-and-principal-gates)
+and retain acceptance results in local operator records; source code alone does not
 mean these roles or migrations have been applied.
 
-Use `.env.operations.example` for the separate operator process. It accepts only
+Use `infra/env/operations.env.example` for the separate operator process. It accepts only
 the local restricted database principal and a storage identity that can list and
 delete exact object versions. It receives no mailbox, model, session or general
 application credentials. `OPERATIONS_PURGE_ENABLED` defaults to false. Provisioning

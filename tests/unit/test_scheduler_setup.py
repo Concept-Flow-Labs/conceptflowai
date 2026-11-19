@@ -57,7 +57,8 @@ def test_setup_writes_private_generated_credential_and_touches_only_fixed_roles(
         "conceptflowai.scheduling.setup.secrets.token_urlsafe",
         lambda count: "generated-test-fixture",
     )
-    (tmp_path / ".env.scheduler.example").write_text(
+    (tmp_path / "infra/env").mkdir(parents=True)
+    (tmp_path / "infra/env/scheduler.env.example").write_text(
         "SCHEDULER_DATABASE_URL=placeholder\nSCHEDULES_ENABLED=false\n"
     )
     engine, context, connection = Mock(), Mock(), Mock()
@@ -78,3 +79,24 @@ def test_setup_writes_private_generated_credential_and_touches_only_fixed_roles(
     assert "generated-test-fixture" not in ddl
     connection.connection.driver_connection.execute.assert_called_once()
     engine.dispose.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [None, "", "SCHEDULES_ENABLED=false\n", "SCHEDULER_DATABASE_URL=a\nSCHEDULER_DATABASE_URL=b\n"],
+)
+def test_setup_checks_template_before_changing_database_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str | None
+) -> None:
+    monkeypatch.setenv(
+        "MIGRATION_DATABASE_URL", "postgresql://owner:fixture@localhost:55432/conceptflowai"
+    )
+    if content is not None:
+        (tmp_path / "infra/env").mkdir(parents=True)
+        (tmp_path / "infra/env/scheduler.env.example").write_text(content)
+    connect = Mock()
+    monkeypatch.setattr(setup, "create_database_engine", connect)
+    with pytest.raises(setup.LocalSetupError, match="public scheduler template"):
+        setup.configure_local_scheduler(tmp_path)
+    connect.assert_not_called()
+    assert not (tmp_path / ".env.scheduler").exists()

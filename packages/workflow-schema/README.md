@@ -35,7 +35,9 @@ exports, duplication/import sanitization and provider processing of an existing
 filtered workflow fail closed until a private portable-parameter contract exists.
 New AI filter proposals use separately versioned request-literal checks and
 require explicit review; no model output activates a publication or schedule.
-See PROGRESS.md for actual acceptance and release evidence.
+See the [local release profile](../../docs/operations/local-release.md) for verification
+requirements. Executed acceptance evidence belongs in local operator-held release records;
+schema validation alone does not establish release acceptance.
 
 ## Typed bindings and defaults
 

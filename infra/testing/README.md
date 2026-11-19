@@ -231,10 +231,9 @@ before cleanup, with bounded deadlines. A mismatch or unavailable daemon leaves
 an explicit incomplete-cleanup state for review. Private credential files are
 removed only after complete cleanup; safe state/event metadata remains.
 
-The default zero-publication relay, dual-loopback listener handoff, host-worker
-startup and readiness have been exercised on the local Docker Desktop Engine23
-fixture. Full CUA journey results are tracked separately in `PROGRESS.md`.
-The optional published-port profile has not been exercised. Offline safety checks
+Retain the Docker Engine version, relay mode, dual-loopback listener handoff,
+host-worker startup/readiness and full browser journey results in local operator-held
+acceptance records. Verify the optional published-port profile separately. Offline safety checks
 do not establish application journey or networking acceptance by themselves.
 
 An internal, separately authorized API-only refresh can retain a synthetic
