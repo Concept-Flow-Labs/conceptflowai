@@ -13,7 +13,7 @@ from conceptflowai.config import Settings
 
 type DependencyName = Literal["database", "redis", "object_store"]
 type DependencyStatus = Literal["ok", "unavailable"]
-REQUIRED_SCHEMA_REVISION = "0018_json_triggers"
+REQUIRED_SCHEMA_REVISION = "0019_connector_catalog"
 
 
 class Readiness(BaseModel):

@@ -131,6 +131,9 @@ class Settings(
     artifacts_enabled: bool = False
     report_nodes_enabled: bool = False
     python_nodes_enabled: bool = False
+    connectors_enabled: bool = False
+    connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    connector_socket_path: Path | None = None
     json_triggers_enabled: bool = False
     sandbox_socket_path: Path | None = None
     sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
@@ -156,20 +159,30 @@ class Settings(
 
     @model_validator(mode="after")
     def validate_deployment(self) -> Self:
+        if self.connectors_enabled and not self.connector_broker_digest:
+            raise ValueError("Connectors require the reviewed connector broker digest")
+        if self.connectors_enabled and not self.connector_socket_path:
+            raise ValueError("Connectors require the separate credential broker socket")
         if self.connections_enabled and not (self.artifacts_enabled and self.schedules_enabled):
             raise ValueError(
                 "Connection imports require private artifacts and fresh-input collections"
             )
         if self.schedules_enabled and not (
-            self.report_nodes_enabled or (self.python_nodes_enabled and self.json_triggers_enabled)
+            self.report_nodes_enabled
+            or (
+                (self.python_nodes_enabled or self.connectors_enabled)
+                and self.json_triggers_enabled
+            )
         ):
             raise ValueError("Schedules require an installed report or Python/JSON trigger profile")
         if self.python_nodes_enabled and not (
             self.sandbox_socket_path and self.sandbox_image_digest
         ):
             raise ValueError("Python functions require a pinned image and isolated broker socket")
-        if self.json_triggers_enabled and not self.python_nodes_enabled:
-            raise ValueError("JSON triggers require the isolated Python execution profile")
+        if self.json_triggers_enabled and not (
+            self.python_nodes_enabled or self.connectors_enabled
+        ):
+            raise ValueError("JSON triggers require a Python or connector JSON execution profile")
         if self.report_nodes_enabled and not self.artifacts_enabled:
             raise ValueError("Report nodes require private artifacts")
         if self.artifacts_enabled:
@@ -239,6 +252,9 @@ class RuntimeWorkerSettings(ArtifactConfiguration):
     redis_url: SecretStr
     report_nodes_enabled: bool = False
     python_nodes_enabled: bool = False
+    connectors_enabled: bool = False
+    connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    connector_socket_path: Path | None = None
     sandbox_socket_path: Path | None = None
     sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     run_artifact_max_bytes: int = Field(default=104_857_600, ge=1, le=104_857_600)
@@ -258,6 +274,10 @@ class RuntimeWorkerSettings(ArtifactConfiguration):
 
     @model_validator(mode="after")
     def validate_runtime_worker(self) -> Self:
+        if self.connectors_enabled and not self.connector_broker_digest:
+            raise ValueError("Connectors require the reviewed connector broker digest")
+        if self.connectors_enabled and not self.connector_socket_path:
+            raise ValueError("Connectors require the separate credential broker socket")
         if self.python_nodes_enabled and not (
             self.sandbox_socket_path and self.sandbox_image_digest
         ):
@@ -285,6 +305,8 @@ class SchedulerWorkerSettings(SchedulingConfiguration):
     )
     scheduler_database_url: SecretStr
     python_nodes_enabled: bool = False
+    connectors_enabled: bool = False
+    connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     json_triggers_enabled: bool = False
     sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     report_nodes_enabled: bool = False
@@ -297,6 +319,8 @@ class SchedulerWorkerSettings(SchedulingConfiguration):
 
     @model_validator(mode="after")
     def validate_scheduler_worker(self) -> Self:
+        if self.connectors_enabled and not self.connector_broker_digest:
+            raise ValueError("Connectors require the reviewed connector broker digest")
         PostgresDsn(self.scheduler_database_url.get_secret_value())
         if urlsplit(self.scheduler_database_url.get_secret_value()).scheme not in {
             "postgres",
@@ -305,7 +329,11 @@ class SchedulerWorkerSettings(SchedulingConfiguration):
         }:
             raise ValueError("Use the PostgreSQL psycopg driver for the scheduler")
         if self.schedules_enabled and not (
-            self.report_nodes_enabled or (self.python_nodes_enabled and self.json_triggers_enabled)
+            self.report_nodes_enabled
+            or (
+                (self.python_nodes_enabled or self.connectors_enabled)
+                and self.json_triggers_enabled
+            )
         ):
             raise ValueError("Schedules require an installed report or Python/JSON trigger profile")
         if self.python_nodes_enabled and not self.sandbox_image_digest:
@@ -392,6 +420,8 @@ class PlanningWorkerSettings(PlanningConfiguration):
     planning_database_url: SecretStr
     report_nodes_enabled: bool = True
     python_nodes_enabled: bool = False
+    connectors_enabled: bool = False
+    connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     planning_poll_seconds: float = Field(default=1, ge=0.1, le=10)
     planning_lease_seconds: int = Field(default=90, ge=10, le=120)
@@ -399,6 +429,8 @@ class PlanningWorkerSettings(PlanningConfiguration):
 
     @model_validator(mode="after")
     def validate_planning_worker(self) -> Self:
+        if self.connectors_enabled and not self.connector_broker_digest:
+            raise ValueError("Connectors require the reviewed connector broker digest")
         PostgresDsn(self.planning_database_url.get_secret_value())
         if urlsplit(self.planning_database_url.get_secret_value()).scheme not in {
             "postgres",

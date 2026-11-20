@@ -32,6 +32,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'conceptflowai_connection_authorizer') THEN
         CREATE ROLE conceptflowai_connection_authorizer NOLOGIN;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'conceptflowai_connector_worker') THEN
+        CREATE ROLE conceptflowai_connector_worker LOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'conceptflowai_connector_authorizer') THEN
+        CREATE ROLE conceptflowai_connector_authorizer NOLOGIN;
+    END IF;
 END
 $roles$;
 
@@ -85,6 +91,15 @@ GRANT CONNECT ON DATABASE conceptflowai TO conceptflowai_connection_worker;
 ALTER ROLE conceptflowai_connection_authorizer WITH
     NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION;
 REVOKE ALL ON DATABASE conceptflowai FROM conceptflowai_connection_authorizer;
+
+-- The outbound broker receives a generated private database password separately.
+ALTER ROLE conceptflowai_connector_worker WITH
+    LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION;
+REVOKE ALL ON DATABASE conceptflowai FROM conceptflowai_connector_worker;
+GRANT CONNECT ON DATABASE conceptflowai TO conceptflowai_connector_worker;
+ALTER ROLE conceptflowai_connector_authorizer WITH
+    NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION;
+REVOKE ALL ON DATABASE conceptflowai FROM conceptflowai_connector_authorizer;
 
 -- Separate explicit deletion operator. No login password is committed here.
 DO $purge_roles$

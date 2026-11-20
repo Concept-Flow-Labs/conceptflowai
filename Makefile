@@ -49,6 +49,8 @@ help:
 	  'scheduler-worker Admit activated fresh-file reports and opt-in fixed-JSON timers' \
 	  'scheduler-once  Process one bounded due-binding batch' \
 	  'connection-worker/connection-once Import reviewed read-only mailbox sources' \
+	  'connector-describe Print public adapter implementation/catalog pins without loading secrets' \
+	  'connector-broker Start the optional scoped OAuth/provider credential broker' \
 	  'operations-help  Inspect the explicit local erasure operator commands' \
 	  'planning-worker  Process bounded AI planning jobs with the separate worker role' \
 	  'planning-once    Process one eligible planning job' \
@@ -265,3 +267,10 @@ test-runtime-faults:
 test-security:
 	$(UV) run --locked pytest -q tests/unit/test_oidc.py tests/unit/test_workflow_documents.py tests/unit/test_runtime_kernel.py tests/unit/test_connection_broker.py tests/unit/test_delivery_domain.py tests/unit/test_planning_prompts.py tests/unit/test_planning_providers.py
 	$(UV) run --locked python infra/testing/isolated_integration.py --run --profile database
+
+.PHONY: connector-broker connector-describe
+connector-describe:
+	$(UV) run --locked python -m conceptflowai.connectors.broker --describe
+
+connector-broker:
+	$(UV) run --locked python -m conceptflowai.connectors.broker

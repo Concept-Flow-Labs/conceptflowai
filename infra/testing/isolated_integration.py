@@ -244,6 +244,7 @@ def fixture_environment(run_id: str, profile: str = "normal") -> dict[str, str]:
         "conceptflowai_delivery_worker": "conceptflowai-delivery-worker-local",
         "conceptflowai_scheduler_worker": secrets.token_hex(24),
         "conceptflowai_connection_worker": secrets.token_hex(24),
+        "conceptflowai_connector_worker": secrets.token_hex(24),
         "conceptflowai_purge_operator": secrets.token_hex(24),
     }
     keys = (
@@ -255,6 +256,7 @@ def fixture_environment(run_id: str, profile: str = "normal") -> dict[str, str]:
         "DELIVERY_DATABASE_URL",
         "SCHEDULER_DATABASE_URL",
         "CONNECTION_DATABASE_URL",
+        "CONNECTOR_DATABASE_URL",
         "OPERATIONS_DATABASE_URL",
     )
     environment = {

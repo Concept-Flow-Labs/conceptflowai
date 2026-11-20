@@ -25,7 +25,11 @@ class RuntimeComponents:
 
 
 def configured_runtime(settings: RuntimeWorkerSettings, engine: Engine) -> RuntimeComponents:
-    if not settings.report_nodes_enabled and not settings.python_nodes_enabled:
+    if (
+        not settings.report_nodes_enabled
+        and not settings.python_nodes_enabled
+        and not settings.connectors_enabled
+    ):
         return RuntimeComponents(
             ExecutionKernel(max_inline_bytes=settings.step_inline_json_max_bytes)
         )
@@ -40,6 +44,9 @@ def configured_runtime(settings: RuntimeWorkerSettings, engine: Engine) -> Runti
         if settings.python_nodes_enabled
         else None,
         include_reports=settings.report_nodes_enabled,
+        connector_broker_digest=settings.connector_broker_digest
+        if settings.connectors_enabled
+        else None,
     )
     if not settings.report_nodes_enabled:
         return RuntimeComponents(kernel)
@@ -54,7 +61,10 @@ def configured_runtime(settings: RuntimeWorkerSettings, engine: Engine) -> Runti
         kernel,
         lambda claim: (
             None
-            if any(node["type"] == "python.function" for node in claim.run.definition["nodes"])
+            if any(
+                node["type"] in {"python.function", "connector.operation"}
+                for node in claim.run.definition["nodes"]
+            )
             else ArtifactBroker(claim, generated, storage)
         ),
         storage.close,

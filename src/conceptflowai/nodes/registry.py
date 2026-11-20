@@ -95,7 +95,9 @@ def _python_handler(*_args: object) -> dict[str, object]:
 
 
 def _configured_entries(
-    python_image_digest: str | None, include_reports: bool
+    python_image_digest: str | None,
+    include_reports: bool,
+    connector_broker_digest: str | None = None,
 ) -> dict[tuple[str, str], ExecutableNode]:
     entries = _installed_entries() if include_reports else {}
     if python_image_digest is not None:
@@ -132,15 +134,53 @@ def _configured_entries(
             ),
             _python_handler,
         )
+    if connector_broker_digest is not None:
+        import re
+
+        from conceptflowai.connectors.catalog import catalog_hash
+
+        if not re.fullmatch(r"[0-9a-f]{64}", connector_broker_digest):
+            raise ValueError("Configure the reviewed connector broker digest")
+        root = Path(__file__).resolve().parents[1]
+        sources = {
+            name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in _SOURCE_MODULES
+        }
+        sources.update(
+            {
+                str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in (root / "connectors").rglob("*.py")
+            }
+        )
+        for name in ("runtime/connectors.py", "runtime/connector_policy.py"):
+            sources[name] = hashlib.sha256((root / name).read_bytes()).hexdigest()
+        assets = {"connector:broker": connector_broker_digest, "connector:catalog": catalog_hash()}
+        entries["connector.operation", "1.0.0"] = ExecutableNode(
+            InstalledImplementation(
+                canonical_hash(
+                    {"profile": "approved-json-connectors-v1", "sources": sources, "assets": assets}
+                ),
+                assets,
+            ),
+            _connector_handler,
+        )
     return entries
 
 
+def _connector_handler(*_args: object) -> dict[str, object]:
+    raise KernelError("CONNECTOR_BROKER_REQUIRED")
+
+
 def verify_current_installation(
-    kernel: ExecutionKernel, python_image_digest: str | None = None, include_reports: bool = True
+    kernel: ExecutionKernel,
+    python_image_digest: str | None = None,
+    include_reports: bool = True,
+    connector_broker_digest: str | None = None,
 ) -> None:
     current = {
         key: entry.implementation
-        for key, entry in _configured_entries(python_image_digest, include_reports).items()
+        for key, entry in _configured_entries(
+            python_image_digest, include_reports, connector_broker_digest
+        ).items()
     }
     cached = kernel.installed_implementations()
     if current != cached:
@@ -152,13 +192,15 @@ def installed_kernel(
     *,
     python_image_digest: str | None = None,
     include_reports: bool = True,
+    connector_broker_digest: str | None = None,
 ) -> ExecutionKernel:
     return ExecutionKernel(
-        _configured_entries(python_image_digest, include_reports),
+        _configured_entries(python_image_digest, include_reports, connector_broker_digest),
         max_inline_bytes=max_inline_bytes,
         registry_verifier=partial(
             verify_current_installation,
             python_image_digest=python_image_digest,
             include_reports=include_reports,
+            connector_broker_digest=connector_broker_digest,
         ),
     )

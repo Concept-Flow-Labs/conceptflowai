@@ -1,0 +1,1434 @@
+[
+  {
+    "name": "versioned connector has typed value ports",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "connector needs an explicit account",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {},
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "CONNECTOR_CONNECTION_REQUIRED"
+    ]
+  },
+  {
+    "name": "account UUID must be canonical",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {
+        "account": "550E8400-E29B-41D4-A716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "CONNECTOR_CONNECTION_REQUIRED"
+    ]
+  },
+  {
+    "name": "unused account grants are rejected",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000",
+        "unused": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "UNUSED_CONNECTION_BINDING"
+    ]
+  },
+  {
+    "name": "operation must exist in pinned catalog",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.delete_everything",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "CONNECTOR_OPERATION_UNKNOWN"
+    ]
+  },
+  {
+    "name": "arguments prove required operation fields",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "CONNECTOR_INPUT_SCHEMA_MISMATCH"
+    ]
+  },
+  {
+    "name": "arguments cannot introduce undeclared fields",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          },
+          "arbitrary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                },
+                "arbitrary": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "CONNECTOR_INPUT_SCHEMA_MISMATCH"
+    ]
+  },
+  {
+    "name": "result schema must be closed",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": true
+            },
+            "result_pointer": ""
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "UNSUPPORTED_INPUT_SCHEMA"
+    ]
+  },
+  {
+    "name": "result pointer follows JSON pointer syntax",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": "/bad~2pointer"
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "INVALID_NODE_CONFIG"
+    ]
+  },
+  {
+    "name": "connector and Python can form typed linear chain",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        },
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "node",
+              "node_id": "read",
+              "pointer": "/value"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "read",
+          "to": "transform",
+          "port": "success"
+        }
+      ],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "transform",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "connector output must fit downstream function input",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        },
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "node",
+              "node_id": "read",
+              "pointer": "/value"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "read",
+          "to": "transform",
+          "port": "success"
+        }
+      ],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "transform",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": false,
+    "codes": [
+      "BINDING_TYPE_MISMATCH"
+    ]
+  },
+  {
+    "name": "connector accepts typed literal arguments",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_sales_report",
+      "revision": 0,
+      "name": "Typed connector",
+      "description": "Read a sales CSV, calculate regional revenue and create a downloadable report.",
+      "entry_node_id": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "const": "/contacts"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "read",
+          "type": "connector.operation",
+          "type_version": "1.0.0",
+          "label": "Read approved API",
+          "inputs": {
+            "value": {
+              "source": "literal",
+              "value": {
+                "path": "/contacts"
+              }
+            }
+          },
+          "config": {
+            "operation_id": "http.get_json",
+            "connection_alias": "account",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "const": "/contacts"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                }
+              },
+              "required": [
+                "status_code"
+              ],
+              "additionalProperties": false
+            },
+            "result_pointer": ""
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {
+        "account": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 1,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      },
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "read",
+          "pointer": "/value"
+        }
+      },
+      "ui": {
+        "positions": {
+          "parse": {
+            "x": 0,
+            "y": 0
+          },
+          "aggregate": {
+            "x": 240,
+            "y": 0
+          },
+          "pdf": {
+            "x": 480,
+            "y": 0
+          },
+          "download": {
+            "x": 720,
+            "y": 0
+          }
+        }
+      }
+    },
+    "valid": true,
+    "codes": []
+  }
+]

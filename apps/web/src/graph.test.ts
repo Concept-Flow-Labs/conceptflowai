@@ -704,24 +704,17 @@ describe("canonical patch repair and bounds", () => {
     ).toEqual(current);
   });
 
-  it.each([
-    "workflow_id",
-    "revision",
-    "graph_schema_version",
-    "connection_bindings",
-  ] as const)("rejects changes outside patch authority: %s", (field) => {
-    const original = report();
-    const changed = structuredClone(original);
-    Object.assign(changed, {
-      [field]:
-        field === "revision"
-          ? 9
-          : field === "connection_bindings"
-            ? { internal: "ref" }
-            : "different",
-    });
-    expectCode(() => diffGraph(original, changed), "IMMUTABLE_CHANGE");
-  });
+  it.each(["workflow_id", "revision", "graph_schema_version"] as const)(
+    "rejects changes outside patch authority: %s",
+    (field) => {
+      const original = report();
+      const changed = structuredClone(original);
+      Object.assign(changed, {
+        [field]: field === "revision" ? 9 : "different",
+      });
+      expectCode(() => diffGraph(original, changed), "IMMUTABLE_CHANGE");
+    },
+  );
 
   it("limits save batches to 100 operations and nodes to 100", () => {
     const original = empty();

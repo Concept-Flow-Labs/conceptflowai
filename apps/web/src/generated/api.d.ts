@@ -323,6 +323,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connector-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog */
+        get: operations["catalog_api_v1_connector_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connectors/oauth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Callback */
+        get: operations["callback_api_v1_connectors_oauth_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/deliveries/{effect_id}": {
         parameters: {
             query?: never;
@@ -1474,6 +1508,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace}/connector-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Connections */
+        get: operations["connections_api_v1_workspaces__workspace__connector_connections_get"];
+        put?: never;
+        /** Create */
+        post: operations["create_api_v1_workspaces__workspace__connector_connections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace}/connector-connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Connection */
+        get: operations["connection_api_v1_workspaces__workspace__connector_connections__connection_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace}/connector-connections/{connection_id}/oauth/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start */
+        post: operations["start_api_v1_workspaces__workspace__connector_connections__connection_id__oauth_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace}/connector-connections/{connection_id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transition */
+        post: operations["transition_api_v1_workspaces__workspace__connector_connections__connection_id___action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace}/connector-effects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Effects */
+        get: operations["effects_api_v1_workspaces__workspace__connector_effects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace}/connector-effects/{effect_id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_v1_workspaces__workspace__connector_effects__effect_id___action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace}/connector-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Policies */
+        get: operations["policies_api_v1_workspaces__workspace__connector_policies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -1597,6 +1751,25 @@ export interface components {
             limits: components["schemas"]["Limits"];
             /** Model Providers */
             model_providers: string[];
+        };
+        /** CatalogDefinition */
+        CatalogDefinition: {
+            /**
+             * Format
+             * @default conceptflowai-connector-catalog-v1
+             * @constant
+             */
+            format: "conceptflowai-connector-catalog-v1";
+            /** Operations */
+            operations: components["schemas"]["OperationDefinition"][];
+            /** Providers */
+            providers: components["schemas"]["ProviderDefinition"][];
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
         };
         /** ChangeView */
         ChangeView: {
@@ -1902,6 +2075,186 @@ export interface components {
              * Format: uuid
              */
             workspace_id: string;
+        };
+        /** ConnectorConnectionView */
+        ConnectorConnectionView: {
+            /** Authorized At */
+            authorized_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Credential Source */
+            credential_source: string;
+            /** Credential Version */
+            credential_version: number;
+            /** Daily Request Limit */
+            daily_request_limit: number;
+            /** Error Code */
+            error_code: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Grant Max Days */
+            grant_max_days: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Max Requests */
+            max_requests: number;
+            /** Name */
+            name: string;
+            /**
+             * Owner User Id
+             * Format: uuid
+             */
+            owner_user_id: string;
+            /** Permissions */
+            permissions: {
+                [key: string]: unknown;
+            };
+            /** Policy Hash */
+            policy_hash: string;
+            /** Policy Id */
+            policy_id: string;
+            /** Provider */
+            provider: string;
+            /** Revocation Generation */
+            revocation_generation: number;
+            /** Scope Hash */
+            scope_hash: string;
+            /** State */
+            state: string;
+            /** State Version */
+            state_version: number;
+            /** Subject Hash */
+            subject_hash: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+        };
+        /** ConnectorConnectionsView */
+        ConnectorConnectionsView: {
+            /** Connections */
+            connections: components["schemas"]["ConnectorConnectionView"][];
+        };
+        /** ConnectorEffectView */
+        ConnectorEffectView: {
+            /** Approved At */
+            approved_at: string | null;
+            /** Arguments */
+            arguments: {
+                [key: string]: unknown;
+            };
+            /** Broker Digest */
+            broker_digest: string;
+            /** Catalog Hash */
+            catalog_hash: string;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Connection Version */
+            connection_version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Dispatched At */
+            dispatched_at: string | null;
+            /** Effect Kind */
+            effect_kind: string;
+            /** Error Code */
+            error_code: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Grant Generation */
+            grant_generation: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Node Id */
+            node_id: string;
+            /** Operation Id */
+            operation_id: string;
+            /** Operation Version */
+            operation_version: number;
+            /** Output Schema */
+            output_schema: {
+                [key: string]: unknown;
+            };
+            /**
+             * Owner User Id
+             * Format: uuid
+             */
+            owner_user_id: string;
+            /** Policy Hash */
+            policy_hash: string;
+            /** Request Hash */
+            request_hash: string;
+            /** Result */
+            result: unknown;
+            /** Result Pointer */
+            result_pointer: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Scope Hash */
+            scope_hash: string;
+            /** State */
+            state: string;
+            /** State Version */
+            state_version: number;
+            /**
+             * Step Id
+             * Format: uuid
+             */
+            step_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+        };
+        /** ConnectorEffectsView */
+        ConnectorEffectsView: {
+            /** Effects */
+            effects: components["schemas"]["ConnectorEffectView"][];
+        };
+        /** ConnectorPoliciesView */
+        ConnectorPoliciesView: {
+            /** Policies */
+            policies: {
+                [key: string]: unknown;
+            }[];
         };
         /** CreatedJsonTriggerView */
         CreatedJsonTriggerView: {
@@ -2259,6 +2612,16 @@ export interface components {
              * @default false
              */
             connections: boolean;
+            /**
+             * Connector Catalog
+             * @default true
+             */
+            connector_catalog: boolean;
+            /**
+             * Connectors
+             * @default false
+             */
+            connectors: boolean;
             /**
              * Custom Python
              * @default false
@@ -2647,6 +3010,16 @@ export interface components {
             /** Marked */
             marked: number;
         };
+        /** OAuthStartView */
+        OAuthStartView: {
+            /** Authorization Url */
+            authorization_url: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
         /** OccurrencePreview */
         OccurrencePreview: {
             /** Local Time */
@@ -2656,6 +3029,107 @@ export interface components {
              * Format: date-time
              */
             scheduled_for: string;
+        };
+        /** OperationDefinition */
+        OperationDefinition: {
+            /** Auth Modes */
+            auth_modes: string[];
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Docs Url */
+            docs_url: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "read" | "write";
+            /**
+             * Implementation State
+             * @default contract
+             * @enum {string}
+             */
+            implementation_state: "contract" | "implemented";
+            /** Input Schema */
+            input_schema: {
+                [key: string]: unknown;
+            };
+            /** Label */
+            label: string;
+            limits?: components["schemas"]["OperationLimits"];
+            /**
+             * Oauth Scopes
+             * @default []
+             */
+            oauth_scopes: string[];
+            /** Operation Id */
+            operation_id: string;
+            /** Output Schema */
+            output_schema: {
+                [key: string]: unknown;
+            };
+            /** Pagination Notes */
+            pagination_notes: string;
+            /** Provider */
+            provider: string;
+            /** Replay Notes */
+            replay_notes: string;
+            /**
+             * Resource Fields
+             * @default []
+             */
+            resource_fields: string[];
+            /**
+             * Result Pointer
+             * @default
+             */
+            result_pointer: string;
+            /**
+             * Scope Alternatives
+             * @default []
+             */
+            scope_alternatives: string[][];
+            /**
+             * Token Kinds
+             * @default []
+             */
+            token_kinds: string[];
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+        };
+        /** OperationLimits */
+        OperationLimits: {
+            /**
+             * Max Binary Bytes
+             * @default 98304
+             */
+            max_binary_bytes: number;
+            /**
+             * Max Page Items
+             * @default 100
+             */
+            max_page_items: number;
+            /**
+             * Max Requests
+             * @default 1
+             */
+            max_requests: number;
+            /**
+             * Max Response Bytes
+             * @default 262144
+             */
+            max_response_bytes: number;
+            /**
+             * Timeout Seconds
+             * @default 30
+             */
+            timeout_seconds: number;
         };
         /** PlanningJobView */
         PlanningJobView: {
@@ -2854,6 +3328,23 @@ export interface components {
             operations: {
                 [key: string]: unknown;
             }[];
+        };
+        /** ProviderDefinition */
+        ProviderDefinition: {
+            /** Auth Modes */
+            auth_modes: string[];
+            /** Default Base Url */
+            default_base_url: string;
+            /** Description */
+            description: string;
+            /** Docs Url */
+            docs_url: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Setup Notes */
+            setup_notes: string;
         };
         /** Readiness */
         Readiness: {
@@ -4395,6 +4886,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    catalog_api_v1_connector_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDefinition"];
+                };
+            };
+        };
+    };
+    callback_api_v1_connectors_oauth_callback_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -6077,6 +6606,27 @@ export interface operations {
                          */
                         op: "set_binding";
                     } | {
+                        /** Alias */
+                        alias: string;
+                        /**
+                         * Connection Id
+                         * Format: uuid
+                         */
+                        connection_id: string;
+                        /**
+                         * Op
+                         * @constant
+                         */
+                        op: "set_connection_binding";
+                    } | {
+                        /** Alias */
+                        alias: string;
+                        /**
+                         * Op
+                         * @constant
+                         */
+                        op: "remove_connection_binding";
+                    } | {
                         /** From Node Id */
                         from_node_id: string;
                         /**
@@ -7638,6 +8188,311 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatedWorkflow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connections_api_v1_workspaces__workspace__connector_connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorConnectionsView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_api_v1_workspaces__workspace__connector_connections_post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Credential Source
+                     * @default operator
+                     * @enum {string}
+                     */
+                    credential_source?: "operator" | "oauth";
+                    /** Expires At */
+                    expires_at?: string | null;
+                    /** Name */
+                    name: string;
+                    /** Policy Id */
+                    policy_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorConnectionView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connection_api_v1_workspaces__workspace__connector_connections__connection_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorConnectionView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_v1_workspaces__workspace__connector_connections__connection_id__oauth_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthStartView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transition_api_v1_workspaces__workspace__connector_connections__connection_id___action__post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                workspace: string;
+                connection_id: string;
+                action: "activate" | "pause" | "revoke";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Expected Version */
+                    expected_version: number;
+                    /** Scope Hash */
+                    scope_hash: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorConnectionView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    effects_api_v1_workspaces__workspace__connector_effects_get: {
+        parameters: {
+            query?: {
+                run_id?: string | null;
+            };
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorEffectsView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_v1_workspaces__workspace__connector_effects__effect_id___action__post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                workspace: string;
+                effect_id: string;
+                action: "approve" | "deny";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Expected Version */
+                    expected_version: number;
+                    /** Request Hash */
+                    request_hash: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorEffectView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    policies_api_v1_workspaces__workspace__connector_policies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPoliciesView"];
                 };
             };
             /** @description Validation Error */

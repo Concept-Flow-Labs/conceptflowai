@@ -16,6 +16,7 @@ import {
   type GraphOperation,
   type InstalledNodeType,
   connectionOperations,
+  jsonNode,
 } from "./graph";
 
 function exactTableBinding(
@@ -127,7 +128,7 @@ export function removeNodeOperations(
 ): GraphOperation[] {
   const selected = definition.nodes.find((node) => node.id === id);
   const removal: GraphOperation[] = [{ op: "remove_node", node_id: id }];
-  if (selected?.type === "python.function") {
+  if (selected && jsonNode(selected.type)) {
     const previous = definition.nodes.find((node) =>
       definition.edges.some((edge) => edge.from === node.id && edge.to === id),
     );
@@ -179,6 +180,19 @@ export function removeNodeOperations(
               },
             }
           : {},
+      });
+    if (
+      selected.type === "connector.operation" &&
+      typeof selected.config.connection_alias === "string" &&
+      !definition.nodes.some(
+        (node) =>
+          node.id !== id &&
+          node.config.connection_alias === selected.config.connection_alias,
+      )
+    )
+      removal.push({
+        op: "remove_connection_binding",
+        alias: selected.config.connection_alias,
       });
     return removal;
   }
@@ -315,23 +329,22 @@ export function addNodeOperations(
   if (type === "table.filter")
     return insertFilterOperations(definition, id, position);
   if (
-    (type === "python.function" &&
-      definition.nodes.some((node) => node.type !== "python.function")) ||
-    (type !== "python.function" &&
-      definition.nodes.some((node) => node.type === "python.function"))
+    (jsonNode(type) && definition.nodes.some((node) => !jsonNode(node.type))) ||
+    (!jsonNode(type) && definition.nodes.some((node) => jsonNode(node.type)))
   )
     throw new GraphError(
       "PYTHON_PROFILE_UNSUPPORTED",
-      "Use separate workflows for Python functions and reporting steps.",
+      "Use separate workflows for JSON functions/connectors and reporting steps.",
     );
   const operations: GraphOperation[] = [
     { op: "add_node", node: createNode(type, id) },
   ];
-  if (type === "python.function") {
+  if (jsonNode(type)) {
     const added = operations[0];
     if (added.op === "add_node") {
+      const addedNode = added.node as WorkflowDefinition["nodes"][number];
       const previous = orderedNodes(definition).at(-1);
-      added.node.inputs = {
+      addedNode.inputs = {
         value: previous
           ? { source: "node", node_id: previous.id, pointer: "/value" }
           : { source: "input", pointer: "" },
@@ -344,21 +357,38 @@ export function addNodeOperations(
         (!defaultReportInput && schemaValid(definition.input_schema)
           ? definition.input_schema
           : emptyObjectSchema);
-      added.node.config = {
-        ...(added.node.config as object),
-        input_schema: structuredClone(schema),
-        output_schema: structuredClone(schema),
-      };
+      if (type === "python.function")
+        addedNode.config = {
+          ...addedNode.config,
+          input_schema: structuredClone(schema),
+          output_schema: structuredClone(schema),
+        };
       if (!definition.nodes.length)
         operations.unshift({
           op: "set_input_schema",
-          schema: structuredClone(schema) as Record<string, unknown>,
+          schema: structuredClone(addedNode.config.input_schema) as Record<
+            string,
+            unknown
+          >,
         });
       operations.push({
         op: "set_policy",
-        policy: { ...definition.policy, max_attempts: 1 },
+        policy: {
+          ...definition.policy,
+          max_attempts: 1,
+          max_external_actions:
+            type === "connector.operation"
+              ? Math.max(10, definition.policy.max_external_actions)
+              : definition.policy.max_external_actions,
+        },
       });
-      if (previous) {
+      if (
+        previous &&
+        schemasCompatible(
+          previous.config.output_schema,
+          addedNode.config.input_schema,
+        )
+      ) {
         const intermediate = applyCanvasOperations(definition, operations);
         operations.push(...connectionOperations(intermediate, previous.id, id));
       }
@@ -427,5 +457,65 @@ export function addNodeOperations(
     y: 60 + Math.floor(definition.nodes.length / 3) * 200,
   };
   operations.push({ op: "set_layout", ui: { ...definition.ui, positions } });
+  return operations;
+}
+
+/** Keep an account edit local when imported nodes deliberately share an alias. */
+export function connectorConfigurationOperations(
+  definition: WorkflowDefinition,
+  nodeId: string,
+  changes: Record<string, unknown>,
+  connectionId: string,
+): GraphOperation[] {
+  const selected = definition.nodes.find((node) => node.id === nodeId);
+  if (selected?.type !== "connector.operation")
+    throw new GraphError(
+      "UNKNOWN_NODE",
+      "Choose a connector step to apply these settings.",
+    );
+  const previousAlias = String(selected.config.connection_alias ?? "");
+  const shared = definition.nodes.some(
+    (node) =>
+      node.id !== nodeId &&
+      node.type === "connector.operation" &&
+      node.config.connection_alias === previousAlias,
+  );
+  let alias = previousAlias;
+  if (
+    !/^[A-Za-z][A-Za-z0-9_-]{0,99}$/.test(alias) ||
+    (shared && (definition.connection_bindings[alias] ?? "") !== connectionId)
+  ) {
+    const stem = `connection_${nodeId.slice(0, 80)}`;
+    alias = stem;
+    let suffix = 2;
+    while (
+      Object.hasOwn(definition.connection_bindings, alias) ||
+      definition.nodes.some(
+        (node) => node.id !== nodeId && node.config.connection_alias === alias,
+      )
+    )
+      alias = `${stem}_${suffix++}`;
+  }
+  const operations: GraphOperation[] = [
+    {
+      op: "update_node_config",
+      node_id: nodeId,
+      changes: { ...changes, connection_alias: alias },
+    },
+  ];
+  if (connectionId)
+    operations.push({
+      op: "set_connection_binding",
+      alias,
+      connection_id: connectionId,
+    });
+  else if (Object.hasOwn(definition.connection_bindings, alias))
+    operations.push({ op: "remove_connection_binding", alias });
+  if (
+    alias !== previousAlias &&
+    !shared &&
+    Object.hasOwn(definition.connection_bindings, previousAlias)
+  )
+    operations.push({ op: "remove_connection_binding", alias: previousAlias });
   return operations;
 }

@@ -41,7 +41,10 @@ def prepare_run(
         revision.pinned_dependencies,
     )
     inputs = kernel.validate_inputs(revision.definition, requested_inputs)
-    if any(node["type"] == "python.function" for node in revision.definition["nodes"]):
+    if any(
+        node["type"] in {"python.function", "connector.operation"}
+        for node in revision.definition["nodes"]
+    ):
         from conceptflowai.sandbox import SandboxError
         from conceptflowai.sandbox.contract import MAX_INPUT_BYTES, encode_json
 
@@ -86,7 +89,10 @@ def prepare_run(
         ordered_node_ids=list(order),
         timeout_seconds=timeout,
         max_attempts=1
-        if any(node["type"] == "python.function" for node in revision.definition["nodes"])
+        if any(
+            node["type"] in {"python.function", "connector.operation"}
+            for node in revision.definition["nodes"]
+        )
         else revision.definition["policy"]["max_attempts"],
         artifact_ids=sorted(artifact_ids, key=str),
         step_timeout_seconds={
@@ -113,6 +119,10 @@ class RunService:
                 from conceptflowai.runtime.python_policy import require_python_runner
 
                 require_python_runner(self.settings)
+            if any(node["type"] == "connector.operation" for node in revision.definition["nodes"]):
+                from conceptflowai.runtime.connector_policy import require_connector_broker
+
+                require_connector_broker(self.settings)
             return prepare_run(
                 revision,
                 request.inputs,

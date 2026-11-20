@@ -18,6 +18,7 @@ SERVICE_FILES = {
     "planning": ".env.planning",
     "delivery": ".env.delivery",
     "connections": ".env.connections",
+    "connectors": ".env.connectors",
     "operations": ".env.operations",
 }
 

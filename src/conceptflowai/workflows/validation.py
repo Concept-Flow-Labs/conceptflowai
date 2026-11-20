@@ -14,6 +14,7 @@ from functools import cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from jsonschema import Draft202012Validator
 
@@ -186,7 +187,7 @@ def _structural_schema(schema: JsonObject) -> JsonObject:
 
 def effective_node_schemas(node: JsonObject, manifest: JsonObject) -> tuple[JsonObject, JsonObject]:
     """Resolve the same declared node ports for static validation and execution."""
-    if node["type"] == "python.function":
+    if node["type"] in {"python.function", "connector.operation"}:
         selected_input = node["config"].get("input_schema")
         selected_output = node["config"].get("output_schema")
         if (
@@ -373,7 +374,13 @@ def validate_workflow(document: Any) -> ValidationResult:
         )
     if issues:
         return ValidationResult(tuple(issues))
-    if document["connection_bindings"]:
+    connector_aliases = {
+        node.get("config", {}).get("connection_alias")
+        for node in document["nodes"]
+        if node["type"] == "connector.operation"
+        and isinstance(node.get("config", {}).get("connection_alias"), str)
+    }
+    if document["connection_bindings"] and not connector_aliases:
         issues.append(
             ValidationIssue(
                 "UNSUPPORTED_CONNECTIONS",
@@ -381,6 +388,28 @@ def validate_workflow(document: Any) -> ValidationResult:
                 "The report contract has no external connection nodes.",
             )
         )
+    for alias in connector_aliases:
+        value = document["connection_bindings"].get(alias)
+        try:
+            if not isinstance(value, str) or str(UUID(value)) != value:
+                raise ValueError
+        except (ValueError, TypeError, AttributeError):
+            issues.append(
+                ValidationIssue(
+                    "CONNECTOR_CONNECTION_REQUIRED",
+                    "/connection_bindings/" + alias,
+                    "Bind this alias to an owned active connector account before publication.",
+                )
+            )
+    for alias in document["connection_bindings"]:
+        if connector_aliases and alias not in connector_aliases:
+            issues.append(
+                ValidationIssue(
+                    "UNUSED_CONNECTION_BINDING",
+                    "/connection_bindings/" + alias,
+                    "Remove the unused connector account binding.",
+                )
+            )
     graph = analyze_control(document, node_manifests())
     issues.extend(ValidationIssue(*issue) for issue in graph.issues)
     graph_invalid = bool(graph.issues)
@@ -435,7 +464,7 @@ def validate_workflow(document: Any) -> ValidationResult:
             issues.extend(
                 _input_schema_issues(node["config"]["value_schema"], f"{path}/config/value_schema")
             )
-        if node["type"] == "python.function" and not config_errors:
+        if node["type"] in {"python.function", "connector.operation"} and not config_errors:
             for field in ("input_schema", "output_schema"):
                 schema = node["config"].get(field)
                 at = f"{path}/config/{field}"
@@ -445,6 +474,31 @@ def validate_workflow(document: Any) -> ValidationResult:
                     )
                 else:
                     issues.extend(_input_schema_issues(schema, at))
+            if node["type"] == "connector.operation":
+                # Lazy import: catalog policy models depend on workflow hashing.
+                from conceptflowai.connectors.catalog import get_operation
+                from conceptflowai.connectors.contracts import ConnectorError
+
+                try:
+                    operation = get_operation(node["config"]["operation_id"])
+                    if not is_schema_assignable(
+                        node["config"]["input_schema"], operation.input_schema
+                    ):
+                        issues.append(
+                            ValidationIssue(
+                                "CONNECTOR_INPUT_SCHEMA_MISMATCH",
+                                path + "/config/input_schema",
+                                "The declared arguments must fit the selected operation contract.",
+                            )
+                        )
+                except (ConnectorError, ValueError, TypeError, KeyError):
+                    issues.append(
+                        ValidationIssue(
+                            "CONNECTOR_OPERATION_UNKNOWN",
+                            path + "/config/operation_id",
+                            "Select a versioned operation from the installed connector catalog.",
+                        )
+                    )
         input_schema, _ = _effective_schemas(node, manifest)
         if set(node["inputs"]) != set(input_schema["required"]):
             issues.append(

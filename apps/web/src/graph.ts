@@ -23,7 +23,10 @@ export const INSTALLED_NODE_TYPES = [
 export const AUTHORABLE_NODE_TYPES = [
   ...INSTALLED_NODE_TYPES,
   "python.function",
+  "connector.operation",
 ] as const;
+export const jsonNode = (type: string): boolean =>
+  type === "python.function" || type === "connector.operation";
 export type InstalledNodeType = (typeof AUTHORABLE_NODE_TYPES)[number];
 export interface FilterPredicate {
   column: string;
@@ -371,11 +374,11 @@ function connectionPorts(
 ) {
   const from = node(definition, source),
     to = node(definition, target);
-  if (from.type === "python.function" && to.type === "python.function") {
+  if (jsonNode(from.type) && jsonNode(to.type)) {
     if (!schemasCompatible(from.config.output_schema, to.config.input_schema))
       fail(
         "INCOMPATIBLE_PORTS",
-        "The function output does not prove compatibility with the next input schema.",
+        "The JSON output does not prove compatibility with the next input schema.",
       );
     return {
       source: "python.function" as const,
@@ -510,18 +513,36 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
       output_schema: structuredClone(emptyObjectSchema),
       approved_source_hash: "",
     },
+    "connector.operation": {
+      operation_id: "http.get_json",
+      connection_alias: `connection_${id.slice(0, 80)}`,
+      input_schema: {
+        type: "object",
+        properties: { path: { type: "string", minLength: 1, maxLength: 2048 } },
+        required: ["path"],
+        additionalProperties: false,
+      },
+      output_schema: {
+        type: "object",
+        properties: {
+          status_code: { type: "integer", minimum: 100, maximum: 599 },
+        },
+        required: ["status_code"],
+        additionalProperties: false,
+      },
+      result_pointer: "",
+    },
   };
   return {
     id,
     type,
     type_version: manifest.type_version,
     label: manifest.label,
-    inputs:
-      type === "python.function"
-        ? { value: { source: "input", pointer: "" } }
-        : ["file.read_csv", "file.read_xlsx"].includes(type)
-          ? { artifact_id: { source: "input", pointer: "/sales_file" } }
-          : {},
+    inputs: jsonNode(type)
+      ? { value: { source: "input", pointer: "" } }
+      : ["file.read_csv", "file.read_xlsx"].includes(type)
+        ? { artifact_id: { source: "input", pointer: "/sales_file" } }
+        : {},
     config: configs[type],
   };
 }
@@ -547,7 +568,7 @@ export function nodePorts(value: WorkflowNode): {
   inputs: GraphPort[];
   outputs: GraphPort[];
 } {
-  if (value.type === "python.function")
+  if (jsonNode(value.type))
     return {
       inputs: [
         {
@@ -724,6 +745,22 @@ export function applyGraphOperation(
     case "set_input_schema":
       result.input_schema = op.schema;
       break;
+    case "set_connection_binding":
+      if (
+        !identifier.test(op.alias) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+          op.connection_id,
+        )
+      )
+        fail(
+          "INVALID_CONNECTION_BINDING",
+          "Choose a valid account alias and connector account.",
+        );
+      result.connection_bindings[op.alias] = op.connection_id;
+      break;
+    case "remove_connection_binding":
+      delete result.connection_bindings[op.alias];
+      break;
     case "set_metadata":
       if (
         (op.name == null && op.description == null) ||
@@ -742,7 +779,10 @@ export function applyGraphOperation(
       if (
         value.max_parallel_steps !== 1 ||
         value.max_ai_tokens !== 0 ||
-        value.max_external_actions !== 0 ||
+        typeof value.max_external_actions !== "number" ||
+        !Number.isInteger(value.max_external_actions) ||
+        value.max_external_actions < 0 ||
+        value.max_external_actions > 100 ||
         typeof value.run_timeout_seconds !== "number" ||
         !Number.isInteger(value.run_timeout_seconds) ||
         value.run_timeout_seconds < 1 ||
@@ -772,7 +812,6 @@ export function diffGraph(
     "workflow_id",
     "revision",
     "graph_schema_version",
-    "connection_bindings",
   ] as const)
     if (!equal(original[field], current[field]))
       fail(
@@ -802,6 +841,14 @@ export function diffGraph(
     index = found + 1;
   }
   const operations: GraphOperation[] = [];
+  for (const alias of Object.keys(original.connection_bindings))
+    if (!(alias in current.connection_bindings))
+      operations.push({ op: "remove_connection_binding", alias });
+  for (const [alias, connection_id] of Object.entries(
+    current.connection_bindings,
+  ))
+    if (original.connection_bindings[alias] !== connection_id)
+      operations.push({ op: "set_connection_binding", alias, connection_id });
   const remainingEdges = original.edges.filter(
     (edge) => retained.has(edge.from) && retained.has(edge.to),
   );
@@ -901,14 +948,13 @@ export function diffGraph(
 
 export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
   const issues: GraphIssue[] = [];
-  const functions = definition.nodes.filter(
-    (item) => item.type === "python.function",
-  );
+  const functions = definition.nodes.filter((item) => jsonNode(item.type));
   if (functions.length) {
     if (functions.length !== definition.nodes.length)
       issues.push({
         code: "PYTHON_PROFILE_UNSUPPORTED",
-        message: "Keep Python functions in a separate linear JSON workflow.",
+        message:
+          "Keep Python functions and connectors in a linear JSON workflow.",
       });
     if (definition.policy.max_attempts !== 1)
       issues.push({
@@ -917,17 +963,39 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
           "Python function workflows run each step once; set maximum attempts to one.",
       });
     for (const item of functions) {
+      if (item.type === "connector.operation") {
+        if (
+          typeof item.config.operation_id !== "string" ||
+          !item.config.operation_id
+        )
+          issues.push({
+            code: "CONNECTOR_OPERATION_UNKNOWN",
+            nodeId: item.id,
+            message: "Choose a versioned operation from the connector catalog.",
+          });
+        const alias = item.config.connection_alias;
+        if (typeof alias !== "string" || !definition.connection_bindings[alias])
+          issues.push({
+            code: "CONNECTOR_CONNECTION_REQUIRED",
+            nodeId: item.id,
+            message:
+              "Choose an active account grant for this connector operation.",
+          });
+      }
       if (
         !schemaValid(item.config.input_schema) ||
         !schemaValid(item.config.output_schema)
       )
         issues.push({
-          code: "PYTHON_SCHEMA_INVALID",
+          code:
+            item.type === "python.function"
+              ? "PYTHON_SCHEMA_INVALID"
+              : "CONNECTOR_SCHEMA_INVALID",
           nodeId: item.id,
           message:
-            "Declare supported input and output schemas for this function.",
+            "Declare supported input and output schemas for this JSON step.",
         });
-      if (!item.config.approved_source_hash)
+      if (item.type === "python.function" && !item.config.approved_source_hash)
         issues.push({
           code: "PYTHON_SOURCE_UNAPPROVED",
           nodeId: item.id,
@@ -943,7 +1011,8 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
                 const producer = definition.nodes.find(
                   (node) => node.id === binding.node_id,
                 );
-                return producer?.type === "python.function" &&
+                return producer &&
+                  jsonNode(producer.type) &&
                   binding.pointer === "/value"
                   ? producer.config.output_schema
                   : null;
@@ -951,10 +1020,13 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
             : null;
       if (binding && !schemasCompatible(source, item.config.input_schema))
         issues.push({
-          code: "PYTHON_BINDING_SCHEMA_MISMATCH",
+          code:
+            item.type === "python.function"
+              ? "PYTHON_BINDING_SCHEMA_MISMATCH"
+              : "CONNECTOR_BINDING_SCHEMA_MISMATCH",
           nodeId: item.id,
           message:
-            "Connect a guaranteed value matching this function's declared input schema.",
+            "Connect a guaranteed value matching this step's declared input schema.",
         });
     }
   }

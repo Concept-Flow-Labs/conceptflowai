@@ -25,6 +25,7 @@ import { ErrorNotice, Loading, PageHeading, shortDate, Status } from "./ui";
 import { stepPollingInterval } from "./queryPolicy";
 import { functionWorkflow } from "./functionSchemas";
 import { RunDelivery } from "./RunDelivery";
+import { RunConnectorEffects } from "./RunConnectorEffects";
 
 export function RunPage() {
   const { runId = "" } = useParams();
@@ -197,6 +198,15 @@ function RunDetails({ runId }: { runId: string }) {
           ? "typed input snapshot."
           : "source file."}
       </PageHeading>
+      {definition?.nodes.some(
+        (node) => node.type === "connector.operation",
+      ) && (
+        <RunConnectorEffects
+          runId={record.id}
+          workspaceId={record.workspace_id}
+          runState={record.state}
+        />
+      )}
       {functionWorkflow(definition) &&
         run.data?.value.state === "SUCCEEDED" && (
           <section className="panel">

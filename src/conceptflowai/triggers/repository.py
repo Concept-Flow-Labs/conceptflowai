@@ -191,7 +191,8 @@ def _revision_record(row: WorkflowRevision) -> RevisionRecord:
 def _check_revision(row: WorkflowRevision, kernel: ExecutionKernel) -> None:
     nodes = row.definition.get("nodes", [])
     if not nodes or any(
-        node.get("type") != "python.function" or node.get("type_version") != "1.0.0"
+        node.get("type") not in {"python.function", "connector.operation"}
+        or node.get("type_version") != "1.0.0"
         for node in nodes
     ):
         raise JsonTriggerError(

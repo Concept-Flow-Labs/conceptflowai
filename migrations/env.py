@@ -14,6 +14,14 @@ from conceptflowai.connections.models import (  # noqa: F401
     SourceImportJobFile,
     SourcePollOccurrence,
 )
+from conceptflowai.connectors.models import (  # noqa: F401
+    ConnectorCommand,
+    ConnectorConnection,
+    ConnectorCredential,
+    ConnectorEffect,
+    ConnectorOAuthState,
+    ConnectorQuota,
+)
 from conceptflowai.db import create_database_engine
 from conceptflowai.delivery.models import (  # noqa: F401
     DeliveryApproval,

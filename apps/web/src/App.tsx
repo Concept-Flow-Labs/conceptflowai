@@ -107,6 +107,9 @@ const SchedulesPage = lazy(async () => ({
 const ConnectionsPage = lazy(async () => ({
   default: (await import("./ConnectionsPage")).ConnectionsPage,
 }));
+const ConnectorsPage = lazy(async () => ({
+  default: (await import("./ConnectorsPage")).ConnectorsPage,
+}));
 const ConnectionImportPage = lazy(async () => ({
   default: (await import("./ConnectionsPage")).ConnectionImportPage,
 }));
@@ -222,6 +225,14 @@ export function App() {
           element={
             <Suspense fallback={<Loading label="Loading workspace usage…" />}>
               <UsagePage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="connectors"
+          element={
+            <Suspense fallback={<Loading label="Loading connectors…" />}>
+              <ConnectorsPage />
             </Suspense>
           }
         />
@@ -539,6 +550,14 @@ function Shell() {
                 </NavLink>
               </>
             )}
+            <NavLink
+              to="/app/connectors"
+              className={({ isActive }) =>
+                isActive ? "nav-item active" : "nav-item"
+              }
+            >
+              <span aria-hidden="true">⌘</span>Connectors
+            </NavLink>
             {canManageConnections(active.role) && (
               <NavLink
                 to="/app/connections"

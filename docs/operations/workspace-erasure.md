@@ -57,8 +57,11 @@ python -m conceptflowai.operations.operator purge --job-id JOB_UUID --generation
 The two drain flags are operator attestations. Expiry of a signed PUT can govern
 request admission rather than transfer completion, so a clock check alone does
 not prove that every writer has finished. Confirm storage writers and external
-provider calls have drained. An earlier email cannot be undone by deleting local
-content; reconcile uncertain effects separately.
+provider calls have drained. An earlier email or connector write cannot be
+undone by deleting local content; reconcile uncertain effects separately. Connector ciphertext and OAuth
+state are deleted with workspace metadata even when the broker is offline.
+Local erasure does not revoke an upstream provider app or remove data already
+written to that provider.
 
 The operator verifies the journal against the independent watermark, claims a
 short lease, rechecks the reviewed database/storage inventories, and deletes

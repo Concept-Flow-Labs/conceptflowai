@@ -133,6 +133,17 @@ class SetBinding(StrictModel):
     binding: JsonObject
 
 
+class SetConnectionBinding(StrictModel):
+    op: Literal["set_connection_binding"]
+    alias: Identifier
+    connection_id: UUID = Field(strict=False)
+
+
+class RemoveConnectionBinding(StrictModel):
+    op: Literal["remove_connection_binding"]
+    alias: Identifier
+
+
 class ConnectControl(StrictModel):
     op: Literal["connect_control"]
     from_node_id: Identifier
@@ -184,6 +195,8 @@ Operation = Annotated[
     | UpdateNodeConfig
     | SetNodeVersion
     | SetBinding
+    | SetConnectionBinding
+    | RemoveConnectionBinding
     | ConnectControl
     | DisconnectControl
     | SetMetadata
@@ -424,6 +437,12 @@ def apply_operations(
                 operation.binding
             )
             impact.append("Changed a step data binding.")
+        elif isinstance(operation, SetConnectionBinding):
+            document["connection_bindings"][operation.alias] = str(operation.connection_id)
+            impact.append("Changed a private connector account binding; review before publishing.")
+        elif isinstance(operation, RemoveConnectionBinding):
+            document["connection_bindings"].pop(operation.alias, None)
+            impact.append("Removed a private connector account binding.")
         elif isinstance(operation, ConnectControl | DisconnectControl):
             _node(document, operation.from_node_id)
             _node(document, operation.to_node_id)
@@ -482,6 +501,31 @@ def publication_issues(
         return structural
     installed = implementations or {}
     issues: list[ValidationIssue] = list(linear_execution_issues(document))
+    from conceptflowai.connectors.catalog import get_operation
+    from conceptflowai.connectors.contracts import ConnectorError
+
+    writes = 0
+    for node in document["nodes"]:
+        if node["type"] == "connector.operation":
+            try:
+                operation = get_operation(node["config"]["operation_id"], require_implemented=True)
+                writes += int(operation.requires_approval)
+            except ConnectorError:
+                issues.append(
+                    ValidationIssue(
+                        "CONNECTOR_OPERATION_UNAVAILABLE",
+                        "/nodes",
+                        "Choose an implemented connector operation.",
+                    )
+                )
+    if writes > document["policy"]["max_external_actions"]:
+        issues.append(
+            ValidationIssue(
+                "EXTERNAL_ACTION_BUDGET_EXCEEDED",
+                "/policy/max_external_actions",
+                "Increase the reviewed external action budget to cover each write step.",
+            )
+        )
     for index, node in enumerate(document["nodes"]):
         implementation = installed.get((node["type"], node["type_version"]))
         path = f"/nodes/{index}"
@@ -649,6 +693,14 @@ def export_package(definition: JsonObject) -> JsonObject:
     condition operands, plus every optional fallback, become required form inputs
     rather than exported samples. Unsupported private-value types fail closed.
     """
+    if any(
+        isinstance(node, dict) and node.get("type") == "connector.operation"
+        for node in definition.get("nodes", [])
+    ):
+        raise WorkflowDocumentError(
+            "EXPORT_PRIVATE_CONNECTION_UNSUPPORTED",
+            "Connector grants require a reviewed portable-connection format before sharing.",
+        )
     if any(
         node.get("type") == "python.function"
         for node in definition.get("nodes", [])

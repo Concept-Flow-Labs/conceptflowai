@@ -40,9 +40,10 @@ Start here:
 | Recurring execution | A fresh eligible input file for each activated schedule occurrence                          |
 | Webhooks and timers | Authenticated incoming JSON or an activated recurrence with explicitly saved JSON inputs    |
 | Mailbox inputs      | Read-only IMAP attachments from an approved account/folder                                  |
+| Workflow connectors | Versioned catalog: 80 scoped cloud/API/database operations, typed results and reviewed writes |
 
-Branches, loops, mixing Python with file-report nodes, date/time table filtering,
-and general Drive/Slack/Teams/Notion connectors remain future work. Python functions
+Branches, loops, mixing JSON functions/connectors with file-report nodes, and
+date/time table filtering remain future work. Python functions
 have no network, host-file or credential access. Optional adapters have contract tests;
 each real provider account/model still needs verification. Current acceptance
 limits and remaining gates are described in the [local release profile](docs/operations/local-release.md).
@@ -423,8 +424,43 @@ enrollment. Source receipts deduplicate imports across reconnects. Inspect impor
 history before a linked manual retry; pause or permanently revoke the grant when
 it is no longer needed. The adapter uses TLS and does not change/delete mailbox
 messages or send mail. No real mailbox is configured in the supplied checkout.
-General OAuth account registration and other connector families remain future
-work; see [connection setup](#optional-service-configuration).
+Cloud/API/database workflow accounts use the separate **Connectors** page;
+see [workflow connectors](#connect-workflows-to-external-services) and
+[connection setup](#optional-service-configuration).
+
+## Connect workflows to external services
+
+Open **Connectors → Operation catalog** to browse 80 versioned operations across
+Google Drive, Google Sheets, OneDrive, SharePoint, Teams, Slack, Notion,
+Salesforce, HubSpot, HTTPS JSON, PostgreSQL, MySQL and SQL Server. Each entry
+describes its exact inputs, default results, permissions, pagination and limits.
+**CONTRACT** entries cannot execute; **AVAILABLE** means the implementation
+exists. It can appear while the feature is disabled and does not establish that
+the broker, optional driver or provider account is configured or live verified.
+
+After your operator configures an account policy, use **Account grants** to
+name it, select **Configured policy**, and choose **Create draft account grant**.
+For an OAuth account, choose **Sign in with provider**. Review the exact account
+scope, check the review box, then choose **Activate account grant**. Credentials
+stay in a separate broker; never paste them into a workflow, prompt or function.
+
+Use a connector operation in a typed JSON Canvas workflow, bind its account
+alias, and declare compatible argument/result schemas. It can connect to other
+JSON/Python steps. It uses no uploaded report file and cannot be mixed with the
+CSV/XLSX-to-PDF report profile. Validate, save, publish and run as usual.
+
+Reads use the active account grant. Writes pause for review of the exact
+resolved account, destination and arguments; choose **Approve external action**
+or **Deny action** in the run. A write marked **UNKNOWN** may have happened at
+the provider. Check the destination before creating another run; it is never
+automatically resent. Use **Pause grant** or **Revoke grant** when access is no
+longer needed. Provider-side app revocation is separate.
+
+The optional connector service defaults to disabled. No live cloud account is
+preconfigured, and deterministic adapter tests do not establish provider consent
+or real-account behavior. See the [complete adapter capability guide](docs/connectors.md)
+for all operations, provider-specific limits, exact policy/OAuth configuration,
+optional database drivers, operator setup and troubleshooting.
 
 ## Usage and notifications
 
@@ -654,6 +690,7 @@ ignored. Create private files with restrictive permissions (`umask 077`).
 | Reviewed email   | `DELIVERY_ENABLED=true`      | [delivery.env.example](infra/env/delivery.env.example) → private `.env.delivery`                                   | `make delivery-worker`                 |
 | Schedules        | `SCHEDULES_ENABLED=true`     | [scheduler.env.example](infra/env/scheduler.env.example); initial setup utility generates private `.env.scheduler` | `make scheduler-worker`                |
 | IMAP inputs      | `CONNECTIONS_ENABLED=true`   | [connections.env.example](infra/env/connections.env.example) → private `.env.connections`                          | `make connection-worker`               |
+| Workflow connectors | `CONNECTORS_ENABLED=true` | [connectors.env.example](infra/env/connectors.env.example) → private `.env.connectors`; reviewed broker digest/socket | `make connector-broker` |
 
 Create optional private files only for services you intend to configure:
 

@@ -204,6 +204,30 @@ def function_router(
                 )
             if any(node["type"] == "python.function" for node in revision.definition["nodes"]):
                 issues.extend(sandbox_readiness(settings))
+            if any(node["type"] == "connector.operation" for node in revision.definition["nodes"]):
+                from conceptflowai.connectors.contracts import ConnectorError
+                from conceptflowai.connectors.repository import capture_bindings
+                from conceptflowai.db import transaction
+                from conceptflowai.runtime.connector_policy import require_connector_broker
+
+                try:
+                    require_connector_broker(settings)
+                    with transaction(
+                        workflows.repository.engine,
+                        user_id=user.user_id,
+                        workspace_id=workflow.workspace_id,
+                    ) as session:
+                        capture_bindings(
+                            session, user.user_id, workflow.workspace_id, revision.definition
+                        )
+                except (ConnectorError, KernelError) as error:
+                    issues.append(
+                        CheckIssue(
+                            code=error.code,
+                            path="/connection_bindings",
+                            message="Review the account grants, permissions and broker.",
+                        )
+                    )
             return PreflightView(
                 valid=not issues,
                 issues=issues[:100],

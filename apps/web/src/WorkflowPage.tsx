@@ -131,11 +131,11 @@ function WorkflowProfile({ workflowId }: { workflowId: string }) {
     return <ErrorNotice error={draft.error || metadata.error} />;
   if (!draft.data) return <Loading label="Opening workflow…" />;
   if (
-    (draft.data.value.definition as WorkflowDefinition).nodes.some(
-      (node) => node.type === "python.function",
+    (draft.data.value.definition as WorkflowDefinition).nodes.some((node) =>
+      ["python.function", "connector.operation"].includes(node.type),
     ) ||
     (published.data?.definition as WorkflowDefinition | undefined)?.nodes.some(
-      (node) => node.type === "python.function",
+      (node) => ["python.function", "connector.operation"].includes(node.type),
     )
   )
     return <FunctionWorkflowPage workflowId={workflowId} />;

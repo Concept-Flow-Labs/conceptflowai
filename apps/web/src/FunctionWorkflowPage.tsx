@@ -105,7 +105,7 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
   const preflight = useMutation({
     mutationFn: async () => {
       if (!revision.data || !functionWorkflow(definition))
-        throw new Error("Publish a valid Python function workflow first.");
+        throw new Error("Publish a valid JSON workflow first.");
       const captured = key;
       const result = (
         await mutate<FunctionCheck>(
@@ -189,7 +189,7 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
   if (metadata.error || draft.error)
     return <ErrorNotice error={metadata.error || draft.error} />;
   if (!metadata.data || !draft.data)
-    return <Loading label="Opening function workflow…" />;
+    return <Loading label="Opening JSON workflow…" />;
   return (
     <div>
       <PageHeading
@@ -197,12 +197,12 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
         title={metadata.data.name}
         action={
           <Link className="button" to={`/app/workflows/${workflowId}/build`}>
-            Edit graph and functions
+            Edit graph and steps
           </Link>
         }
       >
-        Typed inputs → reviewed Python functions → JSON results. Publication
-        never runs code.
+        Typed inputs → Python functions and connector operations → JSON results.
+        External changes require approval during the run.
       </PageHeading>
       {metadata.data.lifecycle_state === "ARCHIVED" && (
         <ArchivedWorkflowNotice />
@@ -266,7 +266,10 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
           disabled={
             !revision.data ||
             !permissions.canRun ||
-            !capabilities.features.custom_python ||
+            (definition?.nodes.some(
+              (node) => node.type === "python.function",
+            ) &&
+              !capabilities.features.custom_python) ||
             preflight.isPending ||
             valueIssues(schema, inputs).length > 0
           }

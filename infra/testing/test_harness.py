@@ -124,6 +124,7 @@ class SafetyTests(unittest.TestCase):
         self.assertIn("tests/integration/test_template_catalog.py", arguments)
         self.assertIn("tests/integration/test_workspace_purge.py", arguments)
         self.assertIn("tests/integration/test_source_polling.py", arguments)
+        self.assertIn("tests/integration/test_connector_repository.py", arguments)
         for filename in (
             "test_delivery_api.py",
             "test_report_journey.py",
@@ -353,6 +354,13 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(environment["REDIS_URL"], "redis://127.0.0.1:56379/0")
         first = environment["SCHEDULER_DATABASE_URL"]
         self.assertNotEqual(first, host.fixture_environment(RUN_ID)["SCHEDULER_DATABASE_URL"])
+        self.assertEqual(
+            runner.DATABASE_ROLES["CONNECTOR_DATABASE_URL"], "conceptflowai_connector_worker"
+        )
+        self.assertNotEqual(
+            environment["CONNECTOR_DATABASE_URL"],
+            host.fixture_environment(RUN_ID)["CONNECTOR_DATABASE_URL"],
+        )
 
     def test_development_database_or_docker_opt_in_rejected(self):
         for key, value in (

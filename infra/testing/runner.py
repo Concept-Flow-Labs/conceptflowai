@@ -23,6 +23,7 @@ DATABASE_ROLES = {
     "DELIVERY_DATABASE_URL": "conceptflowai_delivery_worker",
     "SCHEDULER_DATABASE_URL": "conceptflowai_scheduler_worker",
     "CONNECTION_DATABASE_URL": "conceptflowai_connection_worker",
+    "CONNECTOR_DATABASE_URL": "conceptflowai_connector_worker",
     "OPERATIONS_DATABASE_URL": "conceptflowai_purge_operator",
 }
 TEST_ARGUMENTS = [
@@ -57,6 +58,7 @@ DATABASE_TEST_FILES = [
     "tests/integration/test_scheduling_repository.py",
     "tests/integration/test_scheduling_migration.py",
     "tests/integration/test_json_triggers.py",
+    "tests/integration/test_connector_repository.py",
     "tests/integration/test_connection_repository.py",
     "tests/integration/test_connection_link_scope.py",
     "tests/integration/test_notifications.py",
@@ -193,6 +195,11 @@ def bootstrap(environment: dict[str, str]) -> None:
         connection.execute(
             sql.SQL("ALTER ROLE conceptflowai_connection_worker PASSWORD {}").format(
                 sql.Literal(urlsplit(environment["CONNECTION_DATABASE_URL"]).password)
+            )
+        )
+        connection.execute(
+            sql.SQL("ALTER ROLE conceptflowai_connector_worker PASSWORD {}").format(
+                sql.Literal(urlsplit(environment["CONNECTOR_DATABASE_URL"]).password)
             )
         )
         connection.execute(

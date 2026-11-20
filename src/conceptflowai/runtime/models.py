@@ -69,6 +69,11 @@ class Run(Base):
             name="ck_runs_dependencies",
         ),
         CheckConstraint("jsonb_typeof(artifact_snapshots) = 'array'", name="ck_runs_artifacts"),
+        CheckConstraint(
+            "jsonb_typeof(connector_snapshots) = 'array' AND "
+            "jsonb_array_length(connector_snapshots) <= 100",
+            name="ck_runs_connectors",
+        ),
         CheckConstraint("expires_at > created_at", name="ck_runs_expiry"),
         CheckConstraint(
             "state <> 'SUCCEEDED' OR (outputs IS NOT NULL AND error_code IS NULL "
@@ -91,6 +96,9 @@ class Run(Base):
     definition_hash: Mapped[str] = mapped_column(String(64))
     execution_hash: Mapped[str] = mapped_column(String(64))
     artifact_snapshots: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    connector_snapshots: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default="[]"
+    )
     state: Mapped[str] = mapped_column(String(20), default="QUEUED", server_default="QUEUED")
     state_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     max_attempts: Mapped[int] = mapped_column(Integer)
@@ -123,7 +131,8 @@ class RunStep(Base):
         ),
         CheckConstraint("timeout_seconds BETWEEN 1 AND 1800", name="ck_run_steps_timeout"),
         CheckConstraint(
-            "state IN ('PENDING','READY','RUNNING','RETRY_WAIT','SUCCEEDED','FAILED','CANCELLED')",
+            "state IN ('PENDING','READY','RUNNING','RETRY_WAIT','WAITING_APPROVAL',"
+            "'SUCCEEDED','FAILED','CANCELLED')",
             name="ck_run_steps_state",
         ),
         CheckConstraint(

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
+import {Script} from 'node:vm';
 import {isSchemaAssignable, validateWorkflow} from './validate.mjs';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/sales-report.valid.json', import.meta.url), 'utf8'));
@@ -8,7 +9,32 @@ const compatibilityCases = JSON.parse(await readFile(new URL('./fixtures/schema-
 for (const {name, source, target, assignable} of compatibilityCases) {
   test(`shared schema assignability: ${name}`, () => assert.equal(isSchemaAssignable(source, target), assignable));
 }
+test('schema compatibility runs under a CSP equivalent that forbids code generation', async () => {
+  const source = (await readFile(new URL('./compatibility.mjs', import.meta.url), 'utf8')).replace(/^export /gm, '');
+  const input = JSON.stringify(JSON.stringify(compatibilityCases));
+  const script = new Script(source + `\nJSON.stringify(JSON.parse(${input}).map(item => isSchemaAssignable(item.source, item.target)))`);
+  const actual = JSON.parse(script.runInNewContext({}, {contextCodeGeneration: {strings: false, wasm: false}, timeout: 10000}));
+  assert.deepEqual(actual, compatibilityCases.map(item => item.assignable));
+});
+for (const malformed of [
+  {type: 'string', minLength: -1}, {type: 'string', maxLength: 1.5},
+  {type: 'number', maximum: '10'}, {type: 'array', items: {type: 'string'}, uniqueItems: 1},
+  {type: 'object', properties: {a: {type: 'string'}}, required: ['a', 'a'], additionalProperties: false},
+  {type: 'string', enum: 'value'}, {type: 'string', title: []},
+]) test(`malformed compatibility schema fails closed: ${JSON.stringify(malformed)}`, () => {
+  assert.equal(isSchemaAssignable(malformed, {type: 'string'}), false);
+  assert.equal(isSchemaAssignable({type: 'string'}, malformed), false);
+});
 const functionCases = JSON.parse(await readFile(new URL('./fixtures/python-function.v1.cases.json', import.meta.url), 'utf8'));
+const connectorCases = JSON.parse(await readFile(new URL('./fixtures/connector.v1.cases.json', import.meta.url), 'utf8'));
+for (const {name, document, valid, codes} of connectorCases) {
+  test(`shared connector contract: ${name}`, () => {
+    const result = validateWorkflow(document);
+    assert.equal(result.valid, valid, JSON.stringify(result.issues));
+    const actual = new Set(result.issues.map(value => value.code));
+    for (const code of codes) assert.ok(actual.has(code), `Expected ${code}; received ${[...actual]}`);
+  });
+}
 for (const {name, document, valid, codes} of functionCases) {
   test(`shared Python function schemas: ${name}`, () => {
     const result = validateWorkflow(document);

@@ -40,9 +40,10 @@ function typeOf(node) {
   }
 }
 const definitions = Object.entries(schema.$defs).map(([name, value]) => `${JSON.stringify(name)}: ${typeOf(value)};`).join('\n  ');
-const declarations = `${header}interface Definitions {\n  ${definitions}\n}\nexport type WorkflowDefinition = ${typeOf(schema)};\nexport interface ContractValidation {valid: boolean; issues: ReadonlyArray<{code: string; path: string; message: string}>}\nexport declare function validateWorkflow(document: unknown): ContractValidation;\n`;
+const declarations = `${header}interface Definitions {\n  ${definitions}\n}\nexport type WorkflowDefinition = ${typeOf(schema)};\nexport interface ContractValidation {valid: boolean; issues: ReadonlyArray<{code: string; path: string; message: string}>}\nexport declare function validateWorkflow(document: unknown): ContractValidation;\nexport declare function isSchemaAssignable(source: unknown, target: unknown): boolean;\n`;
 const outputs = {
   'workflow.d.ts': declarations,
+  'compatibility.d.ts': `${header}export declare function isSchemaAssignable(source: unknown, target: unknown): boolean;\n`,
 };
 const check = process.argv.includes('--check');
 if (!check) await mkdir(new URL('./generated/', import.meta.url), {recursive: true});

@@ -462,6 +462,8 @@ export function functionWorkflow(
 ): boolean {
   return (
     !!definition?.nodes.length &&
-    definition.nodes.every((node) => node.type === "python.function")
+    definition.nodes.every((node) =>
+      ["python.function", "connector.operation"].includes(node.type),
+    )
   );
 }

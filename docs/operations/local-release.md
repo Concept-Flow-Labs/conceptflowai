@@ -27,7 +27,8 @@ image patch version; capture the final image's installed metadata separately.
 
 The API serves the compiled frontend and requires the configured PostgreSQL,
 Redis and optional private storage. Scanner, runtime, scheduler, planning, source
-import and delivery processes use separate restricted database/storage identities.
+import, delivery and connector broker processes use separate restricted database
+and storage identities.
 The purge operator is an explicit command, not an API/background worker. There is
 no hosted environment setting: application/API public origins are matching
 loopback origins and `APP_ENV` accepts only `development` or `test`.
@@ -42,7 +43,8 @@ its database principal, policy, provider registration or credentials.
 | `ARTIFACTS_ENABLED`                   | Private/versioned bucket, separate scanner and API storage permissions                                                                      |
 | `REPORT_NODES_ENABLED`                | Artifacts enabled in API; matching flag and installed implementation pins in runtime                                                        |
 | `PYTHON_NODES_ENABLED`                | Separately operated broker, reviewed immutable runner image, matching API/runtime socket and image pins; no Docker authority in API/runtime |
-| `JSON_TRIGGERS_ENABLED`               | Python profile, schema 0018 grants, owner-only paused creation and exact activation; timer worker also needs this flag                      |
+| `JSON_TRIGGERS_ENABLED`               | Python or connector JSON profile, current schema grants, owner-only paused creation and exact activation; timer worker also needs this flag |
+| `CONNECTORS_ENABLED`                  | Schema `0019_connector_catalog`, restricted broker LOGIN/NOLOGIN helper, matching public source pin/socket, reviewed exact account policy and active owned grant; separate encrypted vault/keyring |
 | `SCHEDULES_ENABLED`                   | Restricted scheduler principal; activated report with fresh-input collection or activated JSON timer with explicit fixed inputs             |
 | `PLANNING_ENABLED`                    | Reviewed provider/model/origin/pricing policy, explicit context consent and separate planning worker                                        |
 | `DELIVERY_ENABLED`                    | Verified sender/recipient, reviewed exact payload or scoped standing authorization, separate delivery worker                                |
@@ -69,6 +71,14 @@ and recovery path in a fresh isolated fixture first. Start the matching API and
 workers only after schema/readiness checks pass; inspect capabilities before
 reenabling optional features.
 
+For connector recovery, retain the broker keyring separately from the database
+ciphertext. Restore with the broker and all admissions stopped; review account
+grants, OAuth client bindings, policy/credential generations and uncertain
+external effects before reenabling them. A restored old database must not
+silently revive previously revoked credentials or approved writes. Losing the
+keyring requires reconnecting accounts; keys are never included in a public
+release archive.
+
 Prefer a reviewed forward fix after new data has been accepted. There is no
 general automatic downgrade path: several downgrades intentionally refuse while
 their feature rows exist. Never truncate those rows, disable triggers or change
@@ -78,8 +88,8 @@ and uncertain-effect reconciliation; see the [restore proof](restore-proof.md).
 
 Published implementation hashes are immutable. A code change can require explicit
 new publication, schedule activation or provider/grant review. A rollback cannot
-undo a remotely accepted email or model/mailbox call. Unknown outcomes preserve
-their conservative quota/ledger state and require their documented recovery path.
+undo a remotely accepted email, connector write or model/mailbox call. Unknown
+outcomes preserve their conservative quota/ledger state and require their documented recovery path.
 
 For support retain logical resource IDs, safe codes, state/attempt/lease versions,
 timestamps and the exact source/image/schema fingerprints. Use the
@@ -92,7 +102,8 @@ owners before hosted use; no support SLA is implied by local acceptance.
 | Area            | Default boundary                                                                                                                                                            |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Reports         | Manual/activated linear CSV or selected XLSX worksheet → optional text/decimal filter → exact aggregates → PDF; no arbitrary Python, branches, loops or email workflow node |
-| JSON/Python     | Separate linear typed-input/function/result profile; no report mixing; reviewed source/image pins, no host mounts/credentials/network; no automatic retry                   |
+| JSON workflows  | Separate linear typed input → function/connector → result; no report mixing; functions have no host/credential/network access, connectors use the scoped broker; no automatic retry |
+| Connectors      | 80 versioned operations/13 families; exact account/resource/field policies, one explicit page, 256 KiB JSON/96 KiB binary, up to 30 seconds / 3 requests; writes require exact approval and never automatically replay |
 | Function bounds | 64 KiB source,256 KiB input/output each, depth 32 and 10,000 values; 30 seconds,256 MiB memory,16 PIDs, one CPU; one code container at a time                               |
 | JSON starts     | Authenticated manual inputs or owner-activated bearer webhook/fixed-input timer; exact revision, schema, implementation and authorization rechecks                          |
 | Upload/table    | 25 MiB, 10,000 data rows, 200 columns; selected XLSX header row 1–20; unsupported active content/formulas reject                                                            |
@@ -107,8 +118,9 @@ Configuration can lower these limits; selected ceilings and immutable policy
 snapshots remain authoritative. XLSX uses bounded stored values and explicit
 worksheet/header selection rather than formula calculation. Provider adapters and
 synthetic tests do not establish that a real account, OAuth registration, sender,
-mailbox or model quality review is complete. General Drive/Sheets/Slack/Teams/
-Notion connector workflows remain outside the current installed execution profile.
+mailbox or model quality review is complete. Connector implementations require
+the separately enabled broker, operator policy and active user grant; installed code does not imply a connected account. See the
+[complete capability and setup guide](../connectors.md).
 Function generation proposes source through the existing planning policy and
 ledger; it does not approve code or establish model quality. The separate Docker
 runner is a local trust boundary, not certification for hostile multi-tenant

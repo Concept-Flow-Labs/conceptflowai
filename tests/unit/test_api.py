@@ -79,6 +79,7 @@ def test_capabilities_reports_only_implemented_runtime_features() -> None:
     assert result["executable_node_types"] == []
     assert result["model_providers"] == []
     assert result["features"].pop("workflow_persistence") is True
+    assert result["features"].pop("connector_catalog") is True
     assert not any(result["features"].values())
 
 
@@ -92,6 +93,8 @@ def test_workflow_and_run_mutations_require_login() -> None:
     "method,path",
     [
         ("GET", "/api/v1/templates"),
+        ("GET", "/api/v1/connector-catalog"),
+        ("GET", "/api/v1/connectors/oauth/callback?state=" + "s" * 43 + "&code=private"),
         ("POST", "/api/v1/templates/00000000-0000-4000-8000-000000000001/instantiate"),
         ("GET", "/api/v1/triggers/00000000-0000-4000-8000-000000000001"),
         ("GET", "/api/v1/triggers/00000000-0000-4000-8000-000000000001/preview"),

@@ -1,9 +1,12 @@
 import logging
 
+import pytest
+
 from conceptflowai.observability.access import AccessQueryRedaction
 
 
-def test_callback_codes_are_not_logged() -> None:
+@pytest.mark.parametrize("path", ["/api/v1/auth/callback", "/api/v1/connectors/oauth/callback"])
+def test_callback_codes_are_not_logged(path: str) -> None:
     record = logging.LogRecord(
         "uvicorn.access",
         logging.INFO,
@@ -13,14 +16,14 @@ def test_callback_codes_are_not_logged() -> None:
         (
             "127.0.0.1",
             "GET",
-            "/api/v1/auth/callback?code=private-code&state=private-state",
+            path + "?code=private-code&state=private-state",
             "1.1",
             303,
         ),
         None,
     )
     assert AccessQueryRedaction().filter(record)
-    assert "/api/v1/auth/callback" in record.getMessage()
+    assert path in record.getMessage()
     assert "private-" not in record.getMessage()
 
 

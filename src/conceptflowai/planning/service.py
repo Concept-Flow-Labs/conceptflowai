@@ -32,7 +32,7 @@ from conceptflowai.planning.functions import (
     captured_function,
     compile_function_candidate,
     function_prompt_hash,
-    has_python_function,
+    has_private_nodes,
     is_function_job,
 )
 from conceptflowai.planning.prompts import catalog_snapshot, prompt_hash, request_for
@@ -66,7 +66,7 @@ class PlanningServiceError(ValueError):
 
 
 def _require_supported_filter_context(definition: Any) -> None:
-    if has_python_function(definition):
+    if has_private_nodes(definition):
         raise PlanningServiceError(
             "PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED",
             "Generate a function from its description and schemas; existing source stays private.",
@@ -640,14 +640,14 @@ class PlanningService:
                     "PLANNING_RESULT_CONFLICT", "Reload the reviewed proposal.", 409
                 )
             proposal = result.proposal
-            if has_python_function(current) or has_python_function(proposal.definition):
+            if has_private_nodes(current) or has_private_nodes(proposal.definition):
                 job = self.repository.get(user_id, job_id)
                 if job.prompt_version == FUNCTION_PROMPT_VERSION:
                     return self._prepare_function_proposal(
                         user_id, job_id, workflow_id, current, result
                     )
             _require_supported_filter_context(current)
-            if has_python_function(proposal.definition):
+            if has_private_nodes(proposal.definition):
                 _require_supported_filter_context(proposal.definition)
             filtered_target = has_table_filter(proposal.definition)
             try:

@@ -1,6 +1,9 @@
+import {isSchemaAssignable} from './compatibility.mjs';
+export {isSchemaAssignable} from './compatibility.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import schema from './workflow.schema.json' with {type: 'json'};
 import registry from '../node-manifests/manifests.json' with {type: 'json'};
+import connectorCatalog from '../../src/conceptflowai/connectors/assets/catalog.v1.json' with {type: 'json'};
 
 const ajv = new Ajv2020({allErrors: true, strict: false, ownProperties: true});
 const validateStructure = ajv.compile(schema);
@@ -64,109 +67,12 @@ function pointerSchema(value, pointer) {
   return {schema: current, guaranteed};
 }
 
-const compatibilityAnnotations = new Set(['title', 'description']);
-const compatibilityCommon = ['type', 'enum', 'const', ...compatibilityAnnotations];
-const compatibilityKeywords = new Map([
-  ['object', ['properties', 'required', 'additionalProperties']],
-  ['array', ['items', 'minItems', 'maxItems', 'uniqueItems']],
-  ['string', ['minLength', 'maxLength']],
-  ['number', ['minimum', 'maximum']], ['integer', ['minimum', 'maximum']],
-  ['boolean', []], ['null', []],
-]);
-const own = (value, key, fallback) => Object.hasOwn(value, key) ? value[key] : fallback;
-
-function supportedCompatibilitySchema(value) {
-  if (!object(value)) return false;
-  const type = own(value, 'type');
-  if (type === undefined) return Object.keys(value).every(key => compatibilityAnnotations.has(key));
-  const keywords = compatibilityKeywords.get(type);
-  if (!keywords || Object.keys(value).some(key => !compatibilityCommon.includes(key) && !keywords.includes(key))) return false;
-  if (type === 'array') return Object.hasOwn(value, 'items') && supportedCompatibilitySchema(value.items);
-  if (type === 'object') {
-    const properties = own(value, 'properties', {}), required = own(value, 'required', []);
-    return object(properties) && Array.isArray(required) && required.every(name => typeof name === 'string' && Object.hasOwn(properties, name))
-      && typeof own(value, 'additionalProperties', true) === 'boolean'
-      && Object.values(properties).every(supportedCompatibilitySchema);
-  }
-  return true;
-}
-
-function safeCompatibilityNumbers(value) {
-  if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER;
-  return value === null || typeof value !== 'object' || Object.values(value).every(safeCompatibilityNumbers);
-}
-
-function validCompatibilitySchema(value) {
-  if (!finiteDocument(value, 0, new Set(), false) || !safeCompatibilityNumbers(value) || !supportedCompatibilitySchema(value)) return false;
-  try { return ajv.validateSchema(value); } catch { return false; }
-}
-
-function numericBounds(value) {
-  const lower = own(value, 'minimum', null), upper = own(value, 'maximum', null);
-  return value.type === 'integer' ? [lower === null ? null : Math.ceil(lower), upper === null ? null : Math.floor(upper)] : [lower, upper];
-}
-const lengthBounds = (value, suffix) => [own(value, `min${suffix}`, 0), own(value, `max${suffix}`, null)];
-function emptyBounds(value) {
-  const bounds = ['integer', 'number'].includes(value.type) ? numericBounds(value)
-    : value.type === 'string' ? lengthBounds(value, 'Length') : value.type === 'array' ? lengthBounds(value, 'Items') : null;
-  return bounds !== null && bounds[0] !== null && bounds[1] !== null && bounds[0] > bounds[1];
-}
-function finiteValues(value) {
-  if (Object.hasOwn(value, 'const')) return [value.const];
-  if (Object.hasOwn(value, 'enum')) return value.enum;
-  if (value.type === 'boolean') return [false, true];
-  if (value.type === 'null') return [null];
-  if (['integer', 'number'].includes(value.type)) {
-    const [lower, upper] = numericBounds(value);
-    if (lower !== null && upper !== null && lower === upper) return [lower];
-  }
-  if (value.type === 'string' && value.maxLength === 0) return [''];
-  if (value.type === 'array' && value.maxItems === 0) return [[]];
-  if (value.type === 'object' && value.additionalProperties === false && !Object.keys(value.properties ?? {}).length) return [{}];
-  return null;
-}
-const boundsContained = ([lower, upper], [targetLower, targetUpper]) =>
-  (targetLower === null || lower !== null && lower >= targetLower)
-  && (targetUpper === null || upper !== null && upper <= targetUpper);
-
-function assignable(source, target) {
-  const finite = finiteValues(source);
-  if (finite !== null) return finite.every(value => !ajv.validate(source, value) || ajv.validate(target, value));
-  if (emptyBounds(source) || !Object.hasOwn(target, 'type')) return true;
-  if (Object.hasOwn(target, 'const') || Object.hasOwn(target, 'enum')) return false;
-  if (source.type !== target.type && !(source.type === 'integer' && target.type === 'number')) return false;
-  if (['integer', 'number'].includes(source.type)) return boundsContained(numericBounds(source), numericBounds(target));
-  if (source.type === 'string') return boundsContained(lengthBounds(source, 'Length'), lengthBounds(target, 'Length'));
-  if (source.type === 'array') {
-    if (!boundsContained(lengthBounds(source, 'Items'), lengthBounds(target, 'Items'))) return false;
-    if (target.uniqueItems === true && source.uniqueItems !== true && (source.maxItems === undefined || source.maxItems > 1)) return false;
-    return assignable(source.items, target.items);
-  }
-  if (source.type === 'object') {
-    const from = own(source, 'properties', {}), to = own(target, 'properties', {});
-    if ((target.required ?? []).some(name => !(source.required ?? []).includes(name))) return false;
-    const sourceOpen = own(source, 'additionalProperties', true), targetOpen = own(target, 'additionalProperties', true);
-    if (!targetOpen && sourceOpen) return false;
-    for (const [name, selected] of Object.entries(from)) {
-      if (Object.hasOwn(to, name)) { if (!assignable(selected, to[name])) return false; }
-      else if (!targetOpen) return false;
-    }
-    if (sourceOpen && Object.entries(to).some(([name, selected]) => !Object.hasOwn(from, name) && !assignable({}, selected))) return false;
-    return true;
-  }
-  return false;
-}
-
-/** Conservative proof for the bounded dialect; unsupported schemas fail closed. */
-export function isSchemaAssignable(source, target) {
-  return validCompatibilitySchema(source) && validCompatibilitySchema(target) && assignable(source, target);
-}
 
 const compatible = isSchemaAssignable;
 
 function effectiveManifest(node) {
   const manifest = manifests.get(`${node.type}@${node.type_version}`);
-  if (manifest && node.type === 'python.function') {
+  if (manifest && ['python.function', 'connector.operation'].includes(node.type)) {
     if (inputSchemaIssues(node.config.input_schema).length || inputSchemaIssues(node.config.output_schema).length) return manifest;
     return {...manifest,
       input_schema: {type: 'object', properties: {value: node.config.input_schema}, required: ['value'], additionalProperties: false},
@@ -416,7 +322,12 @@ export function validateWorkflow(document) {
   const issues = inputSchemaIssues(document.input_schema);
   if (document.input_schema.type !== 'object') issues.push(issue('INVALID_INPUT_SCHEMA', '/input_schema', 'Workflow inputs must be an object.'));
   if (issues.length) return {valid: false, issues};
-  if (Object.keys(document.connection_bindings).length) issues.push(issue('UNSUPPORTED_CONNECTIONS', '/connection_bindings', 'This contract has no authorized external connection nodes.'));
+  const aliases = new Set(document.nodes.filter(node => node.type === 'connector.operation' && typeof node.config.connection_alias === 'string').map(node => node.config.connection_alias));
+  if (Object.keys(document.connection_bindings).length && !aliases.size) issues.push(issue('UNSUPPORTED_CONNECTIONS', '/connection_bindings', 'The report contract has no external connection nodes.'));
+  for (const alias of aliases) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(document.connection_bindings[alias] ?? '')) issues.push(issue('CONNECTOR_CONNECTION_REQUIRED', `/connection_bindings/${escaped(alias)}`, 'Bind this alias to an owned active connector account before publication.'));
+  }
+  for (const alias of Object.keys(document.connection_bindings)) if (aliases.size && !aliases.has(alias)) issues.push(issue('UNUSED_CONNECTION_BINDING', `/connection_bindings/${escaped(alias)}`, 'Remove the unused connector account binding.'));
   const nodes = new Map(document.nodes.map(node => [node.id, node]));
   if (nodes.size !== document.nodes.length) issues.push(issue('DUPLICATE_NODE', '/nodes', 'Node IDs must be unique.'));
   const plan = graphPlan(document, nodes, issues);
@@ -431,8 +342,13 @@ export function validateWorkflow(document) {
       if (new Set(outputNames).size !== outputNames.length || outputNames.some(name => node.config.group_by.includes(name))) issues.push(issue('INVALID_NODE_CONFIG', `${path}/config/metrics`, 'Metric output names must be unique and distinct from grouping columns.'));
     }
     if (node.type === 'logic.merge') issues.push(...inputSchemaIssues(node.config.value_schema, `${path}/config/value_schema`));
-    if (validConfig && node.type === 'python.function') {
+    if (validConfig && ['python.function', 'connector.operation'].includes(node.type)) {
       for (const field of ['input_schema', 'output_schema']) issues.push(...inputSchemaIssues(node.config[field], `${path}/config/${field}`));
+      if (node.type === 'connector.operation') {
+        const operation = connectorCatalog.operations.find(value => value.operation_id === node.config.operation_id && value.version === 1);
+        if (!operation) issues.push(issue('CONNECTOR_OPERATION_UNKNOWN', `${path}/config/operation_id`, 'Select a versioned operation from the installed connector catalog.'));
+        else if (!isSchemaAssignable(node.config.input_schema, operation.input_schema)) issues.push(issue('CONNECTOR_INPUT_SCHEMA_MISMATCH', `${path}/config/input_schema`, 'The declared arguments must fit the selected operation contract.'));
+      }
     }
     const required = manifest.input_schema.required ?? [], supplied = Object.keys(node.inputs), allowed = Object.keys(manifest.input_schema.properties ?? {});
     if (required.some(name => !Object.hasOwn(node.inputs, name)) || supplied.some(name => !allowed.includes(name))) issues.push(issue('INVALID_NODE_INPUTS', `${path}/inputs`, 'Provide declared required inputs without unknown inputs.'));

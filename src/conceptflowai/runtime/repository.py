@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import Engine, and_, delete, func, or_, select, text, update
@@ -30,6 +30,9 @@ from conceptflowai.tenancy.models import Membership, User, Workspace
 from conceptflowai.workflows.lifecycle import require_active_workflow
 from conceptflowai.workflows.models import WorkflowRevision
 from conceptflowai.workflows.repository import RevisionRecord, _revision
+
+if TYPE_CHECKING:
+    from conceptflowai.runtime.kernel import ExecutionKernel
 
 JsonObject = dict[str, Any]
 ACTIVE = {"QUEUED", "RUNNING", "CANCEL_REQUESTED"}
@@ -100,6 +103,7 @@ class RunRecord:
     expires_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    connector_snapshots: list[JsonObject] = field(default_factory=list, repr=False)
 
 
 @dataclass(frozen=True)
@@ -283,6 +287,11 @@ def admit_prepared_run(
         or set(ids) != {node["id"] for node in published.definition["nodes"]}
     ):
         raise ValueError("A bounded linear execution order is required")
+    from conceptflowai.connectors.repository import capture_bindings
+
+    connector_snapshots = capture_bindings(
+        session, user_id, published.workspace_id, published.definition
+    )
     session.execute(
         insert(RuntimeWorkspaceCapacity)
         .values(workspace_id=published.workspace_id, active_runs=0)
@@ -359,6 +368,7 @@ def admit_prepared_run(
         pinned_dependencies=copy.deepcopy(published.pinned_dependencies),
         inputs=copy.deepcopy(prepared.inputs),
         artifact_snapshots=snapshots,
+        connector_snapshots=connector_snapshots,
         max_attempts=prepared.max_attempts,
         state="QUEUED",
         state_version=1,
@@ -573,7 +583,9 @@ class RunRepository:
                 return _run(row)
             now = _now(session)
             running = session.scalar(
-                select(RunStep.id).where(RunStep.run_id == row.id, RunStep.state == "RUNNING")
+                select(RunStep.id).where(
+                    RunStep.run_id == row.id, RunStep.state.in_({"RUNNING", "WAITING_APPROVAL"})
+                )
             )
             for step in session.scalars(
                 select(RunStep).where(
@@ -627,6 +639,30 @@ def _blocked_code(session: Session, run: Run, now: datetime) -> str | None:
     )
     if current_role not in START_ROLES:
         return "AUTHORIZATION_REVOKED"
+    if run.connector_snapshots:
+        from conceptflowai.connectors.models import ConnectorConnection, ConnectorEffect
+
+        for snapshot in run.connector_snapshots:
+            connection = session.get(ConnectorConnection, UUID(snapshot["connection_id"]))
+            if connection is None or connection.state != "ACTIVE" or connection.expires_at <= now:
+                return "CONNECTOR_GRANT_UNAVAILABLE"
+            if (
+                connection.state_version != snapshot["connection_version"]
+                or connection.revocation_generation != snapshot["grant_generation"]
+                or connection.scope_hash != snapshot["scope_hash"]
+                or connection.policy_hash != snapshot["policy_hash"]
+            ):
+                return "CONNECTOR_SCOPE_CHANGED"
+        if session.scalar(
+            select(ConnectorEffect.id)
+            .where(
+                ConnectorEffect.run_id == run.id,
+                ConnectorEffect.state.in_({"WAITING_APPROVAL", "APPROVED"}),
+                ConnectorEffect.expires_at <= now,
+            )
+            .limit(1)
+        ):
+            return "CONNECTOR_APPROVAL_EXPIRED"
     if run.artifact_snapshots:
         found = {
             row.id: row
@@ -690,7 +726,7 @@ def _terminate(
     for step in session.scalars(
         select(RunStep).where(
             RunStep.run_id == run.id,
-            RunStep.state.in_({"PENDING", "READY", "RETRY_WAIT", "RUNNING"}),
+            RunStep.state.in_({"PENDING", "READY", "RETRY_WAIT", "RUNNING", "WAITING_APPROVAL"}),
         )
     ):
         if step.state == "RUNNING":
@@ -706,6 +742,11 @@ def _terminate(
     run.state_version += 1
     run.error_code = code
     run.finished_at = now
+    if run.connector_snapshots:
+        from conceptflowai.connectors.repository import retire_connector_effects
+
+        session.flush()
+        retire_connector_effects(session, run, state, code, now)
     _settle_scheduled_input(
         session, run, now, code or state, invalid_source_node=invalid_source_node
     )
@@ -732,6 +773,7 @@ def _retry_delay(attempts: int) -> timedelta:
 class RuntimeJobs:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
+        self.kernel: ExecutionKernel | None = None
 
     @contextmanager
     def _transaction(self) -> Iterator[Session]:
@@ -821,6 +863,20 @@ class RuntimeJobs:
                     .limit(1)
                 )
                 assert step is not None
+                node = next(n for n in run.definition["nodes"] if n["id"] == step.node_id)
+                if node["type"] == "connector.operation":
+                    from conceptflowai.connectors.contracts import ConnectorError
+                    from conceptflowai.connectors.repository import prepare_connector_step
+                    from conceptflowai.runtime.kernel import KernelError
+
+                    try:
+                        if self.kernel is None:
+                            raise KernelError("CONNECTOR_UNAVAILABLE")
+                        if not prepare_connector_step(session, run, step, self.kernel, now):
+                            continue
+                    except (ConnectorError, KernelError) as error:
+                        _terminate(session, run, "FAILED", error.code, now)
+                        continue
                 if step.attempts >= run.max_attempts:
                     _terminate(session, run, "FAILED", "WORKER_ATTEMPTS_EXCEEDED", now)
                     continue

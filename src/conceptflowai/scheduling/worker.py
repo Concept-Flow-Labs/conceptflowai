@@ -70,6 +70,9 @@ def main(argv: list[str] | None = None) -> int:
                 if settings.python_nodes_enabled
                 else None,
                 include_reports=settings.report_nodes_enabled,
+                connector_broker_digest=settings.connector_broker_digest
+                if settings.connectors_enabled
+                else None,
             ),
         )
         while True:

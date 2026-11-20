@@ -2236,3 +2236,44 @@ tbody tr:last-child td {
     scroll-behavior: auto !important;
   }
 }
+.connector-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.65rem;
+}
+.connector-json {
+  max-height: 22rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.6rem;
+  font-size: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+}
+.connector-operation {
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.connector-operation > summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  align-items: center;
+  cursor: pointer;
+}
+.connector-operation > summary .muted {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.connector-effect {
+  border-top: 1px solid var(--border);
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+}
+@media (max-width: 640px) {
+  .connector-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

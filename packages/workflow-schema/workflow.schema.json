@@ -304,7 +304,9 @@
           "const": 0
         },
         "max_external_actions": {
-          "const": 0
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         }
       }
     },

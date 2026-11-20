@@ -49,6 +49,7 @@ import {
   diffGraph,
   editorProjection,
   orderedNodes,
+  jsonNode,
   upgradeAggregate,
   type GraphNodeData,
   type GraphOperation,
@@ -57,6 +58,7 @@ import {
 } from "./graph";
 import { NodeConfigEditor } from "./NodeConfigEditor";
 import { PythonFunctionEditor } from "./PythonFunctionEditor";
+import { ConnectorNodeEditor } from "./ConnectorNodeEditor";
 import { WorkflowInputEditor } from "./WorkflowInputEditor";
 import { functionWorkflow, isObject } from "./functionSchemas";
 import {
@@ -79,6 +81,11 @@ const palette: Record<
   InstalledNodeType,
   { name: string; detail: string; icon: string }
 > = {
+  "connector.operation": {
+    name: "Connector operation",
+    detail: "Typed provider reads and approved external actions",
+    icon: "API",
+  },
   "python.function": {
     name: "Python function",
     detail: "Describe, review and test typed JSON transformations",
@@ -363,6 +370,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     commit([{ op: "set_layout", ui: { ...editing.value.ui, positions } }]);
   }
   function available(type: InstalledNodeType) {
+    if (type === "connector.operation") return true;
     return type === "python.function"
       ? capabilities.features.custom_python
       : capabilities.features.execution &&
@@ -492,7 +500,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         className="text-link breadcrumb"
         to={`/app/workflows/${workflowId}`}
       >
-        Back to report and runs
+        Back to workflow and runs
       </Link>
       <PageHeading
         eyebrow="WORKFLOW BUILDER"
@@ -575,13 +583,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               disabled={
                 graphLocked ||
                 !available(type) ||
-                (type === "python.function"
-                  ? editing.value.nodes.some(
-                      (node) => node.type !== "python.function",
-                    )
-                  : editing.value.nodes.some(
-                      (node) => node.type === "python.function",
-                    )) ||
+                (jsonNode(type)
+                  ? editing.value.nodes.some((node) => !jsonNode(node.type))
+                  : editing.value.nodes.some((node) => jsonNode(node.type))) ||
                 (type === "table.filter" &&
                   !filterInsertionAvailable(editing.value)) ||
                 editing.value.nodes.length >=
@@ -803,11 +807,11 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             <>
               <h2>{selected.label}</h2>
               <p className="graph-node-reference">{selected.type}</p>
-              {selected.type === "python.function" ? (
+              {jsonNode(selected.type) ? (
                 <>
                   {selected.id === editing.value.entry_node_id && (
                     <label>
-                      Function input binding
+                      JSON input binding
                       <select
                         disabled={graphLocked}
                         value={
@@ -854,35 +858,46 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                       </select>
                     </label>
                   )}
-                  <PythonFunctionEditor
-                    key={`${selected.id}:${draft.data?.value.draft_edit_token}`}
-                    node={selected}
-                    workflowId={workflowId}
-                    draftToken={draft.data?.value.draft_edit_token ?? ""}
-                    saved={
-                      !dirty &&
-                      !!(
-                        draft.data?.value.definition as
-                          WorkflowDefinition | undefined
-                      )?.nodes.find((node) => node.id === selected.id)
-                    }
-                    disabled={locked}
-                    onDirty={setSettingsDirty}
-                    onApply={(changes) =>
-                      commit([
-                        {
-                          op: "update_node_config",
-                          node_id: selected.id,
-                          changes,
-                        },
-                      ])
-                    }
-                    onGeneratedApply={async () => {
-                      await reload();
-                      setSelectedId(selected.id);
-                      setPanel("settings");
-                    }}
-                  />
+                  {selected.type === "connector.operation" ? (
+                    <ConnectorNodeEditor
+                      key={`${selected.id}:${draft.data?.value.draft_edit_token}`}
+                      node={selected}
+                      definition={editing.value}
+                      disabled={locked}
+                      onDirty={setSettingsDirty}
+                      onApply={(operations) => commit(operations)}
+                    />
+                  ) : (
+                    <PythonFunctionEditor
+                      key={`${selected.id}:${draft.data?.value.draft_edit_token}`}
+                      node={selected}
+                      workflowId={workflowId}
+                      draftToken={draft.data?.value.draft_edit_token ?? ""}
+                      saved={
+                        !dirty &&
+                        !!(
+                          draft.data?.value.definition as
+                            WorkflowDefinition | undefined
+                        )?.nodes.find((node) => node.id === selected.id)
+                      }
+                      disabled={locked}
+                      onDirty={setSettingsDirty}
+                      onApply={(changes) =>
+                        commit([
+                          {
+                            op: "update_node_config",
+                            node_id: selected.id,
+                            changes,
+                          },
+                        ])
+                      }
+                      onGeneratedApply={async () => {
+                        await reload();
+                        setSelectedId(selected.id);
+                        setPanel("settings");
+                      }}
+                    />
+                  )}
                 </>
               ) : (
                 <NodeConfigEditor
@@ -1040,7 +1055,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                   )
                 }
               >
-                <option value="">Choose result function</option>
+                <option value="">Choose result step</option>
                 {orderedNodes(editing.value).map((node) => (
                   <option key={node.id} value={node.id}>
                     {node.label} · {node.id}
@@ -1048,8 +1063,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 ))}
               </select>
               <p className="field-help">
-                New functions update the result to the last function's JSON
-                value. Changing a connection never executes code.
+                New JSON steps update the result to the last step's JSON value.
+                Changing a connection never starts a run.
               </p>
             </div>
           )}
@@ -1163,7 +1178,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             className="button button-secondary"
             to={`/app/workflows/${workflowId}`}
           >
-            Open report and runs
+            Open workflow and runs
           </Link>
         </div>
       </section>

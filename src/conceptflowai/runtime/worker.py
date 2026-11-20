@@ -47,7 +47,7 @@ MAX_CHILD_REPLY_BYTES = 1_048_576
 _IOResult = TypeVar("_IOResult")
 
 if TYPE_CHECKING:
-    from conceptflowai.runtime.functions import FunctionExecutor
+    pass
 
 
 def _failure_origin(error: BaseException) -> tuple[str, str, int]:
@@ -407,11 +407,17 @@ class RuntimeWorker:
             max_inline_bytes=settings.step_inline_json_max_bytes
         )
         self.worker_id = worker_id or "runtime-" + uuid4().hex
-        self.executor: ProcessExecutor | FunctionExecutor = executor or ProcessExecutor()
+        self.executor: Any = executor or ProcessExecutor()
         if executor is None and settings.python_nodes_enabled:
             from conceptflowai.runtime.functions import FunctionExecutor
 
             self.executor = FunctionExecutor(settings, self.executor)
+        if isinstance(jobs, RuntimeJobs):
+            jobs.kernel = self.kernel
+        if executor is None and settings.connectors_enabled:
+            from conceptflowai.runtime.connectors import ConnectorExecutor
+
+            self.executor = ConnectorExecutor(settings, self.executor, jobs)
         self.artifact_io_factory = artifact_io_factory
 
     def run_once(self) -> bool:
@@ -436,6 +442,11 @@ class RuntimeWorker:
             execution_options: dict[str, Any] = {}
             if broker is not None:
                 execution_options["artifact_io"] = broker
+            if any(
+                n["id"] == step.node_id and n["type"] == "connector.operation"
+                for n in run.definition["nodes"]
+            ):
+                execution_options["connector_lease_token"] = claim.lease_token
             phase = "execute"
             output = self.executor.run(
                 self.kernel,

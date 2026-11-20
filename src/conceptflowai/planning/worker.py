@@ -28,7 +28,7 @@ from conceptflowai.planning.functions import (
     captured_function,
     compile_function_candidate,
     function_prompt_hash,
-    has_python_function,
+    has_private_nodes,
     is_function_job,
 )
 from conceptflowai.planning.prompts import catalog_snapshot, prompt_hash, request_for
@@ -117,6 +117,9 @@ class PlanningWorker:
             if getattr(settings, "python_nodes_enabled", False)
             else None,
             include_reports=getattr(settings, "report_nodes_enabled", True),
+            connector_broker_digest=getattr(settings, "connector_broker_digest", None)
+            if getattr(settings, "connectors_enabled", False)
+            else None,
         ).installed_implementations()
 
     def _policy(self, claim: PlanningClaim) -> tuple[ProviderPolicy, ModelPolicy]:
@@ -141,7 +144,7 @@ class PlanningWorker:
         try:
             payload = claim.input_payload
             function_job = is_function_job(payload)
-            if not function_job and has_python_function(payload["context"]["definition"]):
+            if not function_job and has_private_nodes(payload["context"]["definition"]):
                 raise PlanningCompileError("PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED")
             if not function_job and has_table_filter(payload["context"]["definition"]):
                 raise PlanningCompileError("PLANNING_FILTER_CONTEXT_UNSUPPORTED")

@@ -46,6 +46,14 @@ def is_function_job(payload: dict[str, Any]) -> bool:
     return payload.get("purpose") == "python_function"
 
 
+def has_private_nodes(definition: Any) -> bool:
+    nodes = definition.get("nodes", []) if isinstance(definition, dict) else []
+    return any(
+        isinstance(node, dict) and node.get("type") in {"python.function", "connector.operation"}
+        for node in nodes
+    )
+
+
 def has_python_function(definition: Any) -> bool:
     nodes = definition.get("nodes") if isinstance(definition, dict) else None
     return isinstance(nodes, list) and any(

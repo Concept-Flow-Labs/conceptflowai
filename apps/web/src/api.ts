@@ -16,9 +16,16 @@ export type Capabilities = components["schemas"]["Capabilities"];
 export type CreatedWorkflow = components["schemas"]["CreatedWorkflow"];
 export type Step = components["schemas"]["StepView"];
 export type StepDetail = components["schemas"]["StepDetailView"];
-export type Patch = NonNullable<
+type ServerPatch = NonNullable<
   paths["/api/v1/workflows/{workflow_id}/draft"]["patch"]["requestBody"]
 >["content"]["application/json"];
+export type Patch = Omit<ServerPatch, "operations"> & {
+  operations: (
+    | ServerPatch["operations"][number]
+    | { op: "set_connection_binding"; alias: string; connection_id: string }
+    | { op: "remove_connection_binding"; alias: string }
+  )[];
+};
 
 export interface Issue {
   code: string;
@@ -47,6 +54,34 @@ export interface Versioned<T> {
 }
 
 const fallbackMessages: Record<string, string> = {
+  CONNECTOR_UNAVAILABLE:
+    "Connector execution is unavailable. Ask the operator to check its broker and deployment configuration.",
+  CONNECTOR_BROKER_UNAVAILABLE:
+    "The connector broker is unavailable. Existing account scopes and action history remain available.",
+  CONNECTOR_POLICY_UNAVAILABLE:
+    "No current approved account policy is available. Refresh policies or contact the operator.",
+  CONNECTOR_POLICY_CHANGED:
+    "The account policy changed. Review a new grant before running this operation.",
+  CONNECTOR_GRANT_UNAVAILABLE:
+    "Choose an active, unexpired account grant for this operation.",
+  CONNECTOR_SCOPE_CHANGED:
+    "The account scope changed. Refresh and review its current permissions.",
+  CONNECTOR_VERSION_CONFLICT:
+    "This account or action changed in another session. Refresh and review it again.",
+  CONNECTOR_REQUEST_CHANGED:
+    "The prepared external request changed. Refresh and review its current exact arguments.",
+  CONNECTOR_CREDENTIAL_UNAVAILABLE:
+    "Account credentials are unavailable. Sign in again or ask the operator to configure them.",
+  CONNECTOR_AUTH_FAILED:
+    "The provider rejected this account's credentials. Sign in again or contact the operator.",
+  CONNECTOR_RESOURCE_FORBIDDEN:
+    "The account policy does not allow the selected resource. Choose an approved resource or request a policy change.",
+  CONNECTOR_FIELD_FORBIDDEN:
+    "The account policy does not allow one of the selected fields.",
+  CONNECTOR_OUTPUT_SCHEMA_MISMATCH:
+    "The provider result did not match this step's declared result schema. Review required fields, types and limits before another run.",
+  CONNECTOR_DRIVER_UNAVAILABLE:
+    "This database adapter needs its optional driver installed in the connector broker.",
   EXPORT_PRIVATE_CODE_UNSUPPORTED:
     "Custom function source stays private. Portable export, import and saved-draft duplication are unavailable for this workflow.",
   PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED:

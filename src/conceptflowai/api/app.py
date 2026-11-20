@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from conceptflowai import __version__
 from conceptflowai.api.artifacts import artifact_router
 from conceptflowai.api.connections import connections_router
+from conceptflowai.api.connectors import connector_router
 from conceptflowai.api.deliveries import delivery_router
 from conceptflowai.api.errors import APIError
 from conceptflowai.api.frontend import mount_frontend
@@ -62,6 +63,8 @@ from conceptflowai.connections.repository import (
     ConnectionsRepository,
 )
 from conceptflowai.connections.service import ConnectionServiceError, ConnectionsService
+from conceptflowai.connectors.contracts import ConnectorError
+from conceptflowai.connectors.repository import ConnectorRepositoryError
 from conceptflowai.db import RuntimeRoleError, create_database_engine
 from conceptflowai.delivery.domain import DeliveryServiceError
 from conceptflowai.delivery.repository import (
@@ -156,6 +159,8 @@ class Features(BaseModel):
     workspace_deletion_requests: bool = False
     live_email: bool = False
     webhooks: bool = False
+    connectors: bool = False
+    connector_catalog: bool = True
     custom_python: bool = False
     json_triggers: bool = False
     private_network: bool = False
@@ -188,7 +193,11 @@ def create_app(
     infrastructure = probe if probe is not None else InfrastructureProbe(configuration)
     if runtime_kernel is not None:
         kernel = runtime_kernel
-    elif configuration.report_nodes_enabled or configuration.python_nodes_enabled:
+    elif (
+        configuration.report_nodes_enabled
+        or configuration.python_nodes_enabled
+        or configuration.connectors_enabled
+    ):
         from conceptflowai.nodes.registry import installed_kernel
 
         kernel = installed_kernel(
@@ -197,6 +206,9 @@ def create_app(
             if configuration.python_nodes_enabled
             else None,
             include_reports=configuration.report_nodes_enabled,
+            connector_broker_digest=configuration.connector_broker_digest
+            if configuration.connectors_enabled
+            else None,
         )
     else:
         kernel = ExecutionKernel(max_inline_bytes=configuration.step_inline_json_max_bytes)
@@ -270,6 +282,8 @@ def create_app(
                 "/api/v1/input-collections",
                 "/api/v1/input-items",
                 "/api/v1/connections",
+                "/api/v1/connectors",
+                "/api/v1/connector-catalog",
                 "/api/v1/connection-imports",
             )
         ):
@@ -283,6 +297,8 @@ def create_app(
                 f"connect-src 'self' {storage_origin}; img-src 'self' data:; "
                 "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
             )
+        if request.url.path.startswith("/api/v1/connectors"):
+            response.headers["Referrer-Policy"] = "no-referrer"
         if request.url.path.startswith("/api/v1/artifacts"):
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Content-Security-Policy"] = (
@@ -521,6 +537,22 @@ def create_app(
             SessionSecurity(configuration, auth_store),
             kernel=kernel,
         )
+    )
+
+    async def connector_error(request: Request, error: Exception) -> JSONResponse:
+        return await api_error(
+            request,
+            APIError(
+                error.status if isinstance(error, ConnectorRepositoryError) else 503,
+                error.code if isinstance(error, ConnectorError) else "CONNECTOR_UNAVAILABLE",
+                "Review the account grant and connector request; reconnect if required.",
+            ),
+        )
+
+    app.add_exception_handler(ConnectorError, connector_error)
+    app.add_exception_handler(ConnectorRepositoryError, connector_error)
+    app.include_router(
+        connector_router(configuration, database, SessionSecurity(configuration, auth_store))
     )
     app.include_router(
         function_router(
@@ -782,7 +814,10 @@ def create_app(
                 identity=provider is not None,
                 artifacts=configuration.artifacts_enabled,
                 workflow_persistence=True,
-                execution=configuration.report_nodes_enabled or configuration.python_nodes_enabled,
+                execution=configuration.report_nodes_enabled
+                or configuration.python_nodes_enabled
+                or configuration.connectors_enabled,
+                connectors=configuration.connectors_enabled,
                 custom_python=configuration.python_nodes_enabled,
                 json_triggers=configuration.json_triggers_enabled,
                 webhooks=configuration.json_triggers_enabled,

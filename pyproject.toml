@@ -12,6 +12,7 @@ license = "MIT"
 dependencies = [
     "alembic>=1.14,<2",
     "authlib>=1.6,<2",
+    "cryptography>=50.0.2,<51",
     "boto3>=1.35,<2",
     "fastapi>=0.115,<1",
     "defusedxml>=0.7.1,<1",
@@ -27,6 +28,10 @@ dependencies = [
     "sqlalchemy>=2.0,<3",
     "uvicorn>=0.32,<1",
 ]
+
+[project.optional-dependencies]
+connector-mysql = ["mysql-connector-python>=9.7,<10"]
+connector-sqlserver = ["mssql-python>=1.16,<2"]
 
 [dependency-groups]
 dev = [
@@ -48,7 +53,11 @@ dev = [
 packages = ["src/conceptflowai"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/PROGRESS.md", "/PROJECT_SPEC.md", "**/.env", "**/.env.*", "**/.envrc", "**/*.capability"]
+exclude = ["/PROGRESS.md", "/PROJECT_SPEC.md", "**/.env", "**/.env.*", "**/.envrc", "**/*.capability", "**/.secrets/**"]
+
+[tool.hatch.build.targets.sdist.force-include]
+"packages/workflow-schema/workflow.schema.json" = "packages/workflow-schema/workflow.schema.json"
+"packages/node-manifests/manifests.json" = "packages/node-manifests/manifests.json"
 
 [tool.hatch.build.targets.wheel.force-include]
 "packages/workflow-schema/workflow.schema.json" = "conceptflowai/_contracts/workflow.schema.json"

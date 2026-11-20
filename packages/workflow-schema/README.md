@@ -13,6 +13,19 @@ contracts below describe supported interchange semantics. `logic.if` and
 The server's installed registry and execution profile remain authoritative; a
 contract-valid advanced graph must not be advertised as executable by itself.
 
+The separate linear JSON profile supports typed `python.function` and
+`connector.operation` steps. Connector configuration pins a versioned catalog
+operation, an account-binding alias and closed argument/result schemas. Arguments
+must prove compatibility with the operation contract; account ownership, active
+grants, deployment readiness and exact write approvals are server checks.
+
+Browser consumers can import `isSchemaAssignable` from
+`@conceptflowai/workflow-schema/compatibility`. This bounded interpreter uses no
+runtime code generation and works under a Content Security Policy that forbids
+`unsafe-eval`. The main package entry point includes Ajv for complete interchange
+validation and is intended for Node tooling. Both entry points use the same
+conservative schema proof and shared fixtures.
+
 ## Versioned table.filter contract
 
 [ADR-011](../../docs/adr/0011-bounded-table-filter.md) defines the bounded

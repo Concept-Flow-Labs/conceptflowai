@@ -210,8 +210,12 @@ class ExecutionKernel:
                 raise KernelError("WORKFLOW_SNAPSHOT_MISMATCH")
         for node in definition["nodes"]:
             manifest = self._manifests[node["type"], node["type_version"]]
-            if manifest.get("side_effect_class") != "none" or (
-                not manifest.get("deterministic") and node["type"] != "python.function"
+            if (
+                manifest.get("side_effect_class") != "none"
+                and node["type"] != "connector.operation"
+            ) or (
+                not manifest.get("deterministic")
+                and node["type"] not in {"python.function", "connector.operation"}
             ):
                 raise KernelError("NODE_PROFILE_UNSUPPORTED")
         return order

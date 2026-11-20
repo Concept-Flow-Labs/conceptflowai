@@ -36,3 +36,6 @@ docs/contracts/*
 **/.vite
 output/pdf
 tmp/pdfs
+
+# Private connector capability sockets and local key material.
+.secrets/
