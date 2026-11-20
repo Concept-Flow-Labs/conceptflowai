@@ -70,6 +70,7 @@ exclude = [
 ]
 
 [tool.hatch.build.targets.sdist.force-include]
+".env.sample" = ".env.sample"
 "packages/workflow-schema/README.md" = "packages/workflow-schema/README.md"
 "packages/workflow-schema/workflow.schema.json" = "packages/workflow-schema/workflow.schema.json"
 "packages/node-manifests/manifests.json" = "packages/node-manifests/manifests.json"

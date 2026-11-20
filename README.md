@@ -65,9 +65,16 @@ version whenever you're ready. [Canvas, input and run instructions](docs/workflo
 | Import mailbox attachments or send a reviewed report link | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) · [Email notices and verified-account requirements](docs/workflows.md#send-a-report-by-email) |
 | Copy or archive a workflow, or use an available template | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
 
-Manual runs and schedules work with the initial setup. Add account
-credentials only when you choose an integration that needs them.
+Manual runs and schedules work with the initial setup. For an integration,
+run `conceptflowai config` to find the standalone app’s private configuration.
 [Configure an integration](docs/operations/local-release.md#configure-an-integration)
+
+If you run the **server API separately**, you can create its `.env` from the
+repository root. The command keeps any existing file. [Server configuration template](.env.sample) · [Server setup](docs/development.md#environment-files)
+
+```sh
+(umask 077 && cp -n .env.sample .env)
+```
 
 ## Troubleshooting
 

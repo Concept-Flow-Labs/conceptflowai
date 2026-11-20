@@ -213,6 +213,7 @@ node_modules/
 .pnpm-store/
 .tools/
 .env.*
+!/.env.sample
 /.conceptflowai/
 
 # Public templates only; keep any accidental private files in this directory out

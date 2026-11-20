@@ -1,12 +1,15 @@
 import os
+import shutil
 import stat
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import patch
 
 import pytest
 
 from conceptflowai import local_environment as environment
+from conceptflowai.config import Settings
 
 
 @pytest.fixture
@@ -22,6 +25,20 @@ def root(tmp_path: Path) -> Path:
 
 def assert_no_temporary_files(root: Path) -> None:
     assert list(root.glob(".env.init-*")) == []
+
+
+def test_root_sample_loads_the_same_api_settings_as_env_init(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = Path(__file__).resolve().parents[2]
+    monkeypatch.chdir(tmp_path)
+    shutil.copyfile(project / ".env.sample", tmp_path / ".env")
+    with patch.dict(os.environ, clear=True):
+        manual = Settings()
+        detailed = Settings(_env_file=project / "infra/env/api.env.example")
+    assert manual == detailed
+    assert manual.artifacts_enabled and manual.report_nodes_enabled
+    assert not manual.planning_enabled and manual.openai_api_key is None
 
 
 def test_default_initialization_creates_only_four_separate_core_files(root: Path) -> None:

@@ -184,8 +184,16 @@ and creates its internal worker profiles automatically. Keep existing server
 files when you still use that setup; they are not duplicates of the standalone
 configuration, and the launcher does not import or migrate their credentials.
 
-Public templates live together in [infra/env](../infra/env/). For the server setup,
-`make env-init` creates the four missing core private files with owner-only
+To create just the API’s `.env`, copy the [root template](../.env.sample) from
+the repository root. This gives a new file owner-only permissions and preserves
+an existing file.
+
+```sh
+(umask 077 && cp -n .env.sample .env)
+```
+
+The detailed API and worker templates are in [infra/env](../infra/env/).
+For the full server setup, `make env-init` creates the missing core files with owner-only
 permissions (0600). It preserves existing files and their permissions, does not
 print values, and starts no service. Run it from the repository root after
 `make bootstrap`.
