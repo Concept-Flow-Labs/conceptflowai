@@ -130,10 +130,9 @@ function CollectionsLibrary() {
     );
   return (
     <>
-      <PageHeading eyebrow="FRESH REPORT INPUTS" title="Input collections">
-        Enroll files deliberately for future reports. Schedules select the next
-        available unprocessed file; one-time report samples stay outside these
-        queues.
+      <PageHeading eyebrow="SCHEDULED INPUTS" title="Input collections">
+        Enroll files for scheduled runs. Each run takes the next available
+        unprocessed file from its collection.
       </PageHeading>
       {!enabled && <RepeatingDisabled />}
       <ErrorNotice
@@ -179,7 +178,6 @@ function CollectionsLibrary() {
             maxLength={200}
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Monthly sales files"
           />
           <label htmlFor="collection-format">Accepted file format</label>
           <select
@@ -516,7 +514,7 @@ function CollectionDetail({ collectionId }: { collectionId: string }) {
         action={<Status state={value.state} />}
       >
         Every enrolled file keeps its immutable digest and assignment. Source
-        consumption is separate from later report or delivery outcomes.
+        consumption is separate from the outcome of a run or delivery.
       </PageHeading>
       {!enabled && <RepeatingDisabled />}
       <ErrorNotice
@@ -630,9 +628,8 @@ function CollectionDetail({ collectionId }: { collectionId: string }) {
                 <div>
                   <strong>Matching file content is already enrolled</strong>
                   <p>
-                    Another intentional enrollment can produce another report. A
-                    retry of the same enrollment command returns the existing
-                    item.
+                    Enrolling the file again can start another run. A retry of
+                    the same enrollment command returns the existing item.
                   </p>
                   <label className="checkbox-label">
                     <input
@@ -724,8 +721,7 @@ function CollectionDetail({ collectionId }: { collectionId: string }) {
           ))
         ) : (
           <p className="muted">
-            No files have been enrolled. Uploading a one-time report sample does
-            not add it here.
+            Enroll a file to make it available to scheduled runs.
           </p>
         )}
         {items.hasNextPage && (

@@ -31,7 +31,7 @@ describe("compact navigation controls", () => {
   });
 });
 
-function renderSidebar(
+function renderWorkspace(
   role = "owner",
   names = ["Local workspace"],
   route = "/app/workflows",
@@ -51,6 +51,11 @@ function renderSidebar(
     ["workspaces", "member"],
     names.map((name, index) => ({ id: `w${index}`, name, role })),
   );
+  client.setQueryData(["library", "w0", "member", "active"], {
+    pages: [[]],
+    pageParams: [undefined],
+  });
+  client.setQueryData(["workflow-picker", "w0", "member"], []);
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
@@ -59,8 +64,36 @@ function renderSidebar(
     </QueryClientProvider>,
   );
   client.clear();
-  return html.match(/<aside\b[^>]*>[\s\S]*?<\/aside>/)?.[0] ?? "";
+  return html;
 }
+
+function renderSidebar(...args: Parameters<typeof renderWorkspace>) {
+  return (
+    renderWorkspace(...args).match(/<aside\b[^>]*>[\s\S]*?<\/aside>/)?.[0] ?? ""
+  );
+}
+
+describe("workflow entry points", () => {
+  it("offers a blank workflow and a separate catalog in the empty library", () => {
+    const library = renderWorkspace();
+    expect(library).toMatch(
+      /<button class="button"[^>]*>Start blank workflow<\/button>/,
+    );
+    expect(library).toContain('href="/app/templates"');
+    expect(library).toContain("Browse templates</a>");
+    expect(library).toContain("No active workflows");
+    const viewerLibrary = renderWorkspace("viewer");
+    expect(viewerLibrary).toContain("Browse templates</a>");
+    expect(viewerLibrary).not.toContain("Start blank workflow");
+    expect(viewerLibrary).not.toContain("Create a workflow</button>");
+  });
+
+  it("explains how runs appear regardless of their inputs or outputs", () => {
+    const history = renderWorkspace("owner", ["Local"], "/app/runs");
+    expect(history).toContain("No runs yet");
+    expect(history).toContain("When a published workflow runs");
+  });
+});
 
 describe("workspace sidebar", () => {
   it("shows a single workspace as text and multiple workspaces in a labeled picker", () => {

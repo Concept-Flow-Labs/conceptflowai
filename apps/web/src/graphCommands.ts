@@ -1,12 +1,14 @@
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import {
   emptyObjectSchema,
+  isObject,
   schemaValid,
   schemasCompatible,
 } from "./functionSchemas";
 import {
   applyGraphOperation,
-  blankWorkflow,
+  fileInputName,
+  fileInputSchema,
   createNode,
   editorProjection,
   filterConfigValid,
@@ -336,9 +338,8 @@ export function addNodeOperations(
       "PYTHON_PROFILE_UNSUPPORTED",
       "Use separate workflows for JSON functions/connectors and reporting steps.",
     );
-  const operations: GraphOperation[] = [
-    { op: "add_node", node: createNode(type, id) },
-  ];
+  const step = createNode(type, id);
+  const operations: GraphOperation[] = [{ op: "add_node", node: step }];
   if (jsonNode(type)) {
     const added = operations[0];
     if (added.op === "add_node") {
@@ -351,7 +352,7 @@ export function addNodeOperations(
       };
       const defaultReportInput =
         JSON.stringify(definition.input_schema) ===
-        JSON.stringify(blankWorkflow("draft", "Draft").input_schema);
+        JSON.stringify(fileInputSchema(fileInputName(definition.input_schema)));
       const schema =
         previous?.config.output_schema ??
         (!defaultReportInput && schemaValid(definition.input_schema)
@@ -398,43 +399,25 @@ export function addNodeOperations(
       });
     }
   }
-  if (type === "file.read_csv") {
-    const value = definition.input_schema.properties;
-    const properties =
-      typeof value === "object" && value !== null && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : {};
-    const salesFile = properties.sales_file;
-    const compatible =
-      typeof salesFile === "object" &&
-      salesFile !== null &&
-      !Array.isArray(salesFile) &&
-      (salesFile as Record<string, unknown>).type === "string";
-    if (
-      !compatible ||
-      !Array.isArray(definition.input_schema.required) ||
-      !definition.input_schema.required.includes("sales_file")
-    ) {
-      const standard = blankWorkflow("draft", definition.name).input_schema;
+  if (type === "file.read_csv" || type === "file.read_xlsx") {
+    const schema = definition.input_schema;
+    const properties = isObject(schema.properties) ? schema.properties : {};
+    const name = fileInputName(schema);
+    const field = properties[name];
+    const compatible = isObject(field) && field.type === "string";
+    const required = Array.isArray(schema.required) ? schema.required : [];
+    step.inputs.artifact_id = { source: "input", pointer: `/${name}` };
+    if (!compatible || !required.includes(name)) {
       operations.unshift({
         op: "set_input_schema",
         schema: {
-          ...definition.input_schema,
+          ...schema,
           type: "object",
           properties: {
             ...properties,
-            sales_file: compatible
-              ? salesFile
-              : (standard.properties as Record<string, unknown>).sales_file,
+            [name]: compatible ? field : fileInputSchema(name).properties[name],
           },
-          required: [
-            ...new Set([
-              ...(Array.isArray(definition.input_schema.required)
-                ? definition.input_schema.required
-                : []),
-              "sales_file",
-            ]),
-          ],
+          required: [...new Set([...required, name])],
         },
       });
     }

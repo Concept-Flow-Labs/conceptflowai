@@ -25,16 +25,19 @@ export function PublishedExecutionNotice({
 
 export function ReportSettings({
   value,
+  columns = [],
   disabled,
   onChange,
 }: {
   value: ReportSettingsValue;
+  columns?: string[];
   disabled: boolean;
   onChange: (changes: Partial<ReportSettingsValue>) => void;
 }) {
   const expanded = value.aggregateVersion === "1.1.0";
   const groupingMode =
     value.groupingMode ?? (value.groups.length ? "groups" : "whole_file");
+  const groupOptions = [...new Set([...value.groups, ...columns])];
   const canUseWholeFile = expanded || value.upgradeAggregation === true;
   return (
     <>
@@ -100,7 +103,7 @@ export function ReportSettings({
                 onChange({
                   upgradeAggregation: event.target.checked,
                   ...(!event.target.checked && groupingMode === "whole_file"
-                    ? { groupingMode: "groups", groups: ["region"] }
+                    ? { groupingMode: "groups", groups: [] }
                     : {}),
                 })
               }
@@ -127,7 +130,7 @@ export function ReportSettings({
               ? { groupingMode: "whole_file", groups: [] }
               : {
                   groupingMode: "groups",
-                  groups: value.groups.length ? value.groups : ["region"],
+                  groups: value.groups,
                 },
           )
         }
@@ -141,9 +144,7 @@ export function ReportSettings({
         {groupingMode === "groups" ? (
           <fieldset disabled={disabled}>
             <legend>Group source data by</legend>
-            {[
-              ...new Set([...value.groups, "region", "product", "currency"]),
-            ].map((group) => (
+            {groupOptions.map((group) => (
               <label className="checkbox-label" key={group}>
                 <input
                   type="checkbox"
@@ -157,12 +158,12 @@ export function ReportSettings({
                     })
                   }
                 />
-                <span>{group.slice(0, 1).toUpperCase() + group.slice(1)}</span>
+                <span>{group}</span>
               </label>
             ))}
             <p className="field-help">
-              Use currency grouping when your file contains more than one
-              currency.
+              Select the columns that identify each group. Upload a source file
+              or configure its columns in the graph to see more choices.
             </p>
           </fieldset>
         ) : (

@@ -36,7 +36,7 @@ import { runHistoryKey } from "./queryPolicy";
 import { useCommandScope } from "./useCommandScope";
 import { PublishedExecutionNotice, ReportSettings } from "./ReportSettings";
 import { planningAvailable } from "./planning";
-import { orderedNodes, workflowHasFilter } from "./graph";
+import { hasFileSteps, orderedNodes, workflowHasFilter } from "./graph";
 import { FunctionWorkflowPage } from "./FunctionWorkflowPage";
 import { useTabularPreview } from "./useTabularPreview";
 import { WorkbookSelector } from "./WorkbookSelector";
@@ -81,7 +81,7 @@ function editor(draft: Draft, etag: string | null): Editor {
       Array.isArray(groupBy) &&
       groupBy.every((value) => typeof value === "string")
         ? groupBy
-        : ["region"],
+        : [],
     groupingMode:
       Array.isArray(groupBy) && !groupBy.length ? "whole_file" : "groups",
     aggregateVersion: aggregate?.type_version ?? "1.0.0",
@@ -317,6 +317,7 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
       if (
         !revision ||
         !artifactId ||
+        !inputReadiness.inputName ||
         !inputReady ||
         !validation.data?.valid ||
         !validation.data.publishable
@@ -332,7 +333,7 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
         await mutate<Run>(
           `/api/v1/workflows/${workflowId}/runs`,
           session.csrf_token,
-          { revision, inputs: { sales_file: artifactId } },
+          { revision, inputs: { [inputReadiness.inputName]: artifactId } },
           { key: runIdentity.current.key },
         )
       ).value;
@@ -423,11 +424,14 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
         />
       </>
     );
-  return (
+  const fileWorkflow =
+    hasFileSteps(definition) ||
+    hasFileSteps(published.data?.definition as WorkflowDefinition | undefined);
+  const header = (
     <>
       <WorkflowBack />
       <PageHeading
-        eyebrow="REPORT WORKFLOW"
+        eyebrow="WORKFLOW"
         title={metadata.data.name}
         action={
           <div className="heading-actions">
@@ -435,7 +439,7 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
               className="button button-secondary"
               to={`/app/workflows/${workflowId}/build`}
             >
-              {archived ? "Inspect graph" : "Edit graph"}
+              {canEdit ? "Edit graph" : "Inspect graph"}
             </Link>
             {planningAvailable(capabilities) &&
               !filteredDraft &&
@@ -458,18 +462,20 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
             >
               Export workflow
             </button>
-            <Link
-              className="button button-secondary"
-              to={`/app/workflows/${workflowId}/delivery`}
-            >
-              Delivery authorizations
-            </Link>
-            {canEdit && metadata.data.published_revision && (
+            {fileWorkflow && (
+              <Link
+                className="button button-secondary"
+                to={`/app/workflows/${workflowId}/delivery`}
+              >
+                Delivery authorizations
+              </Link>
+            )}
+            {fileWorkflow && canEdit && metadata.data.published_revision && (
               <Link
                 className="button button-secondary"
                 to={`/app/schedules?workflow=${workflowId}`}
               >
-                Schedule published report
+                Schedule published workflow
               </Link>
             )}
             <Status
@@ -488,6 +494,7 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
           "A saved workflow in your private workspace."}
       </PageHeading>
       {archived && <ArchivedWorkflowNotice />}
+      <ErrorNotice error={downloadError} />
       <WorkflowLifecycleControl workflow={metadata.data} />
       <WorkflowPortability
         source={{
@@ -496,15 +503,35 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
           filtered: filteredDraft,
         }}
       />
+    </>
+  );
+  if (!fileWorkflow)
+    return (
+      <>
+        {header}
+        <section className="panel">
+          <h2>{definition.nodes.length ? "Workflow steps" : "No steps yet"}</h2>
+          {definition.nodes.length ? (
+            <p>
+              Open the graph to review the saved steps and their validation
+              results.
+            </p>
+          ) : canEdit ? (
+            <p>Open the graph to add the first step to this workflow.</p>
+          ) : null}
+        </section>
+      </>
+    );
+  return (
+    <>
+      {header}
       {setupBlocked && (
         <div className="notice notice-warning" role="status">
           <div>
             <strong>This draft needs setup before report runs</strong>
             <p>
-              The current report runner requires one CSV/XLSX file input named
-              sales_file and a connected chain of installed report steps.
-              Additional or unresolved imported inputs are not bound
-              automatically.
+              Check the file reader’s input binding and connect each step in the
+              graph. Use a single CSV or XLSX file input for this runner.
             </p>
             <p>
               Review the graph and validation details. Files, connections,
@@ -513,7 +540,6 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
           </div>
         </div>
       )}
-      <ErrorNotice error={downloadError} />
       {conflict && (
         <div className="notice notice-warning" role="alert">
           <div>
@@ -537,8 +563,7 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
           <section className="panel" aria-labelledby="steps-heading">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">THE WORKFLOW</p>
-                <h2 id="steps-heading">A clear path to your report</h2>
+                <h2 id="steps-heading">Workflow steps</h2>
               </div>
               <span className="muted small">
                 {definition.nodes.length} steps
@@ -558,7 +583,7 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
                         : node.type === "table.aggregate"
                           ? "Calculate metrics with exact decimal arithmetic."
                           : node.type === "report.render_pdf"
-                            ? "Create a report using the trusted sales template."
+                            ? "Render the calculated metrics as a PDF."
                             : node.type === "artifact.output"
                               ? "Return a private downloadable result."
                               : node.type}
@@ -592,6 +617,12 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
                 <>
                   <ReportSettings
                     value={form}
+                    columns={[
+                      ...inputReadiness.requiredColumns,
+                      ...(preview.data?.columns.map((column) =>
+                        typeof column === "string" ? column : column.name,
+                      ) ?? []),
+                    ]}
                     disabled={!canEdit || save.isPending || publish.isPending}
                     onChange={(changes) => setForm({ ...form, ...changes })}
                   />
@@ -623,8 +654,8 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
                 </>
               ) : (
                 <p>
-                  This workflow can be inspected here. Its configuration uses a
-                  different template from this report editor.
+                  Open the graph to review and edit this workflow’s
+                  configuration.
                 </p>
               )}
               <ErrorNotice error={save.error} />
@@ -648,14 +679,19 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
               {artifact.data && <Status state={artifact.data.state} />}
             </div>
             <p className="muted">
-              Required columns:{" "}
-              <strong>{inputReadiness.requiredColumns.join(", ")}</strong>. Use
-              UTF-8 CSV with a header row, or select an XLSX worksheet and
+              {inputReadiness.requiredColumns.length > 0 && (
+                <>
+                  Required columns:{" "}
+                  <strong>{inputReadiness.requiredColumns.join(", ")}</strong>
+                  .{" "}
+                </>
+              )}
+              Use UTF-8 CSV with a header row, or select an XLSX worksheet and
               header row explicitly.
             </p>
             <label
               className={`upload-zone ${uploading ? "uploading" : ""}`}
-              htmlFor="sales-file"
+              htmlFor="source-file"
             >
               <svg viewBox="0 0 32 32" aria-hidden="true">
                 <path d="M7 3h12l6 6v20H7zM19 3v7h6M11 18h10M11 23h7" />
@@ -672,7 +708,7 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
                 {form.maxRows.toLocaleString()} rows
               </span>
               <input
-                id="sales-file"
+                id="source-file"
                 type="file"
                 accept={TABULAR_ACCEPT}
                 disabled={
@@ -741,7 +777,7 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
                   <strong>Input preview</strong>
                   <span>
                     {preview.data.row_count.toLocaleString()} data rows
-                    {preview.data.truncated ? " · sample shown" : ""}
+                    {preview.data.truncated ? " · partial preview" : ""}
                   </span>
                 </div>
                 <div className="table-scroll">
@@ -918,13 +954,6 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
                 Report execution is not available in this deployment yet.
               </p>
             )}
-            <div className="run-note">
-              <strong>Exact figures. Original source.</strong>
-              <p>
-                Revenue stays in decimal form. Your source file is preserved,
-                and every run records the version it used.
-              </p>
-            </div>
           </section>
         </aside>
       </div>

@@ -431,7 +431,7 @@ function PlanningComposer({
                 maxLength={6000}
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
-                placeholder="For example: Create a PDF showing total revenue by region from my sales CSV."
+                placeholder="Describe the inputs, the steps you need, and the result you want."
               />
               <label htmlFor="planning-file">
                 Optional CSV or XLSX context

@@ -1,8 +1,9 @@
 # ConceptFlowAI
 
-Build workflows on a visual canvas and run them on your computer. Turn a CSV or
-Excel workbook into a PDF report, or build a workflow that takes form inputs and
-returns a result through Python functions and connected services.
+ConceptFlowAI is a local visual workflow builder. Choose what starts your
+workflow, connect steps on a canvas, and inspect the status and results of
+each run. You can use built-in steps, write or generate Python functions, and
+connect external services.
 
 ## Install and start
 
@@ -38,21 +39,20 @@ folder, run `source .venv/bin/activate`, then `conceptflowai`.
 
 ## Build and run your first workflow
 
-1. In **Workflow library**, choose **Start blank workflow**, enter a name and
-   select **Create workflow**.
-2. For a report, add **Read CSV** or **Read XLSX**, **Calculate metrics**,
-   **Create PDF**, and **Report result**. Connect their handles in that order.
-   You can also pick **From step** and **To step**, then choose **Connect**.
-3. Select each step to review its settings. Use your file's exact column names
-   and choose the calculation you want. Choose **Apply step settings**, then
-   **Save draft**. Fix any issues listed under **Draft validation**.
-4. Choose **Publish saved draft**, then **Open workflow and runs**. Upload your
-   file and wait for **File validated**. Choose **Run report**, then **Download
-   PDF** on the successful run.
+1. In **Workflow library**, choose **Start blank workflow**. Enter a **Workflow
+   name** and select **Create workflow** to open the canvas.
+2. Select a step under **Available steps**. Configure what it accepts and what
+   it produces. Add any further steps you need. To connect two compatible
+   steps, drag between their handles or use **From step**, **To step** and **Connect**.
+3. Apply the step settings and choose **Save draft**. Check **Draft validation**
+   for settings or connections that need attention. When the draft is valid,
+   choose **Publish saved draft**.
+4. Choose **Open workflow and runs**. Supply the inputs requested by that
+   version and start the run. The run page shows each step’s status and the
+   workflow’s result.
 
-Publishing fixes the version used by a run. You can keep editing the draft and
-publish a new version when you're ready. For a workflow that takes typed form
-values instead of an uploaded file, start with a **Python function**. [Canvas and Python workflow guide](docs/workflows.md)
+Publishing creates a fixed version. You can edit the draft and publish another
+version whenever you're ready. [Canvas, input and run instructions](docs/workflows.md)
 
 ## More you can do
 
@@ -60,12 +60,12 @@ values instead of an uploaded file, start with a **Python function**. [Canvas an
 | --- | --- |
 | Filter rows, calculate totals or work with Excel worksheets | [Data and calculations](docs/workflows.md#calculations-and-data-rules) · [Filters](docs/workflows.md#filter-report-rows) |
 | Define inputs and outputs, test Python or generate a function from a description | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#use-ai-assistance) |
-| Run on a schedule or from an authenticated webhook | [Recurring reports](docs/workflows.md#set-up-recurring-reports) · [Webhooks and timers](docs/workflows.md#start-from-a-webhook-or-json-timer) |
+| Run on a schedule or from an authenticated webhook | [Schedules with file inputs](docs/workflows.md#set-up-recurring-reports) · [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
 | Read from an external service or review an action before it writes | [Connector catalog and permissions](docs/connectors.md) |
 | Import mailbox attachments or send a reviewed report link | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) · [Email notices and verified-account requirements](docs/workflows.md#send-a-report-by-email) |
-| Start from a template, copy a workflow, or archive it | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
+| Copy or archive a workflow, or use an available template | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
 
-Reports, manual runs and schedules work with the initial setup. Add account
+Manual runs and schedules work with the initial setup. Add account
 credentials only when you choose an integration that needs them.
 [Configure an integration](docs/operations/local-release.md#configure-an-integration)
 
@@ -76,7 +76,7 @@ credentials only when you choose an integration that needs them.
 | The browser didn't open | Open the local URL printed by `conceptflowai`. From another terminal with the environment active, `conceptflowai status` shows the running address. |
 | Sign-in fails on an existing installation | Run `conceptflowai login` to see the username and password saved for that installation. |
 | A workflow won't publish or run | Read **Draft validation**, apply the corrected settings, save the draft and publish it. For a report, select a validated file matching the published reader. |
-| A published workflow stops running after a Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
+| A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
 | A scheduled report doesn't start | Keep the app running, activate the schedule, and enroll a fresh matching file for each occurrence. |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
 

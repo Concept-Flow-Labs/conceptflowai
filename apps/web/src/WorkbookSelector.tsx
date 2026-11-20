@@ -86,8 +86,8 @@ export function WorkbookSelector({
           <p className="field-help">
             {sheet.physical_row_count.toLocaleString()} physical rows ·{" "}
             {sheet.column_count} columns
-            {sheet.truncated ? " · bounded sample shown" : ""}. This preview
-            shows physical rows before interpreting headers.
+            {sheet.truncated ? " · partial preview" : ""}. This preview shows
+            physical rows before interpreting headers.
           </p>
           <div className="table-scroll">
             <table>

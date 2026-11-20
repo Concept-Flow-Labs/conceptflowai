@@ -45,6 +45,7 @@ _METADATA_KEYS = {
 }
 _REGULAR = "ConceptFlowVera"
 _BOLD = "ConceptFlowVeraBold"
+_REPORT_TITLE = "Workflow report"
 _ASSET = files("conceptflowai.nodes").joinpath("assets", "sales_digest_v1.json")
 
 
@@ -235,7 +236,7 @@ def render_report(metrics: list[dict[str, Any]], metadata: dict[str, Any]) -> by
         return str(info["_pdf_date"])
 
     document.setDateFormatter(embedded_date)
-    document.setTitle("Sales report")
+    document.setTitle(_REPORT_TITLE)
     document.setAuthor("ConceptFlowAI")
     document.setSubject("Deterministic grouped metrics")
     page_number = 0
@@ -249,7 +250,7 @@ def render_report(metrics: list[dict[str, Any]], metadata: dict[str, Any]) -> by
         document.rect(margin, page_height - 45, 36, 3, stroke=0, fill=1)
         document.setFont(_BOLD, 21)
         document.setFillColor(colors["ink"])
-        document.drawString(margin, page_height - 77, "Sales report")
+        document.drawString(margin, page_height - 77, _REPORT_TITLE)
         document.setFont(_REGULAR, 9)
         document.setFillColor(colors["muted"])
         subtitle = "Deterministic grouped metrics - all rows (no date filter)"

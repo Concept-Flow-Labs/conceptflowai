@@ -18,6 +18,10 @@ from conceptflowai.planning.domain import PlanningCompileError, PlanningContext,
 from conceptflowai.planning.evaluation_scope import scope_annotation
 from conceptflowai.workflows.documents import admit_draft
 
+# Both immutable corpora identify this edit fixture by its former package path.
+HISTORICAL_EDIT_FIXTURE = "src/conceptflowai/planning/assets/report_example_v1.json"
+EDIT_FIXTURE = "packages/workflow-schema/fixtures/sales-report.valid.json"
+
 
 @dataclass(frozen=True)
 class EvaluationVerdict:
@@ -38,7 +42,7 @@ def case_context(case: dict[str, Any], root: Path) -> PlanningContext:
     fixture = case["context"].get("base_fixture")
     definition = None
     if fixture:
-        path = (root / fixture).resolve()
+        path = (root / (EDIT_FIXTURE if fixture == HISTORICAL_EDIT_FIXTURE else fixture)).resolve()
         if not path.is_relative_to(root.resolve()):
             raise ValueError("Evaluation fixtures must stay inside the repository")
         definition = admit_draft(json.loads(path.read_text()), identifier)

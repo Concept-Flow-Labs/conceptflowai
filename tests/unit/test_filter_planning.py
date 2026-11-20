@@ -81,7 +81,7 @@ def compile_case(case: JsonObject) -> tuple[PlanningResultView, PlanningContext]
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["id"])
 def test_versioned_filter_planning_offline_corpus(case: JsonObject) -> None:
-    assert FIXTURES["prompt_version"] == PROMPT_VERSION == "report-planner-v5"
+    assert FIXTURES["prompt_version"] == PROMPT_VERSION == "report-planner-v6"
     if not case["accepted"]:
         with pytest.raises(PlanningCompileError) as caught:
             compile_case(case)
@@ -180,7 +180,7 @@ def test_existing_filtered_context_is_rejected_even_with_explicit_request_text()
         )
 
 
-def test_v5_instructions_preserve_the_manual_review_and_narrow_consent_boundary() -> None:
+def test_planner_instructions_preserve_the_manual_review_and_narrow_consent_boundary() -> None:
     normalized = " ".join(INSTRUCTIONS.split())
     for phrase in (
         "table.filter@1.0.0",
@@ -259,7 +259,7 @@ def application_state(*, patch: bool, clarify: bool = False) -> Any:
 
 @pytest.mark.parametrize("patch", [False, True])
 @pytest.mark.parametrize("clarify", [False, True])
-def test_reviewed_v5_filter_target_applies_from_original_request_or_approved_answer(
+def test_reviewed_filter_target_applies_from_original_request_or_approved_answer(
     patch: bool, clarify: bool
 ) -> None:
     state = application_state(patch=patch, clarify=clarify)

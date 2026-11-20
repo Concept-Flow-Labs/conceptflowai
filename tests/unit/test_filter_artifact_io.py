@@ -357,8 +357,10 @@ def test_filtered_aggregate_and_pdf_use_exact_bound_producer_scope() -> None:
     output, _ = fixture.execute("pdf")
     record = fixture.records[UUID(output["artifact_id"])]
     assert record.object_version_id is not None
+    assert record.file_name == "workflow-report.pdf"
     data = fixture.payloads[record.object_key, record.object_version_id]
     content = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(data)).pages)
+    assert "Workflow report" in content
     assert "Filtered rows: 2 of 5; no temporal filter" in content
     assert "0.30" in content and "all rows" not in content
     assert any(

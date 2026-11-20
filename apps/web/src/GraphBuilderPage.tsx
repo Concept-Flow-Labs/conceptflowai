@@ -45,6 +45,7 @@ import {
 import { ArchivedWorkflowNotice } from "./WorkflowLifecycleViews";
 import {
   AUTHORABLE_NODE_TYPES,
+  hasFileSteps,
   connectionOperations,
   diffGraph,
   editorProjection,
@@ -98,7 +99,7 @@ const palette: Record<
   },
   "file.read_csv": {
     name: "Read CSV",
-    detail: "Sales file → typed table",
+    detail: "CSV file → typed table",
     icon: "CSV",
   },
   "table.aggregate": {
@@ -526,8 +527,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
           </div>
         }
       >
-        Add and connect steps. Save drafts as you go; publish when validation
-        passes.
+        Add and connect steps. Save your draft and resolve validation issues
+        before publishing.
       </PageHeading>
       {archived && <ArchivedWorkflowNotice />}
       <ErrorNotice
@@ -557,10 +558,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
           <details className="graph-guide">
             <summary>Editing tips</summary>
             <p>
-              A filter is inserted between the first file reader and its
-              connected calculation. Configure its conditions before publishing.
-              Incomplete filter drafts can be saved and reopened here to finish
-              their settings.
+              Select a step to edit its settings. You can save an incomplete
+              draft and return to it later.
             </p>
             <p>
               Use the step list and connection controls for keyboard editing.
@@ -644,6 +643,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         >
           {panel === "steps" ? (
             <GraphStepList
+              canEdit={canEdit}
               nodes={orderedNodes(editing.value)}
               selectedId={selectedId}
               entryId={editing.value.entry_node_id}
@@ -701,11 +701,13 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 </ReactFlow>
                 {!editing.value.nodes.length && (
                   <div className="graph-empty">
-                    <strong>Your workflow starts here</strong>
-                    <p>
-                      Add a starting step from the palette, then connect the
-                      steps you need.
-                    </p>
+                    <strong>No steps yet</strong>
+                    {canEdit && (
+                      <p>
+                        Add a starting step from the palette, then connect the
+                        steps you need.
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -1068,7 +1070,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               </p>
             </div>
           )}
-          {!functionWorkflow(editing.value) && (
+          {hasFileSteps(editing.value) && (
             <div className="graph-result-setting">
               <label htmlFor="graph-result">Report result</label>
               <select
@@ -1109,8 +1111,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                   ))}
               </select>
               <p className="field-help">
-                Uses the private CSV or XLSX selected on the report page. The
-                selected result becomes its download.
+                Choose the step that returns the downloadable file.
               </p>
             </div>
           )}
@@ -1187,11 +1188,13 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
 }
 
 export function GraphStepList({
+  canEdit,
   nodes,
   selectedId,
   entryId,
   onSelect,
 }: {
+  canEdit: boolean;
   nodes: WorkflowNode[];
   selectedId: string | null;
   entryId: string;
@@ -1218,7 +1221,9 @@ export function GraphStepList({
                 {node.id === entryId ? " · First step" : ""}
               </span>
             </span>
-            <span className="text-link">Configure</span>
+            <span className="text-link">
+              {canEdit ? "Configure" : "Inspect"}
+            </span>
           </button>
         </li>
       ))}
@@ -1226,7 +1231,7 @@ export function GraphStepList({
   ) : (
     <div className="empty">
       <h2>No steps yet</h2>
-      <p>Add a step from the palette to start your workflow.</p>
+      {canEdit && <p>Add a step from the palette to start your workflow.</p>}
     </div>
   );
 }

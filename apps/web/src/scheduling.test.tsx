@@ -608,7 +608,7 @@ describe("recurrence and occurrence review rendering", () => {
       <OccurrenceHistory items={[skipped]} collectionId="collection" />,
     );
     expect(html).toContain("skipped without creating a run");
-    expect(html).not.toContain("Open report run");
+    expect(html).not.toContain("Open workflow run");
     const accepted = render(
       <OccurrenceHistory
         items={[

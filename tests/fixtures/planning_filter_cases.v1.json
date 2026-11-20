@@ -1,6 +1,6 @@
 {
   "fixture_schema_version": "1.0",
-  "prompt_version": "report-planner-v5",
+  "prompt_version": "report-planner-v6",
   "scope": "offline synthetic proposal compilation; no live quality score",
   "cases": [
     {
@@ -16,14 +16,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -36,7 +36,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -221,14 +221,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -241,7 +241,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -426,14 +426,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -446,7 +446,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -631,14 +631,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -651,7 +651,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -836,14 +836,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -856,7 +856,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -1042,14 +1042,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -1062,7 +1062,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -1247,14 +1247,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -1267,7 +1267,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -1524,14 +1524,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -1544,7 +1544,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -1729,14 +1729,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -1749,7 +1749,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -1934,14 +1934,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -1954,7 +1954,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -2141,14 +2141,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -2161,7 +2161,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -2347,14 +2347,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -2367,7 +2367,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -2552,14 +2552,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -2572,7 +2572,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -2755,14 +2755,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -2775,7 +2775,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -2960,14 +2960,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -2980,7 +2980,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -3165,14 +3165,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -3185,7 +3185,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -3370,14 +3370,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -3390,7 +3390,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -3575,14 +3575,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -3595,7 +3595,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -3780,14 +3780,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -3800,7 +3800,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -3986,14 +3986,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -4006,7 +4006,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {
@@ -4192,14 +4192,14 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "sales_file": {
+            "source_file": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
             }
           },
           "required": [
-            "sales_file"
+            "source_file"
           ],
           "additionalProperties": false
         },
@@ -4212,7 +4212,7 @@
             "inputs": {
               "artifact_id": {
                 "source": "input",
-                "pointer": "/sales_file"
+                "pointer": "/source_file"
               }
             },
             "config": {

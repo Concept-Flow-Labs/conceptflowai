@@ -141,9 +141,9 @@ def test_missing_version_never_falls_back_to_current_object() -> None:
 @pytest.mark.parametrize(
     "kind,name,media,file_name",
     [
-        ("artifact.output", "report", PDF_MEDIA_TYPE, "sales-report.pdf"),
-        ("report.render_pdf", "other", PDF_MEDIA_TYPE, "sales-report.pdf"),
-        ("report.render_pdf", "report", "text/html", "sales-report.pdf"),
+        ("artifact.output", "report", PDF_MEDIA_TYPE, "workflow-report.pdf"),
+        ("report.render_pdf", "other", PDF_MEDIA_TYPE, "workflow-report.pdf"),
+        ("report.render_pdf", "report", "text/html", "workflow-report.pdf"),
         ("report.render_pdf", "report", PDF_MEDIA_TYPE, "../../private.pdf"),
     ],
 )
@@ -174,11 +174,12 @@ def test_generated_write_reuses_bound_version_and_deduplicates_promotion_ids() -
     data = b"%PDF-1.4\n%%EOF"
     for _ in range(2):
         assert capability.write(
-            "report", PDF_MEDIA_TYPE, "sales-report.pdf", data, {"kind": "pdf"}
+            "report", PDF_MEDIA_TYPE, "workflow-report.pdf", data, {"kind": "pdf"}
         ) == str(identifier)
     assert capability.generated_artifact_ids == [identifier]
     objects.put_generated.assert_called_once_with(staged.object_key, data, PDF_MEDIA_TYPE)
     generated.bind_version.assert_called_once_with(identifier, item.step.id, item.lease_token, "v1")
+    assert generated.stage.call_args.args[4] == "workflow-report.pdf"
     assert generated.stage.call_args.args[6] == hashlib.sha256(data).hexdigest()
 
 
@@ -191,7 +192,7 @@ def test_generated_upload_cannot_be_published_after_lease_is_lost() -> None:
         staged.object_key, "v1", 16, PDF_MEDIA_TYPE, datetime.now(UTC)
     )
     with pytest.raises(KernelError) as caught:
-        capability.write("report", PDF_MEDIA_TYPE, "sales-report.pdf", b"%PDF-1.4\n%%EOF", {})
+        capability.write("report", PDF_MEDIA_TYPE, "workflow-report.pdf", b"%PDF-1.4\n%%EOF", {})
     assert caught.value.code == "LEASE_LOST"
     assert capability.generated_artifact_ids == []
 

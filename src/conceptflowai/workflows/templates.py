@@ -1,4 +1,4 @@
-"""Installation-curated template versions are immutable examples, never authority.
+"""Installation-curated template versions retain their original definitions.
 
 The catalog ships with the application rather than accepting runtime publishers.
 Every version retains a fixed portable export and separately pinned asset bytes.
@@ -36,7 +36,7 @@ from conceptflowai.workflows.portability import (
 from conceptflowai.workflows.validation import node_manifests
 
 _ASSET_DIGESTS = {
-    "catalog.v1.json": "43ff55f513e1890e63b7b012fcb7544b1c9368f7e4107147ae8ab4feebbc41be",
+    "catalog.v1.json": "77708aaed6a4b420036b6bd203942535b6f1ed5e76dc653417a3528672eee56e",
     "csv-regional-revenue.v1.0.0.json": (
         "3a348da2751c3faa602491e8e4a2cef1a2c341ba1b5a8e73f1b8fe03ddbfbbb3"
     ),
@@ -121,12 +121,13 @@ class TemplateVersionView(_TemplateMetadata):
 
 
 class _TemplateRecord(_TemplateMetadata):
+    listed: bool = True
     package_asset: str = Field(pattern=r"^[a-z][a-z0-9.-]{0,199}\.json$")
 
 
 class _CatalogIndex(StrictModel):
     catalog_schema_version: Literal["1.0"]
-    versions: list[_TemplateRecord] = Field(min_length=1, max_length=100)
+    versions: list[_TemplateRecord] = Field(max_length=100)
 
 
 def _unavailable() -> WorkflowDocumentError:
@@ -217,7 +218,7 @@ class TemplateCatalog:
         self.implementations = copy.deepcopy(dict(implementations or {}))
 
     def list_versions(self) -> list[TemplateVersionView]:
-        return [self._view(record) for record in _records()]
+        return [self._view(record) for record in _records() if record.listed]
 
     def version(self, template_version_id: UUID) -> TemplateVersionView:
         return self._view(self._record(template_version_id))
@@ -229,7 +230,7 @@ class TemplateCatalog:
             raise WorkflowDocumentError(
                 "TEMPLATE_REVIEW_CHANGED", "Review this template version again before copying.", 409
             )
-        # An incompatible example may still become an explicit setup draft.
+        # An incompatible version may still become an explicit setup draft.
         # Publishing, inputs, connections and execution retain their own guards.
         return result
 
@@ -284,7 +285,7 @@ class TemplateCatalog:
                 "Configure the required services before publishing or running this draft."
             )
         return TemplateVersionView(
-            **record.model_dump(exclude={"package_asset"}),
+            **record.model_dump(exclude={"package_asset", "listed"}),
             required_inputs=list(prepared.required_inputs),
             compatibility=compatibility,
             ready_for_report_editor=compatibility == "ready" and editor_ready,

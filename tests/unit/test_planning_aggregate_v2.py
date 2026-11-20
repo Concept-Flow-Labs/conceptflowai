@@ -19,6 +19,7 @@ from conceptflowai.nodes.tables import aggregate_table_v1_1, parse_csv
 from conceptflowai.planning.domain import compile_candidate
 from conceptflowai.planning.evaluation import case_context, evaluate_case, main
 from conceptflowai.planning.evaluation_scope import scope_annotation
+from tests.unit.test_planning_domain import definition as report_definition
 
 ROOT = Path(__file__).parents[2]
 V1_PATH = ROOT / "tests/fixtures/planning_cases.v1.json"
@@ -47,10 +48,10 @@ def candidate(case: dict[str, Any]) -> dict[str, Any]:
     """Construct a deliberately correct synthetic reply, without sample rows."""
     context = case_context(case, ROOT)
     expected = case["expected"]
+    payload: dict[str, Any] | list[dict[str, Any]]
     if context.definition is None:
-        payload = json.loads(
-            (ROOT / "src/conceptflowai/planning/assets/report_example_v1_1.json").read_text()
-        )
+        payload = report_definition()
+        payload["nodes"][1]["type_version"] = "1.1.0"
         payload["nodes"][0]["config"]["required_columns"] = list(case["context"]["columns"])
         payload["nodes"][1]["config"].update(
             group_by=copy.deepcopy(expected["group_by"]),

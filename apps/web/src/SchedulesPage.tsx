@@ -229,15 +229,15 @@ function SchedulesLibrary({ initialWorkflow }: { initialWorkflow: string }) {
   if (!allowed)
     return (
       <Empty title="Schedule access is restricted">
-        A workspace owner, admin or builder can manage recurring reports.
+        A workspace owner, admin or builder can manage scheduled runs.
       </Empty>
     );
   return (
     <>
       <PageHeading eyebrow="REPEAT WITH FRESH INPUT" title="Schedules">
-        A schedule pins one published workflow version and one immutable
-        collection policy. Save it first, then review and activate it
-        separately.
+        Schedule a file-based workflow using a published version and an input
+        collection. For workflows with JSON inputs, configure the timer on the
+        workflow page.
       </PageHeading>
       {workflowArchived(selectedWorkflow.data) && <ArchivedWorkflowNotice />}
       {!enabled && <RepeatingDisabled />}
@@ -601,7 +601,7 @@ function ScheduleDetail({ scheduleId }: { scheduleId: string }) {
       </Link>
       <PageHeading
         eyebrow={`PINNED WORKFLOW VERSION ${value.revision}`}
-        title={workflow.data?.name ?? "Recurring report schedule"}
+        title={workflow.data?.name ?? "Workflow schedule"}
         action={<Status state={value.state} />}
       >
         {recurrenceLabel(value.recurrence)}
@@ -690,8 +690,8 @@ function ScheduleDetail({ scheduleId }: { scheduleId: string }) {
           keep an immutable input assignment.
         </p>
         <p>
-          Activation creates private reports only. It does not grant automatic
-          email delivery, external actions or model processing.
+          This schedule starts runs for the selected workflow version. Email
+          delivery, external actions and model access have separate permissions.
         </p>
         <details>
           <summary>Inspect exact integrity scope</summary>

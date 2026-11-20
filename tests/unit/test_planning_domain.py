@@ -17,13 +17,18 @@ from conceptflowai.planning.domain import (
     model_output_schema,
     result_hash,
 )
+from conceptflowai.planning.evaluation import EDIT_FIXTURE
 from conceptflowai.workflows.documents import admit_draft
 
-EXAMPLE = Path(__file__).parents[2] / "src/conceptflowai/planning/assets/report_example_v1.json"
 
-
-def definition() -> dict[str, Any]:
-    return json.loads(EXAMPLE.read_text())  # type: ignore[no-any-return]
+def definition(*, legacy: bool = False) -> dict[str, Any]:
+    graph: dict[str, Any] = json.loads((Path(__file__).parents[2] / EDIT_FIXTURE).read_text())
+    if not legacy:
+        schema = graph["input_schema"]
+        schema["properties"]["source_file"] = schema["properties"].pop("sales_file")
+        schema["required"] = ["source_file"]
+        graph["nodes"][0]["inputs"]["artifact_id"]["pointer"] = "/source_file"
+    return graph
 
 
 def response(payload: Any, *, mode: str = "create", token: str | None = None) -> dict[str, Any]:
@@ -67,9 +72,12 @@ def test_create_proposal_is_validated_normalized_and_capabilities_recomputed() -
     assert candidate == saved
 
 
-def test_patch_is_minimal_preserves_unrelated_ids_and_requires_captured_token() -> None:
+@pytest.mark.parametrize("legacy", [False, True])
+def test_patch_is_minimal_preserves_file_binding_ids_and_requires_captured_token(
+    legacy: bool,
+) -> None:
     identifier, token = uuid4(), str(uuid4())
-    base = admit_draft(definition(), identifier)
+    base = admit_draft(definition(legacy=legacy), identifier)
     context = PlanningContext(identifier, base, token)
     candidate = response(
         [
@@ -83,6 +91,7 @@ def test_patch_is_minimal_preserves_unrelated_ids_and_requires_captured_token() 
         token=token,
     )
     result = compile(candidate, context)
+    assert result.proposal.definition["input_schema"] == base["input_schema"]
     assert result.proposal.definition["nodes"][0] == base["nodes"][0]
     assert result.proposal.definition["ui"] == base["ui"]
     assert result.proposal.definition["nodes"][1]["config"]["group_by"] == ["product"]
@@ -90,6 +99,12 @@ def test_patch_is_minimal_preserves_unrelated_ids_and_requires_captured_token() 
     candidate["proposed_change"]["draft_edit_token"] = str(uuid4())
     with pytest.raises(PlanningCompileError, match="PLANNING_DRAFT_CONFLICT"):
         compile(candidate, context)
+
+
+def test_new_report_rejects_legacy_file_binding() -> None:
+    with pytest.raises(PlanningCompileError) as caught:
+        compile(response(definition(legacy=True)))
+    assert any(issue.code == "PLANNING_PROFILE_UNSUPPORTED" for issue in caught.value.issues)
 
 
 @pytest.mark.parametrize(
@@ -164,7 +179,7 @@ def test_output_envelope_is_strict_and_all_properties_are_required() -> None:
     ("index", "inputs"),
     [
         (0, {"artifact_id": {"source": "system", "key": "run_id"}}),
-        (3, {"artifact_id": {"source": "input", "pointer": "/sales_file"}}),
+        (3, {"artifact_id": {"source": "input", "pointer": "/source_file"}}),
         (3, {"artifact_id": {"source": "node", "node_id": "parse", "pointer": "/table_artifact"}}),
     ],
 )

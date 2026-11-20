@@ -11,6 +11,7 @@ import {
   createNode,
   diffGraph,
   editorProjection,
+  fileInputSchema,
   GraphError,
   graphIssues,
   INSTALLED_NODE_TYPES,
@@ -32,16 +33,15 @@ function empty(): WorkflowDefinition {
   return blankWorkflow("wf_graph_fixture", "Sales report");
 }
 function unconnected(): WorkflowDefinition {
+  const draft = empty();
+  draft.input_schema = fileInputSchema();
   return INSTALLED_NODE_TYPES.filter(
     (type) => !["file.read_xlsx", "table.filter"].includes(type),
-  ).reduce(
-    (definition, type, index) =>
-      applyGraphOperation(definition, {
-        op: "add_node",
-        node: createNode(type, ids[index]),
-      }),
-    empty(),
-  );
+  ).reduce((definition, type, index) => {
+    const node = createNode(type, ids[index]);
+    node.config = structuredClone(golden.nodes[index].config);
+    return applyGraphOperation(definition, { op: "add_node", node });
+  }, draft);
 }
 function report(): WorkflowDefinition {
   let result = unconnected();
@@ -153,13 +153,18 @@ describe("canonical graphical authoring", () => {
       "UNSUPPORTED_NODE",
     );
   });
-  it("starts an incomplete blank draft with the standard manual file input", () => {
+  it("starts an incomplete blank draft without assuming an input type", () => {
     const definition = empty();
     expect(definition.nodes).toEqual([]);
     expect(definition.edges).toEqual([]);
     expect(definition.outputs).toEqual({});
     expect(definition.entry_node_id).toBe("");
-    expect(definition.input_schema).toEqual(golden.input_schema);
+    expect(definition.input_schema).toEqual({
+      type: "object",
+      properties: {},
+      required: [],
+      additionalProperties: false,
+    });
     expect(validateWorkflow(definition).valid).toBe(false);
     expect(graphIssues(definition).map((issue) => issue.code)).toEqual([
       "EMPTY_GRAPH",
@@ -177,7 +182,11 @@ describe("canonical graphical authoring", () => {
     expect(definition.entry_node_id).toBe(golden.entry_node_id);
     for (const [index, node] of definition.nodes.entries()) {
       expect(node.type).toBe(golden.nodes[index].type);
-      expect(node.inputs).toEqual(golden.nodes[index].inputs);
+      expect(node.inputs).toEqual(
+        index === 0
+          ? { artifact_id: { source: "input", pointer: "/source_file" } }
+          : golden.nodes[index].inputs,
+      );
       expect(node.config).toEqual(golden.nodes[index].config);
     }
     const patch = diffGraph(empty(), definition);
@@ -204,11 +213,16 @@ describe("canonical graphical authoring", () => {
     const first = createNode("file.read_csv", "first");
     const second = createNode("file.read_csv", "second");
     (first.config.required_columns as string[]).push("custom");
-    expect(second.config.required_columns).toEqual([
-      "region",
-      "product",
-      "revenue",
-    ]);
+    expect(second.config.required_columns).toEqual([]);
+    expect(
+      createNode("file.read_xlsx", "workbook").config.required_columns,
+    ).toEqual([]);
+    expect(createNode("table.aggregate", "totals").config).toMatchObject({
+      group_by: [],
+      metrics: [{ column: "", operation: "sum", output: "metric_1" }],
+    });
+    expect(second.label).toBe("Read CSV");
+    expect(createNode("report.render_pdf", "pdf").label).toBe("Create PDF");
     expect(nodePorts(createNode("table.aggregate", "totals"))).toEqual({
       inputs: [{ id: "table_artifact", name: "table_artifact", kind: "table" }],
       outputs: [
@@ -565,9 +579,11 @@ describe("canonical patch repair and bounds", () => {
       op: "remove_node",
       node_id: "aggregate",
     });
+    const replacement = createNode("table.aggregate", "replacement");
+    replacement.config = structuredClone(original.nodes[1].config);
     changed = applyGraphOperation(changed, {
       op: "add_node",
-      node: createNode("table.aggregate", "replacement"),
+      node: replacement,
     });
     changed = operations(
       changed,

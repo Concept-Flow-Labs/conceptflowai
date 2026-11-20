@@ -79,20 +79,15 @@ class LocalApp:
 
     def run_report(self, workspace: str) -> None:
         templates = self.request("GET", "/api/v1/templates", 200).json()
-        template = next(
-            row
-            for row in templates
-            if (row["template_id"], row["version"]) == ("csv-sales-totals", "1.0.0")
-        )
+        # Replay an existing reviewed template reference after it leaves discovery.
+        version_id = "4e9e88f0-62d2-5d39-9260-fc675b31d31c"
+        reviewed_hash = "68d201db174a8bf79a915e1723601f35041c344698ccf845fa98891e589652ea"
+        assert all(row["template_version_id"] != version_id for row in templates)
         draft = self.request(
             "POST",
-            f"/api/v1/templates/{template['template_version_id']}/instantiate",
+            f"/api/v1/templates/{version_id}/instantiate",
             201,
-            json={
-                "workspace_id": workspace,
-                "name": "Wheel check",
-                "reviewed_hash": template["document_hash"],
-            },
+            json={"workspace_id": workspace, "name": "Wheel check", "reviewed_hash": reviewed_hash},
         )
         workflow = "/api/v1/workflows/" + draft.json()["workflow"]["id"]
         revision = self.request(
@@ -133,7 +128,11 @@ class LocalApp:
         download = self.request(
             "GET", "/api/v1/artifacts/" + result["outputs"]["report"] + "/download", 200
         )
-        assert self.request("GET", download.json()["url"], 200).content.startswith(b"%PDF-")
+        downloaded = self.request("GET", download.json()["url"], 200)
+        assert downloaded.content.startswith(b"%PDF-")
+        assert downloaded.headers["content-disposition"].endswith(
+            "filename*=UTF-8''workflow-report.pdf"
+        )
 
 
 def smoke(directory: Path) -> None:

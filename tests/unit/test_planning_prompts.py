@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 import json
 from datetime import UTC, datetime, timedelta
-from importlib.resources import files
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -25,21 +24,16 @@ from conceptflowai.planning.repository import PlanningRepository, PlanningSubmis
 from conceptflowai.planning.service import PlanningRequest, PlanningService
 from conceptflowai.workflows.documents import PatchRequest, admit_draft, canonical_hash
 from conceptflowai.workflows.repository import WorkflowRepository
+from conceptflowai.workflows.validation import workflow_schema
 from tests.unit.test_planning_configuration import planning_configuration, synthetic_policy
+from tests.unit.test_planning_domain import definition as report_definition
 
 
 def payload(*, existing: bool = False) -> dict[str, Any]:
     identifier = uuid4()
     definition = None
     if existing:
-        definition = admit_draft(
-            json.loads(
-                files("conceptflowai.planning")
-                .joinpath("assets/report_example_v1.json")
-                .read_text()
-            ),
-            identifier,
-        )
+        definition = admit_draft(report_definition(legacy=True), identifier)
     return {
         "prompt": "Sum revenue by region across all rows in the selected CSV.",
         "context": {
@@ -61,8 +55,10 @@ def model_request(value: dict[str, Any], **overrides: Any) -> Any:
     )
 
 
-def test_new_workflow_prompt_uses_real_catalog_and_public_example_without_private_rows() -> None:
+def test_new_workflow_prompt_uses_contracts_without_prefilled_steps_or_columns() -> None:
     value = payload()
+    value["prompt"] = "Create a workflow"
+    value["context"]["columns"] = []
     value.update(api_key="SYNTHETIC_SECRET_SENTINEL", preview_rows=[["SYNTHETIC_ROW_SENTINEL"]])
     request = model_request(value)
     packet = json.loads(request.messages[0].content)
@@ -70,13 +66,22 @@ def test_new_workflow_prompt_uses_real_catalog_and_public_example_without_privat
         "user_request",
         "data_context",
         "installed_catalog",
-        "patch_schema",
-        "example_graph",
+        "graph_schema",
     }
     assert packet["data_context"] == value["context"]
-    assert packet["example_graph"]["workflow_id"] == "wf_sales_report"
-    assert packet["installed_catalog"] == value["catalog"]
-    assert packet["patch_schema"] == PatchRequest.model_json_schema()
+    sent = packet["installed_catalog"]
+    captured = value["catalog"]
+    assert sent["registry_hash"] == captured["registry_hash"]
+    assert sent["implementation_pins"] == captured["implementation_pins"]
+    for received, installed in zip(sent["nodes"], captured["nodes"], strict=True):
+        assert "label" in installed
+        assert received == {key: item for key, item in installed.items() if key != "label"}
+    assert packet["graph_schema"] == workflow_schema()
+    Draft202012Validator.check_schema(packet["graph_schema"])
+    assert "region" not in request.messages[0].content
+    assert "revenue" not in request.messages[0].content
+    assert "sales report" not in request.messages[0].content.lower()
+    assert "source_file" in request.instructions
     assert "SYNTHETIC_SECRET_SENTINEL" not in request.messages[0].content
     assert "SYNTHETIC_ROW_SENTINEL" not in request.messages[0].content
     assert value["model_policy_hash"] not in request.messages[0].content
@@ -87,6 +92,7 @@ def test_existing_draft_prompt_captures_exact_definition_and_edit_token() -> Non
     saved = copy.deepcopy(value)
     packet = json.loads(model_request(value).messages[0].content)
     assert "example_graph" not in packet
+    assert packet["patch_schema"] == PatchRequest.model_json_schema()
     assert packet["data_context"] == value["context"]
     assert value == saved
 
@@ -230,7 +236,7 @@ def test_artifact_submission_discloses_headers_without_sample_rows_or_artifact_b
     workflows.get.assert_not_called()
 
 
-def test_xlsx_prompt_discloses_only_captured_selection_and_adapts_public_example() -> None:
+def test_xlsx_prompt_discloses_only_captured_selection_with_the_graph_contract() -> None:
     value = payload()
     value["context"].update(
         source_format="xlsx",
@@ -249,17 +255,12 @@ def test_xlsx_prompt_discloses_only_captured_selection_and_adapts_public_example
         for key, item in value["context"].items()
         if key not in {"filename", "artifact_id", "rows", "sheets"}
     }
-    source = packet["example_graph"]["nodes"][0]
-    assert source["type"] == "file.read_xlsx"
-    assert (
-        source["config"]["sheet_name"] == "Selected revenue" and source["config"]["header_row"] == 4
-    )
+    assert packet["graph_schema"] == workflow_schema()
+    assert "example_graph" not in packet
     assert "PRIVATE" not in request.messages[0].content
     assert value == saved
-    # The public CSV example and subsequent legacy calls stay unchanged.
     csv_packet = json.loads(model_request(payload()).messages[0].content)
-    assert csv_packet["example_graph"]["nodes"][0]["type"] == "file.read_csv"
-    assert "sheet_name" not in csv_packet["example_graph"]["nodes"][0]["config"]
+    assert "sheet_name" not in csv_packet["data_context"]
     assert "source_format" not in csv_packet["data_context"]
 
 
@@ -285,7 +286,7 @@ def test_existing_xlsx_prompt_keeps_actual_graph_and_omits_example() -> None:
         {"source_format": "other"},
     ],
 )
-def test_new_example_requires_actual_supported_source_selection(context: dict[str, Any]) -> None:
+def test_new_request_requires_valid_source_selection(context: dict[str, Any]) -> None:
     value = payload()
     value["context"].update(context)
     with pytest.raises(ValueError, match="PLANNING_CONTEXT_INVALID"):
@@ -293,7 +294,7 @@ def test_new_example_requires_actual_supported_source_selection(context: dict[st
 
 
 @pytest.mark.parametrize("profile", list(ProviderProfile))
-def test_xlsx_real_catalog_selection_and_example_fit_every_native_wire_profile(
+def test_xlsx_real_catalog_selection_and_graph_schema_fit_every_native_wire_profile(
     profile: ProviderProfile,
 ) -> None:
     value = payload()
@@ -302,8 +303,8 @@ def test_xlsx_real_catalog_selection_and_example_fit_every_native_wire_profile(
     assert len(request_body(profile, request)) <= MAX_REQUEST_BYTES
 
 
-def test_v5_prompt_states_numeric_blank_global_date_formula_and_notice_boundaries() -> None:
-    assert PROMPT_VERSION == "report-planner-v5"
+def test_v6_prompt_states_numeric_blank_global_date_formula_and_notice_boundaries() -> None:
+    assert PROMPT_VERSION == "report-planner-v6"
     assert "stored numeric values" in INSTRUCTIONS
     assert "dates/times become ISO text" in INSTRUCTIONS
     assert "cached formula results" in INSTRUCTIONS

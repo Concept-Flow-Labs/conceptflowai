@@ -361,6 +361,17 @@ def test_report_editor_follows_edges_instead_of_array_creation_order(
     assert report_editor_ready(document)
 
 
+def test_report_editor_recognizes_new_file_input_only_with_its_own_binding(
+    document: dict[str, Any],
+) -> None:
+    schema = document["input_schema"]
+    schema["properties"]["source_file"] = schema["properties"].pop("sales_file")
+    schema["required"] = ["source_file"]
+    assert not report_editor_ready(document)
+    document["nodes"][0]["inputs"]["artifact_id"]["pointer"] = "/source_file"
+    assert report_editor_ready(document)
+
+
 def test_report_editor_accepts_chained_aggregates(document: dict[str, Any]) -> None:
     second = copy.deepcopy(document["nodes"][1])
     second["id"] = "second_aggregate"

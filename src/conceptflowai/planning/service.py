@@ -555,7 +555,7 @@ class PlanningService:
         current: dict[str, Any] | None,
         result: PlanningResultView,
     ) -> None:
-        """Recompile only a reviewed v5 target from its immutable unfiltered input."""
+        """Recompile a reviewed target from its pinned, immutable unfiltered input."""
         try:
             proposal = result.proposal
             if proposal is None:

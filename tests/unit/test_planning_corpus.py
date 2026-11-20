@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from conceptflowai.planning.evaluation import case_context
 from conceptflowai.workflows.validation import node_manifests
 
 ROOT = Path(__file__).parents[2]
@@ -138,7 +139,8 @@ def test_report_oracle_totals_are_independent_exact_decimal_calculations(
 def test_edit_expectations_reference_real_fixture_nodes_and_preservation_paths(
     case: dict[str, Any],
 ) -> None:
-    definition = json.loads((ROOT / case["context"]["base_fixture"]).read_text())
+    definition = case_context(case, ROOT).definition
+    assert definition is not None
     expected = case["expected"]
     assert expected["mode"] == "patch"
     assert expected["preserve_node_ids"] == [node["id"] for node in definition["nodes"]]

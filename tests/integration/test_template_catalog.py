@@ -36,7 +36,9 @@ VERSIONS = (
 
 
 @pytest.fixture
-def client(runtime_engine: Engine, runtime_database_url: str) -> Iterator[TestClient]:
+def client(
+    listed_catalog: None, runtime_engine: Engine, runtime_database_url: str
+) -> Iterator[TestClient]:
     with api(runtime_engine, runtime_database_url, runtime_kernel=installed_kernel()) as result:
         sign_in(result)
         yield result

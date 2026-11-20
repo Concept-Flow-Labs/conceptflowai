@@ -308,7 +308,7 @@ def test_three_private_tenants_thirty_reports_and_one_hundred_crud_operations(
                 report_id = str(run.json()["outputs"]["report"])
                 pdf = PdfReader(io.BytesIO(journey.download(report_id)))
                 text = "\n".join(page.extract_text() for page in pdf.pages)
-                assert "Sales report" in text and "125.00" in text
+                assert "Workflow report" in text and "125.00" in text
                 other = journeys[(index + 1) % 3].client
                 for path in (f"/api/v1/runs/{run_id}", f"/api/v1/artifacts/{report_id}/download"):
                     cross_checks += 1

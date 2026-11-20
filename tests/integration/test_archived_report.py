@@ -48,7 +48,7 @@ def test_queued_report_archives_then_completes_with_original_private_pdf(journey
     pdf = journey.download(result["outputs"]["report"])
     text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
     for value in (
-        "Sales report",
+        "Workflow report",
         "exact-sales.csv",
         "0.30",
         "-0.10",

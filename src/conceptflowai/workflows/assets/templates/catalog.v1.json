@@ -46,6 +46,7 @@
           "type_version": "1.0.0"
         }
       ],
+      "listed": false,
       "package_asset": "csv-regional-revenue.v1.0.0.json",
       "publisher": "ConceptFlow",
       "required_services": [],
@@ -99,6 +100,7 @@
           "type_version": "1.1.0"
         }
       ],
+      "listed": false,
       "package_asset": "csv-regional-revenue.v1.1.0.json",
       "publisher": "ConceptFlow",
       "required_services": [],
@@ -153,6 +155,7 @@
           "type_version": "1.1.0"
         }
       ],
+      "listed": false,
       "package_asset": "xlsx-regional-revenue.v1.0.0.json",
       "publisher": "ConceptFlow",
       "required_services": [],
@@ -207,6 +210,7 @@
           "type_version": "1.1.0"
         }
       ],
+      "listed": false,
       "package_asset": "csv-sales-totals.v1.0.0.json",
       "publisher": "ConceptFlow",
       "required_services": [],

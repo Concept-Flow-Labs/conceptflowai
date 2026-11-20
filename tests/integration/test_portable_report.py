@@ -80,7 +80,7 @@ def test_standard_export_import_requires_explicit_publication_and_fresh_private_
     pdf = journey.download(run.json()["outputs"]["report"])
     text_output = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
     for expected in (
-        "Sales report",
+        "Workflow report",
         "exact-sales.csv",
         "9007199254740993.10",
         "0.30",

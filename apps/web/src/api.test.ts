@@ -151,6 +151,32 @@ describe("uploads and report edits", () => {
     row_count: 1,
     truncated: false,
   };
+  it.each(["source_file", "sales_file"])(
+    "submits a file only under the declared and bound field %s",
+    (key) => {
+      const definition = structuredClone(
+        golden,
+      ) as unknown as WorkflowDefinition;
+      definition.input_schema.properties = { [key]: { type: "string" } };
+      definition.input_schema.required = [key];
+      definition.nodes[0].inputs.artifact_id = {
+        source: "input",
+        pointer: `/${key}`,
+      };
+      expect(reportInputReadiness(preview, definition)).toMatchObject({
+        ready: true,
+        inputName: key,
+      });
+      definition.nodes[0].inputs.artifact_id = {
+        source: "input",
+        pointer: key === "source_file" ? "/sales_file" : "/source_file",
+      };
+      expect(reportInputReadiness(preview, definition)).toMatchObject({
+        ready: false,
+        inputName: null,
+      });
+    },
+  );
   function chainedDefinition() {
     const definition = structuredClone(golden) as unknown as WorkflowDefinition;
     const first = definition.nodes.find((node) => node.id === "aggregate")!;

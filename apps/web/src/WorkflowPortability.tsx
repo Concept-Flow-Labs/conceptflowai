@@ -320,11 +320,10 @@ export function ImportReview({
       {!preview.ready_for_report_editor && (
         <div className="notice notice-warning" role="status">
           <div>
-            <strong>This draft needs setup before report runs</strong>
+            <strong>Review this draft in the canvas</strong>
             <p>
-              The current report runner requires its standard file input and
-              installed report steps. Importing does not supply missing values
-              or enable unsupported capabilities.
+              Check the imported steps, connections and required inputs, then
+              validate your changes before publishing.
             </p>
           </div>
         </div>

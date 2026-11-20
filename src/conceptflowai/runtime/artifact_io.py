@@ -33,7 +33,7 @@ _ALLOWED_OUTPUTS = {
     "file.read_xlsx": ("table", TABLE_MEDIA_TYPE, "parsed-table.json"),
     "table.aggregate": ("table", TABLE_MEDIA_TYPE, "aggregate-table.json"),
     "table.filter": ("table", TABLE_MEDIA_TYPE, "filtered-table.json"),
-    "report.render_pdf": ("report", PDF_MEDIA_TYPE, "sales-report.pdf"),
+    "report.render_pdf": ("report", PDF_MEDIA_TYPE, "workflow-report.pdf"),
 }
 
 

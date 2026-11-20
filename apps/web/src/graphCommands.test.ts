@@ -38,26 +38,29 @@ describe("palette command defaults", () => {
       node_id: "csv",
     });
   });
-  it("declares the private CSV input when adding to a legacy empty draft", () => {
-    const before = blankWorkflow("legacy", "Legacy draft");
-    before.input_schema = {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    };
-    const operations = addNodeOperations(before, "file.read_csv", "csv");
-    const after = operations.reduce(applyGraphOperation, before);
-    expect(after.input_schema.required).toEqual(["sales_file"]);
-    expect(after.input_schema.properties).toMatchObject({
-      sales_file: { type: "string" },
-    });
-    expect(after.nodes[0].inputs.artifact_id).toEqual({
-      source: "input",
-      pointer: "/sales_file",
-    });
-    expect(after.entry_node_id).toBe("csv");
-    expect(before.nodes).toEqual([]);
-  });
+  it.each(["file.read_csv", "file.read_xlsx"] as const)(
+    "declares the source input when adding %s to a blank draft",
+    (type) => {
+      const before = blankWorkflow("legacy", "Legacy draft");
+      before.input_schema = {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      };
+      const operations = addNodeOperations(before, type, "csv");
+      const after = operations.reduce(applyGraphOperation, before);
+      expect(after.input_schema.required).toEqual(["source_file"]);
+      expect(after.input_schema.properties).toMatchObject({
+        source_file: { type: "string" },
+      });
+      expect(after.nodes[0].inputs.artifact_id).toEqual({
+        source: "input",
+        pointer: "/source_file",
+      });
+      expect(after.entry_node_id).toBe("csv");
+      expect(before.nodes).toEqual([]);
+    },
+  );
   it.each([{ type: "string" }, { type: "integer" }])(
     "repairs optional or incompatible preexisting input %j",
     (schema) => {

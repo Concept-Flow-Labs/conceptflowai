@@ -1,7 +1,12 @@
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import { tabularMediaType } from "./spreadsheets";
 import type { components, paths } from "./generated/api";
-import { graphIssues, orderedNodes, rawSourceColumns } from "./graph";
+import {
+  fileInputName,
+  graphIssues,
+  orderedNodes,
+  rawSourceColumns,
+} from "./graph";
 
 export type Session = components["schemas"]["SessionView"];
 export type Workspace = components["schemas"]["WorkspaceView"];
@@ -244,7 +249,7 @@ const fallbackMessages: Record<string, string> = {
   WORKSPACE_DELETING:
     "This workspace is fenced for deletion. Open its retained deletion status; future content work is unavailable.",
   SCHEDULES_DISABLED:
-    "Recurring reports are disabled for this deployment. Existing history, pause controls and eligible input release remain available.",
+    "File-based schedules are disabled for this deployment. Existing history, pause controls and eligible input release remain available.",
   SCHEDULE_NOT_FOUND:
     "This schedule or input collection is unavailable to your account.",
   SCHEDULE_FORBIDDEN:
@@ -269,7 +274,7 @@ const fallbackMessages: Record<string, string> = {
   SCHEDULE_SOURCE_MISMATCH:
     "Choose a collection whose format matches the published workflow's file source.",
   SCHEDULE_SOURCE_UNSUPPORTED:
-    "This published workflow does not use the supported single fresh-file input. Choose a compatible report version.",
+    "This published workflow does not use the supported single fresh-file input. Choose a compatible workflow version.",
   SCHEDULE_RECURRENCE_INVALID:
     "Review the recurrence, explicit IANA timezone and local time, then calculate a new preview.",
   SCHEDULE_HORIZON_EXCEEDED:
@@ -407,7 +412,7 @@ const fallbackMessages: Record<string, string> = {
   QUOTA_EXCEEDED:
     "The workspace has reached its active run limit. Wait for a run to finish.",
   NODE_IMPLEMENTATION_UNAVAILABLE:
-    "The report worker is not available in this deployment.",
+    "The workflow worker is unavailable in this deployment.",
   DECIMAL_VALUE_INVALID:
     "A selected cell contains an invalid decimal. Use plain decimal values without currency symbols or separators.",
   DECIMAL_VALUE_LIMIT_EXCEEDED:
@@ -850,6 +855,8 @@ export function reportInputReadiness(
   definition: WorkflowDefinition | undefined,
 ) {
   const templateReady = reportEditorReady(definition);
+  const inputName =
+    definition && templateReady ? fileInputName(definition.input_schema) : null;
   const ordered = definition ? orderedNodes(definition) : [];
   const parser = ordered.find((node) =>
     ["file.read_csv", "file.read_xlsx"].includes(node.type),
@@ -879,6 +886,7 @@ export function reportInputReadiness(
       : preview.source_format !== "xlsx");
   return {
     templateReady,
+    inputName,
     requiredColumns,
     missingColumns,
     maxRows,
@@ -902,6 +910,8 @@ export function reportEditorReady(
   if (!definition || graphIssues(definition).length) return false;
   const schema = definition.input_schema;
   const properties = schema.properties;
+  const inputName = fileInputName(schema);
+  const field = isObject(properties) ? properties[inputName] : null;
   const supportedSchema = (value: Record<string, unknown>, keys: string[]) =>
     Object.keys(value).every((key) => keys.includes(key)) &&
     ["title", "description"].every(
@@ -917,30 +927,30 @@ export function reportEditorReady(
       "description",
     ]) ||
     !isObject(properties) ||
-    Object.keys(properties).join() !== "sales_file" ||
-    !isObject(properties.sales_file) ||
-    !supportedSchema(properties.sales_file, [
+    Object.keys(properties).length !== 1 ||
+    !isObject(field) ||
+    !supportedSchema(field, [
       "type",
       "minLength",
       "maxLength",
       "title",
       "description",
     ]) ||
-    properties.sales_file.type !== "string" ||
-    ("minLength" in properties.sales_file &&
-      (typeof properties.sales_file.minLength !== "number" ||
-        !Number.isSafeInteger(properties.sales_file.minLength) ||
-        properties.sales_file.minLength < 0 ||
-        properties.sales_file.minLength > 36)) ||
-    ("maxLength" in properties.sales_file &&
-      (typeof properties.sales_file.maxLength !== "number" ||
-        !Number.isSafeInteger(properties.sales_file.maxLength) ||
-        properties.sales_file.maxLength < 36)) ||
+    field.type !== "string" ||
+    ("minLength" in field &&
+      (typeof field.minLength !== "number" ||
+        !Number.isSafeInteger(field.minLength) ||
+        field.minLength < 0 ||
+        field.minLength > 36)) ||
+    ("maxLength" in field &&
+      (typeof field.maxLength !== "number" ||
+        !Number.isSafeInteger(field.maxLength) ||
+        field.maxLength < 36)) ||
     schema.type !== "object" ||
     schema.additionalProperties !== false ||
     !Array.isArray(schema.required) ||
     schema.required.length !== 1 ||
-    schema.required[0] !== "sales_file" ||
+    schema.required[0] !== inputName ||
     Object.keys(definition.connection_bindings).length
   )
     return false;
@@ -974,7 +984,7 @@ export function reportEditorReady(
     Object.keys(nodes[0].inputs).length !== 1 ||
     !equals(nodes[0].inputs.artifact_id, {
       source: "input",
-      pointer: "/sales_file",
+      pointer: `/${inputName}`,
     })
   )
     return false;

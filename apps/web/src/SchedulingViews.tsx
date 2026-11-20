@@ -27,11 +27,11 @@ export function RepeatingDisabled() {
   return (
     <div className="notice notice-warning" role="status">
       <div>
-        <strong>Recurring reports are disabled</strong>
+        <strong>File-based schedules are disabled</strong>
         <p>
           Existing collections and schedules remain readable. Pause and eligible
           input-release controls remain available. Ask the operator to enable
-          recurring reports before creating or activating them.
+          file-based schedules before creating or activating them.
         </p>
       </div>
     </div>
@@ -351,7 +351,7 @@ export function OccurrenceHistory({
                 <th>Scheduled UTC</th>
                 <th>Outcome</th>
                 <th>Skipped count</th>
-                <th>Reason / report</th>
+                <th>Reason / run</th>
               </tr>
             </thead>
             <tbody>
@@ -371,7 +371,7 @@ export function OccurrenceHistory({
                         className="text-link"
                         to={`/app/runs/${item.run_id}`}
                       >
-                        Open report run
+                        Open workflow run
                       </Link>
                     )}
                     {item.item_id && (

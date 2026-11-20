@@ -4,39 +4,30 @@ Use this guide after [installing and opening the app](../README.md#install-and-s
 
 ## Create a workflow graphically
 
-Choose **Start blank workflow** in the library, name it, then add steps from the
-palette. For a file report, connect the following steps in order.
+In **Workflow library**, choose **Start blank workflow**, enter a **Workflow
+name**, then choose **Create workflow**. The canvas opens with no steps.
+Under **Available steps**, select a step or drag it onto the canvas. The first
+step determines which other steps can be combined with it.
 
-| Step                          | Settings to review                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------- |
-| **Read CSV** or **Read XLSX** | Exact required column names and row limit; for XLSX also the worksheet and header row |
-| **Calculate metrics**         | Grouping columns, metric columns, calculation and output names                        |
-| **Create PDF**                | Report settings and the incoming calculated metrics                                   |
-| **Report result**             | The PDF artifact to expose as the private report output                               |
+- For typed inputs and JSON results, use [Python functions](#create-a-python-function-workflow)
+  or [connector operations](#connect-workflows-to-external-services).
+- For file inputs, use **Read CSV** or **Read XLSX**. The available table and
+  PDF steps work with the reader’s output. [File inputs and calculations](#calculations-and-data-rules)
 
-Add with palette buttons or drag onto the canvas. Select a step to edit it and
-choose **Apply step settings** before **Save draft**. The first step and report
-output have defaults that you can review in the inspector. **Editing tips** opens
-keyboard and connection guidance without taking permanent space from the canvas.
+Select each step and apply its settings. Connections determine which output a
+step receives and when it runs. The editor connects newly added JSON steps
+automatically. To connect steps yourself, drag between compatible handles, or
+select **From step** and **To step** and choose **Connect**. The current runtime
+supports a single sequence of steps. Review the selected result in the settings
+panel.
 
-Drag compatible handles to connect steps, or select **From step** and **To step**
-and choose **Connect**. Connections establish data bindings and execution order.
-Use the reader's table as the calculation input, its metrics as the PDF input,
-and the PDF artifact as the result. Another calculation may use a preceding
-calculation's table. The supported execution path is linear: one incoming/outgoing
-control connection per step, with no branching or loops.
+**Save draft** preserves settings and node positions, including incomplete work.
+**Draft validation** lists issues to resolve before publication, such as a
+missing connection or a reference to a deleted step. Once the draft is valid,
+choose **Publish saved draft**. [Run the published version](#save-publish-and-run)
 
-Once the reader is connected to the first calculation, **Filter rows** becomes
-available. Choose it to insert the optional filter between those two steps; the
-editor reconnects them automatically. Configure its conditions as described below.
-
-**Save draft** preserves settings and node positions. Incomplete drafts can be
-saved; validation lists what still blocks publication. Deleting a producer can
-leave references that need repair. Once valid, choose **Publish saved draft**,
-then **Open workflow and runs** to upload a private input and run the revision.
-XLSX runs must match the published worksheet/header selection.
-
-Keyboard users can use the step list, connection selectors and move buttons.
+**Editing tips** explains the keyboard controls. You can use the step list,
+connection selectors and move buttons throughout the editor.
 On smaller screens, switch between **Canvas**, **Step list** and **Step settings**.
 On desktop, the settings panel scrolls independently.
 
@@ -148,21 +139,21 @@ context for AI suggestions. Edit an existing filter directly in the graph.
 
 ## Save, publish and run
 
-After [starting the app](../README.md#install-and-start), open the URL printed in your terminal and choose
-**Sign in to your workspace**. In **Workflow library**, choose **Start blank
-workflow**, enter its name and choose **Create workflow**. Use the editor above
-to configure and connect the installed steps.
+In the canvas, apply your step settings, then choose **Save draft**. Review
+**Draft validation** and resolve any issues before choosing **Publish saved
+draft**. Publication creates a fixed revision that you can run repeatedly.
+Choose **Open workflow and runs** to run the current published version.
 
-1. Choose **Apply step settings**, then **Save draft**. Review validation issues;
-   an incomplete draft can be saved but cannot be published.
-2. Choose **Publish saved draft** after validation passes. Publication creates a
-   fixed revision; it does not execute it.
-3. Choose **Open workflow and runs**. Select a private input with **Select a CSV or
-   XLSX file**, wait for **File validated**, and inspect the preview. Its format
-   and worksheet/header must match the published reader.
-4. Choose **Run report**. Inspect run/step states and attempts. On success, inspect
-   computed metrics and choose **Download PDF**. **Cancel run** requests
-   cancellation; completed steps remain in history.
+- **Typed inputs.** Fill in the form for that revision. Choose **Validate before
+  Run**, then **Run validated version**. A successful run displays the selected
+  **JSON result**.
+- **File inputs.** Use **Select a CSV or XLSX file**, wait for **File validated**,
+  and inspect the preview. Its format and worksheet/header must match the
+  published reader. Choose **Run report**. On success you can inspect the
+  calculated metrics and choose **Download PDF**.
+
+The run page shows step states and attempts. **Cancel run** requests
+cancellation and preserves completed steps in history.
 
 To revisit a run, open **Run history** and select its workflow. The picker lists
 up to 100 workflows and shows up to 100 runs for the selected workflow. You can
@@ -179,12 +170,17 @@ revisions or start work. Moving a node changes layout, not execution order.
 Schedules retain their exact revision; to use a new one, create and activate a
 new schedule, then pause the old one.
 
-Saved drafts survive reloads; select your source file again after reloading the
-editor. A conflicting edit from another tab requires **Reload saved draft** and
+Saved drafts survive reloads. If the workflow uses a file, select it again after
+reloading the editor. A conflicting edit from another tab requires **Reload saved draft** and
 review before replacing local changes. Downloads are private, links are issued
 on demand, and artifacts expire (seven days by default). Leave the terminal running `conceptflowai` open during use.
 
 ## Calculations and data rules
+
+For a file workflow, **Calculate metrics** accepts the table from **Read CSV**,
+**Read XLSX**, **Filter rows** or a preceding calculation. Select the grouping
+columns, metric columns, calculation and output names. **Create PDF** uses the
+resulting metrics. **Report result** selects the private PDF output.
 
 Use exact source column names, including their case. CSV uses UTF-8, commas and a
 first-row header. XLSX uses `.xlsx`, one exact worksheet and a physical header row
@@ -209,8 +205,8 @@ The fixed PDF template supports at most 12 grouping and metric columns combined.
 
 Numbers must be plain decimal values such as `12`, `-0.10` or `1234.56`, without
 currency symbols, thousands separators or exponents. Required numeric blanks or
-malformed cells fail with a safe row/column error. Refunds and duplicate rows
-count normally. If a `currency` column is present, values must use three uppercase
+malformed cells fail with a safe row/column error. Calculations include negative
+values and duplicate rows. If a `currency` column is present, values must use three uppercase
 letters; multiple currencies require currency grouping. No conversion occurs.
 
 Decimals are preserved without floating-point rounding. New drafts use `table.aggregate@1.1.0`, which adds whole-table grouping and Count
@@ -226,8 +222,9 @@ The library defaults to **Active** workflows. Choose **Draft**, **Published**,
 Search matches already loaded workflows. Cards show ownership, **Your last run**
 and **Your active schedules**; the summaries contain your records only.
 
-**Templates** lets you select an exact version, review its requirements and create
-an editable unpublished draft. For an incompatible version, choose **Create
+A new installation starts with an empty template catalog. If your installation
+provides templates, **Browse templates** lets you review an exact version and
+create an editable unpublished draft. For an incompatible version, choose **Create
 setup draft** to preserve its settings for repair. A copy never installs code or upgrades itself when the
 catalog changes. This is an operator-curated catalog; user publishing and a
 marketplace are not available.
@@ -255,8 +252,10 @@ be exported/duplicated subject to the same privacy rules.
 
 When configured by your operator, choose **Describe a workflow** from the library,
 or **Suggest saved-draft changes** on a saved unfiltered draft. You can attach
-**Optional CSV or XLSX context**; for XLSX, select its worksheet/header. Describe the columns, grouping and result you
-want. Review what information will be sent and explicitly submit the request.
+**Optional CSV or XLSX context**; for XLSX, select its worksheet/header. Describe
+your columns, grouping and desired result. New proposals use your request and
+the selected headers. The planner can ask for field names or other details.
+Review what information will be sent and explicitly submit the request.
 Answer any clarification questions, then inspect the proposed steps and settings.
 Apply only a proposal you accept; save, publish and run remain separate actions.
 
@@ -296,7 +295,7 @@ Start with a published report. The local app handles scheduling while it is runn
 1. Open **Inputs** and create a collection with an explicit CSV/XLSX format and
    required columns. XLSX policies also need an exact worksheet/header selection.
 2. Upload a matching file, wait for validation, and choose **Add validated file to
-   collection**. A preview/sample upload alone does not enroll it.
+   collection**. Enrollment requires this separate action after upload.
 3. Open **Schedules**, choose the workflow's exact published revision and the
    compatible collection, then set an interval or daily/weekly/monthly recurrence
    and an IANA timezone. Review **Preview next occurrences** and save the schedule.

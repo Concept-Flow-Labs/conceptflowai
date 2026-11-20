@@ -45,7 +45,7 @@ def test_valid_report_has_exact_values_provenance_embedded_fonts_and_no_active_c
     assert len(reader.pages) == 1
     content = text(data)
     for expected in [
-        "Sales report",
+        "Workflow report",
         "sales.csv",
         "Workflow revision: 3",
         metadata["run_id"],
@@ -68,7 +68,7 @@ def test_valid_report_has_exact_values_provenance_embedded_fonts_and_no_active_c
             font.get_object().get("/FontDescriptor", {}).get("/FontFile2") is not None
             for font in fonts.values()
         )
-    assert reader.metadata is not None and reader.metadata.title == "Sales report"
+    assert reader.metadata is not None and reader.metadata.title == "Workflow report"
     assert reader.metadata.creation_date is not None
     assert reader.metadata.creation_date.isoformat() == "2026-11-19T01:00:00+00:00"
 
@@ -123,7 +123,7 @@ def test_long_table_paginates_with_repeated_headers_and_no_lost_rows(
     assert len(reader.pages) > 1
     for number, page in enumerate(reader.pages, 1):
         content = page.extract_text()
-        assert "Sales report" in content and "revenue_total" in content
+        assert "Workflow report" in content and "revenue_total" in content
         assert f"Page {number}" in content
     content = text(data)
     for i in range(120):

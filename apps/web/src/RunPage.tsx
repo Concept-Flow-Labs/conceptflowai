@@ -189,14 +189,11 @@ function RunDetails({ runId }: { runId: string }) {
       </Link>
       <PageHeading
         eyebrow={`RUN · VERSION ${record.revision}`}
-        title={definition?.name ?? workflow.data?.name ?? "Report run"}
+        title={definition?.name ?? workflow.data?.name ?? "Workflow run"}
         action={<Status state={record.state} />}
       >
-        Started {shortDate(record.created_at)}. This run uses a pinned workflow
-        version and{" "}
-        {functionWorkflow(definition)
-          ? "typed input snapshot."
-          : "source file."}
+        Started {shortDate(record.created_at)} using published version{" "}
+        {record.revision}.
       </PageHeading>
       {definition?.nodes.some(
         (node) => node.type === "connector.operation",
@@ -240,9 +237,7 @@ function RunDetails({ runId }: { runId: string }) {
             <div>
               <h2>
                 {record.state === "SUCCEEDED"
-                  ? functionWorkflow(definition)
-                    ? "Your JSON result is ready"
-                    : "Your report is ready"
+                  ? "Run completed"
                   : record.state === "FAILED"
                     ? "This run needs attention"
                     : record.state === "CANCELLED"
@@ -251,9 +246,11 @@ function RunDetails({ runId }: { runId: string }) {
                         ? "This run expired"
                         : record.state === "CANCEL_REQUESTED"
                           ? "Stopping the current step"
-                          : functionWorkflow(definition)
-                            ? "Your functions are running"
-                            : "Your report is taking shape"}
+                          : record.state === "QUEUED"
+                            ? "Run queued"
+                            : record.state === "WAITING"
+                              ? "Run waiting"
+                              : "Workflow running"}
               </h2>
               <p>
                 {record.state === "SUCCEEDED"

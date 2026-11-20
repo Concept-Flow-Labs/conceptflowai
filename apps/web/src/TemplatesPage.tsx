@@ -133,7 +133,7 @@ function TemplateCatalog() {
   return (
     <>
       <PageHeading
-        eyebrow="START WITH A CLEAR PATH"
+        eyebrow="WORKFLOW LIBRARY"
         title="Workflow templates"
         action={
           <Link className="button button-secondary" to="/app/workflows">
@@ -141,8 +141,8 @@ function TemplateCatalog() {
           </Link>
         }
       >
-        Choose an installed example and review its exact version. Every copy
-        starts as your own unpublished draft.
+        Choose a template version to review its steps and requirements before
+        creating an editable draft.
       </PageHeading>
       {!allowed && (
         <div className="notice" role="status">
@@ -193,10 +193,9 @@ function TemplateCatalog() {
       <section aria-labelledby="templates-heading">
         <div className="section-heading">
           <div>
-            <h2 id="templates-heading">Installed examples</h2>
+            <h2 id="templates-heading">Available templates</h2>
             <p className="muted">
-              Templates are curated for this installation. Copies never activate
-              schedules, connections or delivery approvals.
+              Each copy starts as an unpublished workflow in your workspace.
             </p>
           </div>
           <label className="search">
@@ -217,9 +216,9 @@ function TemplateCatalog() {
         {catalog.isPending ? (
           <Loading label="Loading installed template versions…" />
         ) : catalog.isError && !catalog.data ? null : !catalog.data?.length ? (
-          <Empty title="No templates are installed">
-            Ask the operator to install a supported template catalog, or return
-            to your workflow library to start a blank draft.
+          <Empty title="No templates available">
+            Visit <Link to="/app/workflows">your workflow library</Link>
+            {allowed ? " to start a blank draft or import a workflow." : "."}
           </Empty>
         ) : !groups.length ? (
           <Empty title="No matching templates">
@@ -390,7 +389,9 @@ export function TemplateReview({
           ) : (
             <p>No external service connection required.</p>
           )}
-          <p>Upload your own fresh file after creating the draft.</p>
+          {template.data_requirements.length > 0 && (
+            <p>Choose your own source file after creating the draft.</p>
+          )}
         </div>
       </div>
       {!ready && (

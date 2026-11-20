@@ -14,13 +14,21 @@ from pydantic import SecretStr
 
 from conceptflowai.planning import live_evaluation as module
 from conceptflowai.planning.configuration import ModelPolicy, PlanningConfiguration, ProviderPolicy
+from conceptflowai.planning.evaluation import EDIT_FIXTURE
 from conceptflowai.planning.live_evaluation import (
     BudgetLedger,
     EvaluationError,
     EvaluationLimits,
     evaluate_live,
 )
-from conceptflowai.planning.provider_types import ModelReply, ProviderError, ProviderProfile, Usage
+from conceptflowai.planning.prompts import request_for
+from conceptflowai.planning.provider_types import (
+    ModelReply,
+    ModelRequest,
+    ProviderError,
+    ProviderProfile,
+    Usage,
+)
 from conceptflowai.planning.provider_wire import request_body
 from conceptflowai.planning.providers import HttpPlanningProvider
 from tests.unit.test_planning_domain import definition, response
@@ -116,8 +124,7 @@ def test_known_usage_settles_actual_and_fixture_evidence_never_claims_live_quali
         "user_request",
         "data_context",
         "installed_catalog",
-        "patch_schema",
-        "example_graph",
+        "graph_schema",
     }
     assert "sample" not in packet and "expected" not in packet
     assert "East,A,10.10,2,USD" not in provider.generate.call_args.args[0].messages[0].content
@@ -133,6 +140,32 @@ def test_schema_repairs_are_bounded_and_never_feed_oracle_labels(tmp_path: Path)
     repair = provider.generate.call_args.args[0].messages[-1].content
     assert "validation_issues" in repair and "WRONG_CALCULATION" not in repair
     assert len(report["results"][0]["attempts"]) == 3
+
+
+def test_evaluator_rejects_unexpected_prompt_context_before_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def extra_context(*args: Any, **kwargs: Any) -> ModelRequest:
+        request = request_for(*args, **kwargs)
+        first = request.messages[0]
+        packet = json.loads(first.content)
+        packet["example_graph"] = {"name": "Unrequested content"}
+        return replace(request, messages=(replace(first, content=json.dumps(packet)),))
+
+    monkeypatch.setattr(module, "request_for", extra_context)
+    provider = Mock()
+    with pytest.raises(EvaluationError, match="EVAL_SYNTHETIC_PIN_CHANGED"):
+        evaluate_live(
+            settings(),
+            "fixture",
+            "fixture-model",
+            EvaluationLimits(),
+            execute=True,
+            output=tmp_path / "checkpoint.json",
+            ledger_path=tmp_path / "budget.json",
+            provider_factory=Mock(return_value=provider),
+        )
+    provider.generate.assert_not_called()
 
 
 def test_valid_semantic_failure_is_not_repaired_against_ground_truth(tmp_path: Path) -> None:
@@ -383,14 +416,14 @@ def test_invalid_output_is_still_graded_if_budget_blocks_its_repair(tmp_path: Pa
     assert module.safe_summary(report)["first_attempt_passes"] == 0
 
 
-@pytest.mark.parametrize("relative", [module.CORPUS, module.BASE, module.EXAMPLE])
+@pytest.mark.parametrize("relative", [module.CORPUS, EDIT_FIXTURE])
 def test_changed_synthetic_inputs_are_rejected_before_any_provider_or_checkpoint(
     tmp_path: Path,
     relative: str,
 ) -> None:
     import shutil
 
-    for original in (module.CORPUS, module.BASE, module.EXAMPLE):
+    for original in (module.CORPUS, EDIT_FIXTURE):
         target = tmp_path / original
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(module.ROOT / original, target)

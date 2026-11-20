@@ -269,12 +269,13 @@ def test_real_report_journey_preserves_exact_decimal_figures_and_private_pdf(
     metadata = journey.client.get(f"/api/v1/artifacts/{report_id}")
     assert metadata.status_code == 200 and metadata.json()["state"] == "READY"
     assert metadata.json()["media_type"] == "application/pdf"
+    assert metadata.json()["file_name"] == "workflow-report.pdf"
     record = ArtifactRepository(runtime_engine).get(journey.user_id, UUID(report_id))
     assert record is not None and record.origin == "GENERATED" and record.profile == "pdf-report-v1"
     reader = PdfReader(io.BytesIO(journey.download(report_id)))
     text = "\n".join(page.extract_text() for page in reader.pages)
     for expected in [
-        "Sales report",
+        "Workflow report",
         "exact-sales.csv",
         "0.30",
         "-0.10",

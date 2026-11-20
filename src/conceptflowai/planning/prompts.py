@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-from importlib.resources import files
 from typing import Any
 
 from conceptflowai.planning.domain import MAX_CONTEXT_BYTES, PROMPT_VERSION, model_output_schema
 from conceptflowai.planning.provider_types import ModelRequest, ProviderMessage
 from conceptflowai.workflows.documents import ImplementationRegistry, canonical_hash
-from conceptflowai.workflows.validation import node_manifests
+from conceptflowai.workflows.validation import node_manifests, workflow_schema
 
 INSTRUCTIONS = """Create/edit a private report. Return only the response_schema_version=1.0 result.
 Never execute tools, ask for secrets, publish, run or send messages. A proposal
@@ -28,15 +27,18 @@ Branches, date filtering, schedules and connector nodes are outside this planner
 A reviewed report notice is a separate post-run action: never add an email node.
 For unavailable outcomes return unsupported with actionable blockers; omit nothing
 silently. Ask when fields, type, grouping, scope, destination or intent are ambiguous.
-Do not infer a revenue field, recipient, currency or timezone. Explicit grouping or
+Use only fields named by the user or present in the captured headers or draft.
+Do not infer a business domain, recipient, currency or timezone. Explicit grouping or
 whole-file scope and named metric fields can define columns without a sample;
 otherwise ask for a selected file or field names.
 
 NEW: proposed_change.mode=create, payload_json is a JSON-encoded canonical graph,
-draft_edit_token=null. Follow example_graph and installed manifests. sales_file
-is the only required input; the captured reader consumes /sales_file. Return report
+draft_edit_token=null. Follow graph_schema and installed manifests. Use a name,
+description and step labels based on the user's intent. source_file is the sole
+required input, a nonempty string up to 200 characters. The reader binds its
+artifact_id to /source_file. Return report
 from artifact.output/artifact_id. Set max_ai_tokens=0, max_external_actions=0,
-max_parallel_steps=1. PDF uses sales_digest_v1. No literal data bindings.
+max_parallel_steps=1. Use the template_id in the PDF manifest. No literal data bindings.
 Reader required_columns includes filter columns and first-calculation raw group/
 metric columns, at most 100; do not include computed later-aggregate columns.
 New calculations use table.aggregate@1.1.0; group_by=[] only for requested global totals.
@@ -71,10 +73,10 @@ whole-table numeric validity nor run authorization.
 
 EXISTING: proposed_change.mode=patch, payload_json is an ordered domain-operation
 array, draft_edit_token equals the captured token. Never replace the whole graph.
-Use patch_schema; preserve unrelated IDs, array order, layout, configs, bindings,
-metadata and policy. Global totals/count_nonempty on table.aggregate@1.0.0 require
-set_node_version with its node_id and type_version=1.1.0, then update_node_config,
-preserving the node and connections.
+Use patch_schema; preserve the saved file input name and reader binding, unrelated
+IDs, array order, layout, configs, metadata and policy. Global totals/count_nonempty
+on table.aggregate@1.0.0 require set_node_version with its node_id and
+type_version=1.1.0, then update_node_config, preserving the node and connections.
 Never change other pins. To add a requested filter, add its node, disconnect reader
 to first aggregation, connect reader->filter->aggregation, and explicitly rebind
 that aggregation to filter. Extend required source columns if needed. If an edit
@@ -108,10 +110,18 @@ def catalog_snapshot(implementations: ImplementationRegistry) -> dict[str, Any]:
     return {**snapshot, "registry_hash": canonical_hash(snapshot)}
 
 
-def _example(context: dict[str, Any]) -> dict[str, Any]:
-    example: dict[str, Any] = json.loads(
-        files("conceptflowai.planning").joinpath("assets/report_example_v1_1.json").read_text()
-    )
+def provider_catalog(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Keep installed contracts and their registry pin, without suggesting step names."""
+    return {
+        **snapshot,
+        "nodes": [
+            {key: value for key, value in manifest.items() if key != "label"}
+            for manifest in snapshot["nodes"]
+        ],
+    }
+
+
+def _validate_source_selection(context: dict[str, Any]) -> None:
     source_format = context.get("source_format", "csv")
     if source_format == "xlsx":
         sheet = context.get("sheet_name")
@@ -123,16 +133,8 @@ def _example(context: dict[str, Any]) -> dict[str, Any]:
             or not 1 <= header <= 20
         ):
             raise ValueError("PLANNING_CONTEXT_INVALID")
-        source = example["nodes"][0]
-        source["type"] = "file.read_xlsx"
-        source["label"] = "Read selected Excel worksheet"
-        source["config"].update(sheet_name=sheet, header_row=header)
-        example["description"] = (
-            "Read the selected Excel worksheet and create a private revenue report."
-        )
     elif source_format != "csv":
         raise ValueError("PLANNING_CONTEXT_INVALID")
-    return example
 
 
 def prompt_hash() -> str:
@@ -140,10 +142,7 @@ def prompt_hash() -> str:
         {
             "version": PROMPT_VERSION,
             "instructions": INSTRUCTIONS,
-            "example": _example({}),
-            "xlsx_example": _example(
-                {"source_format": "xlsx", "sheet_name": "Selected worksheet", "header_row": 1}
-            ),
+            "graph_schema": workflow_schema(),
         }
     )
 
@@ -183,11 +182,13 @@ def request_for(
     packet = {
         "user_request": payload["prompt"],
         "data_context": context,
-        "installed_catalog": payload["catalog"],
-        "patch_schema": payload["patch_schema"],
+        "installed_catalog": provider_catalog(payload["catalog"]),
     }
     if context["definition"] is None:
-        packet["example_graph"] = _example(context)
+        _validate_source_selection(context)
+        packet["graph_schema"] = workflow_schema()
+    else:
+        packet["patch_schema"] = payload["patch_schema"]
     if payload.get("clarifications"):
         packet["clarifications"] = payload["clarifications"]
     messages = [

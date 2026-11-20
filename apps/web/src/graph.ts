@@ -20,6 +20,13 @@ export const INSTALLED_NODE_TYPES = [
   "report.render_pdf",
   "artifact.output",
 ] as const;
+export function hasFileSteps(
+  definition: WorkflowDefinition | undefined,
+): boolean {
+  return !!definition?.nodes.some((node) =>
+    INSTALLED_NODE_TYPES.some((type) => type === node.type),
+  );
+}
 export const AUTHORABLE_NODE_TYPES = [
   ...INSTALLED_NODE_TYPES,
   "python.function",
@@ -431,6 +438,26 @@ function checkConnection(
   connectionPorts(definition, source, target);
 }
 
+export function fileInputName(
+  schema: JsonSchema,
+): "source_file" | "sales_file" {
+  const properties = schema.properties;
+  return object(properties) &&
+    !Object.hasOwn(properties, "source_file") &&
+    Object.hasOwn(properties, "sales_file")
+    ? "sales_file"
+    : "source_file";
+}
+
+export function fileInputSchema(name = "source_file") {
+  return {
+    type: "object",
+    properties: { [name]: { type: "string", minLength: 1, maxLength: 200 } },
+    required: [name],
+    additionalProperties: false,
+  };
+}
+
 export function blankWorkflow(
   id: string,
   name: string,
@@ -446,14 +473,7 @@ export function blankWorkflow(
     name: name.trim(),
     description,
     entry_node_id: "",
-    input_schema: {
-      type: "object",
-      properties: {
-        sales_file: { type: "string", minLength: 1, maxLength: 200 },
-      },
-      required: ["sales_file"],
-      additionalProperties: false,
-    },
+    input_schema: structuredClone(emptyObjectSchema),
     nodes: [],
     edges: [],
     connection_bindings: {},
@@ -477,23 +497,21 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
       entry.enabled_for_execution,
   );
   if (!manifest || !installed(type))
-    fail("UNSUPPORTED_NODE", "Choose one of the installed report steps.");
+    fail("UNSUPPORTED_NODE", "Choose an installed step.");
   const configs: Record<InstalledNodeType, WorkflowNode["config"]> = {
     "file.read_xlsx": {
       sheet_name: "",
       header_row: 1,
-      required_columns: ["region", "product", "revenue"],
+      required_columns: [],
       max_rows: 10000,
     },
     "file.read_csv": {
-      required_columns: ["region", "product", "revenue"],
+      required_columns: [],
       max_rows: 10000,
     },
     "table.aggregate": {
-      group_by: ["region"],
-      metrics: [
-        { column: "revenue", operation: "sum", output: "revenue_total" },
-      ],
+      group_by: [],
+      metrics: [{ column: "", operation: "sum", output: "metric_1" }],
       decimal_mode: "decimal",
       inline_metrics_required: true,
       null_policy: "reject",
@@ -537,11 +555,16 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
     id,
     type,
     type_version: manifest.type_version,
-    label: manifest.label,
+    label:
+      type === "file.read_csv"
+        ? "Read CSV"
+        : type === "report.render_pdf"
+          ? "Create PDF"
+          : manifest.label,
     inputs: jsonNode(type)
       ? { value: { source: "input", pointer: "" } }
       : ["file.read_csv", "file.read_xlsx"].includes(type)
-        ? { artifact_id: { source: "input", pointer: "/sales_file" } }
+        ? { artifact_id: { source: "input", pointer: "/source_file" } }
         : {},
     config: configs[type],
   };
@@ -1110,7 +1133,7 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
     if (!installedVersion(item.type, item.type_version))
       issues.push({
         code: "UNSUPPORTED_NODE",
-        message: "This step is outside the installed report palette.",
+        message: "This step is unavailable in the installed palette.",
         nodeId: item.id,
       });
     for (const port of nodePorts(item).inputs)

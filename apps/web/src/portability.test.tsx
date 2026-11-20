@@ -390,7 +390,7 @@ describe("setup and import review", () => {
     );
     expect(html).toContain("&lt;script&gt;");
     expect(html).not.toContain("<script>");
-    expect(html).toContain("needs setup before report runs");
+    expect(html).toContain("Review this draft in the canvas");
     expect(html).toContain("unresolved_value");
     expect(html).toContain("not imported");
     expect(html).toContain("Import as draft");

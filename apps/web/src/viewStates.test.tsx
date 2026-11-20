@@ -4,6 +4,35 @@ import { ApiError, type StepDetail } from "./api";
 import { PublishedExecutionNotice, ReportSettings } from "./ReportSettings";
 import { AttemptHistoryContent, MetricResults } from "./RunPage";
 
+import { GraphStepList } from "./GraphBuilderPage";
+import { createNode } from "./graph";
+
+describe("graph inspection", () => {
+  it.each([true, false])(
+    "shows actionable step controls when editing is %s",
+    (canEdit) => {
+      const props = {
+        canEdit,
+        entryId: "",
+        selectedId: null,
+        onSelect: vi.fn(),
+      };
+      const empty = renderToStaticMarkup(
+        <GraphStepList {...props} nodes={[]} />,
+      );
+      expect(empty).toContain("No steps yet");
+      expect(empty.includes("Add a step")).toBe(canEdit);
+      const list = renderToStaticMarkup(
+        <GraphStepList
+          {...props}
+          nodes={[createNode("file.read_csv", "source")]}
+        />,
+      );
+      expect(list).toContain(canEdit ? "Configure" : "Inspect");
+    },
+  );
+});
+
 describe("report settings during a save or publication", () => {
   it("offers republish guidance only when the published execution is unavailable", () => {
     const unavailable = renderToStaticMarkup(
@@ -20,17 +49,21 @@ describe("report settings during a save or publication", () => {
     const html = renderToStaticMarkup(
       <ReportSettings
         value={{ name: "Custom", groups: ["department"], maxRows: 100 }}
+        columns={["location"]}
         disabled={false}
         onChange={vi.fn()}
       />,
     );
-    expect(html).toContain("Department");
+    expect(html).toContain("department");
+    expect(html).toContain("location");
+    expect(html).not.toContain("product");
     expect(html).toContain('type="checkbox" checked=""');
   });
   it("locks all editable controls while a server mutation can replace the saved form", () => {
     const html = renderToStaticMarkup(
       <ReportSettings
-        value={{ name: "Saved report", groups: ["region"], maxRows: 10000 }}
+        value={{ name: "Saved report", groups: ["department"], maxRows: 10000 }}
+        columns={["project", "owner"]}
         disabled
         onChange={vi.fn()}
       />,

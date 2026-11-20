@@ -219,9 +219,8 @@ export function NodeConfigEditor({
   if (node.type === "report.render_pdf")
     return (
       <p className="field-help">
-        Uses the installed Sales digest v1 template, with at most 12 columns
-        including grouping columns and metrics. Connect a metrics output to this
-        step. Authored HTML and remote templates are unavailable.
+        Connect a metrics output to create a PDF. The layout supports up to 12
+        columns, including grouping columns and metrics.
       </p>
     );
   if (node.type === "artifact.output")
@@ -263,7 +262,7 @@ export function NodeConfigEditor({
                 />
                 <p className="field-help">
                   Choose a named worksheet and physical header row explicitly.
-                  Inspect a workbook on the report page.
+                  Inspect a workbook on the workflow page.
                 </p>
               </>
             )}
@@ -277,8 +276,8 @@ export function NodeConfigEditor({
               maxLength={10000}
             />
             <p className="field-help">
-              Separate column names with commas. Uses the CSV or XLSX selected
-              on the report page.
+              Enter at least one column name from your source file. Separate
+              multiple names with commas.
             </p>
             <label htmlFor="node-max-rows">Maximum input rows</label>
             <input

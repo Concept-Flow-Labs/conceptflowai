@@ -16,10 +16,10 @@ export function notificationTarget(target: unknown): string | null {
 }
 export function notificationCategory(category: string): string {
   const labels = {
-    run: "Report run",
+    run: "Workflow run",
     planning: "Workflow planning",
     delivery: "Report notice",
-    schedule: "Recurring report",
+    schedule: "Schedule",
     connection: "Source connection",
     import: "Source import",
     input: "Collection input",

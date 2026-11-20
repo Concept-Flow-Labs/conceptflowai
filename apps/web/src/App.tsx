@@ -25,8 +25,6 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import golden from "../../../packages/workflow-schema/fixtures/sales-report.valid.json";
-import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import {
   ApiError,
   commandIdentity,
@@ -55,7 +53,6 @@ import { WorkflowPage } from "./WorkflowPage";
 import { RunPage } from "./RunPage";
 import { runHistoryKey } from "./queryPolicy";
 import { useCommandScope } from "./useCommandScope";
-import { blankWorkflow, upgradeAggregate } from "./graph";
 import { WorkflowPortability } from "./WorkflowPortability";
 import {
   WorkflowLibraryCard,
@@ -348,38 +345,22 @@ function Shell() {
       <main className="sign-in">
         <div className="sign-in-story">
           <Brand />
-          <p className="eyebrow">LESS REPEATING. MORE FINISHING.</p>
-          <h1>
-            Your data.
-            <br />A clear path
-            <br />
-            to a finished report.
-          </h1>
+          <h1>Build workflows on a visual canvas.</h1>
           <p>
-            Save a workflow once. Bring a fresh CSV, check the figures, and
-            leave with a report you can use.
+            Connect the steps you need, check how they fit together, and follow
+            each run from start to finish.
           </p>
-          <div className="sign-in-flow">
-            <span>CSV</span>
-            <i />
-            <span>Exact totals</span>
-            <i />
-            <span>Private PDF</span>
-          </div>
         </div>
         <div className="sign-in-card">
           <span className="mini-label">YOUR WORKSPACE</span>
           <h2>Welcome to ConceptFlow</h2>
-          <p>Sign in to open your workflows and private files.</p>
+          <p>Sign in to open your workflow library.</p>
           <a
             className="button button-wide"
             href="/api/v1/auth/login?return_to=/app"
           >
             Sign in to your workspace
           </a>
-          <p className="muted small">
-            Your files and run results stay private to your account.
-          </p>
         </div>
       </main>
     );
@@ -642,7 +623,6 @@ function WorkflowLibrary() {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [showCreate, setShowCreate] = useState(false);
-  const [createMode, setCreateMode] = useState<"report" | "blank">("report");
   const [search, setSearch] = useState("");
   const [params, setParams] = useSearchParams();
   const state = workflowFilter(params.get("state"));
@@ -667,46 +647,23 @@ function WorkflowLibrary() {
       const isCurrent = captureCompletion();
       createIdentity.current = commandIdentity(
         createIdentity.current,
-        JSON.stringify([workspace.id, name.trim(), createMode]),
+        JSON.stringify([workspace.id, name.trim()]),
       );
-      const definition =
-        createMode === "report"
-          ? upgradeAggregate(
-              golden as unknown as WorkflowDefinition,
-              "aggregate",
-            )
-          : blankWorkflow("draft", name.trim());
-      if (createMode === "report") {
-        const aggregate = definition.nodes.find(
-          (node) => node.id === "aggregate",
-        );
-        if (aggregate) aggregate.label = "Calculate totals";
-      }
       const result = (
         await mutate<CreatedWorkflow>(
           `/api/v1/workspaces/${workspace.id}/workflows`,
           session.csrf_token,
-          {
-            name: name.trim(),
-            description:
-              createMode === "report"
-                ? "Sales totals grouped from a CSV, with a private PDF report."
-                : "A custom linear workflow built from the available report steps.",
-            definition,
-          },
+          { name: name.trim() },
           { key: createIdentity.current.key },
         )
       ).value;
-      return { result, isCurrent, build: createMode === "blank" };
+      return { result, isCurrent };
     },
-    onSuccess: async ({ result, isCurrent, build }) => {
+    onSuccess: async ({ result, isCurrent }) => {
       await client.invalidateQueries({
         queryKey: ["library", result.workflow.workspace_id],
       });
-      if (isCurrent())
-        navigate(
-          `/app/workflows/${result.workflow.id}${build ? "/build" : ""}`,
-        );
+      if (isCurrent()) navigate(`/app/workflows/${result.workflow.id}/build`);
     },
   });
   const canEdit = ["owner", "admin", "builder"].includes(workspace.role);
@@ -726,60 +683,28 @@ function WorkflowLibrary() {
         eyebrow="YOUR WORKSPACE"
         title="Workflow library"
         action={
-          canEdit && (
-            <div className="heading-actions">
-              {planningAvailable(capabilities) && (
-                <Link className="button button-secondary" to="/app/plans">
-                  Describe a workflow
-                </Link>
-              )}
-              <button
-                className="button button-secondary"
-                type="button"
-                disabled={create.isPending}
-                onClick={() => {
-                  setCreateMode("blank");
-                  setShowCreate(true);
-                }}
-              >
-                Start blank workflow
-              </button>
+          <div className="heading-actions">
+            <Link className="button button-secondary" to="/app/templates">
+              Browse templates
+            </Link>
+            {canEdit && planningAvailable(capabilities) && (
+              <Link className="button button-secondary" to="/app/plans">
+                Describe a workflow
+              </Link>
+            )}
+            {canEdit && (
               <button
                 className="button"
                 type="button"
                 disabled={create.isPending}
-                onClick={() => {
-                  setCreateMode("report");
-                  setShowCreate(true);
-                }}
+                onClick={() => setShowCreate(true)}
               >
-                New report workflow
+                Start blank workflow
               </button>
-            </div>
-          )
+            )}
+          </div>
         }
-      >
-        A repeatable path from your source data to a finished report.
-      </PageHeading>
-      <section className="welcome-strip">
-        <div className="welcome-illustration" aria-hidden="true">
-          <span>CSV</span>
-          <i />
-          <span>Σ</span>
-          <i />
-          <span>PDF</span>
-        </div>
-        <div>
-          <h2>Start with a sales report</h2>
-          <p>
-            Upload a CSV, group exact revenue totals, and create a downloadable
-            PDF.
-          </p>
-        </div>
-        <Link className="button button-secondary" to="/app/templates">
-          Browse templates
-        </Link>
-      </section>
+      />
       <WorkflowPortability />
       {showCreate && (
         <section
@@ -788,15 +713,9 @@ function WorkflowLibrary() {
         >
           <form onSubmit={submit}>
             <div>
-              <h2 id="create-heading">
-                {createMode === "blank"
-                  ? "Name your blank workflow"
-                  : "Name your report workflow"}
-              </h2>
+              <h2 id="create-heading">Name your workflow</h2>
               <p className="muted">
-                {createMode === "blank"
-                  ? "Start with an empty canvas, then add and connect the available steps."
-                  : "We’ll add the four report steps. You can adjust the settings next."}
+                You’ll add and connect steps on the canvas next.
               </p>
             </div>
             <label htmlFor="workflow-name">Workflow name</label>
@@ -806,7 +725,6 @@ function WorkflowLibrary() {
                 id="workflow-name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="e.g. Monthly regional sales"
                 maxLength={200}
                 required
                 disabled={create.isPending}
@@ -938,16 +856,13 @@ function WorkflowLibrary() {
           <Empty
             title={libraryEmptyTitle(state, search)}
             action={
-              !search && canEdit && state !== "archived" ? (
+              !search && canEdit && !showCreate && state !== "archived" ? (
                 <button
                   className="button"
                   type="button"
-                  onClick={() => {
-                    setCreateMode("report");
-                    setShowCreate(true);
-                  }}
+                  onClick={() => setShowCreate(true)}
                 >
-                  Create a report workflow
+                  Create a workflow
                 </button>
               ) : undefined
             }
@@ -956,7 +871,7 @@ function WorkflowLibrary() {
               ? "Try another search, or load more workflows in this state. Search covers only the loaded page results."
               : state === "archived"
                 ? "Archived workflows keep their saved definition and history. Change the state filter to find active workflows."
-                : "Create a report workflow or change the state filter to find other saved workflows."}
+                : "Change the state filter to see other saved workflows."}
           </Empty>
         )}
         {workflows.hasNextPage && (
@@ -1008,7 +923,7 @@ function Runs() {
   return (
     <>
       <PageHeading eyebrow="YOUR WORKSPACE" title="Run history">
-        See which version ran, what happened, and where your report is.
+        Select a workflow to see its runs, status, and results.
       </PageHeading>
       {workflows.data?.length ? (
         <section className="panel">
@@ -1079,8 +994,7 @@ function Runs() {
             )
           }
         >
-          Upload a file and start a report from a workflow. Its progress and
-          results will appear here.
+          When a published workflow runs, you can follow its progress here.
         </Empty>
       )}
     </>

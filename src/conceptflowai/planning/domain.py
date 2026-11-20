@@ -29,7 +29,7 @@ from conceptflowai.workflows.validation import (
 )
 
 JsonObject = dict[str, Any]
-PROMPT_VERSION = "report-planner-v5"
+PROMPT_VERSION = "report-planner-v6"
 RESPONSE_SCHEMA_VERSION = "1.0"
 MAX_RESPONSE_BYTES = 65_536
 MAX_CONTEXT_BYTES = 32_768
@@ -283,7 +283,12 @@ def _report_issues(definition: JsonObject, context: PlanningContext) -> tuple[Va
                 "Use one installed file source and report steps.",
             )
         )
-    if set(definition["input_schema"].get("properties", {})) != {"sales_file"}:
+    file_input = "source_file"
+    if context.definition is not None and set(
+        context.definition["input_schema"].get("properties", {})
+    ) == {"sales_file"}:
+        file_input = "sales_file"
+    if set(definition["input_schema"].get("properties", {})) != {file_input}:
         issues.append(
             ValidationIssue(
                 "PLANNING_PROFILE_UNSUPPORTED", "/input_schema", "Use the manual file input."
@@ -375,7 +380,7 @@ def _report_issues(definition: JsonObject, context: PlanningContext) -> tuple[Va
         node = by_id[current]
         expected_inputs: JsonObject = {}
         if node["type"] in sources and previous is None:
-            expected_inputs = {"artifact_id": {"source": "input", "pointer": "/sales_file"}}
+            expected_inputs = {"artifact_id": {"source": "input", "pointer": f"/{file_input}"}}
         elif previous is not None:
             reference = {"source": "node", "node_id": previous["id"]}
             if (

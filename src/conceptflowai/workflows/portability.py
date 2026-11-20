@@ -208,22 +208,22 @@ def report_editor_ready(definition: JsonObject) -> bool:
     if not isinstance(schema, dict):
         return False
     properties = schema.get("properties", {})
-    if not isinstance(properties, dict) or set(properties) != {"sales_file"}:
+    if not isinstance(properties, dict) or set(properties) not in ({"source_file"}, {"sales_file"}):
         return False
-    sales_file = properties["sales_file"]
+    input_name, file_schema = next(iter(properties.items()))
     if (
         schema.get("type") != "object"
-        or not isinstance(sales_file, dict)
-        or sales_file.get("type") != "string"
-        or schema.get("required") != ["sales_file"]
+        or not isinstance(file_schema, dict)
+        or file_schema.get("type") != "string"
+        or schema.get("required") != [input_name]
         or schema.get("additionalProperties") is not False
-        or "const" in sales_file
-        or "enum" in sales_file
+        or "const" in file_schema
+        or "enum" in file_schema
         or definition.get("connection_bindings")
     ):
         return False
     if _input_schema_issues(schema) or not Draft202012Validator(schema).is_valid(
-        {"sales_file": str(_PREVIEW_WORKFLOW_ID)}
+        {input_name: str(_PREVIEW_WORKFLOW_ID)}
     ):
         return False
     nodes = definition.get("nodes", [])
@@ -264,7 +264,7 @@ def report_editor_ready(definition: JsonObject) -> bool:
         or any(node["type"] != "table.aggregate" for node in aggregates)
         or ordered[-2]["type"] != "report.render_pdf"
         or ordered[-1]["type"] != "artifact.output"
-        or ordered[0]["inputs"] != {"artifact_id": {"source": "input", "pointer": "/sales_file"}}
+        or ordered[0]["inputs"] != {"artifact_id": {"source": "input", "pointer": f"/{input_name}"}}
     ):
         return False
     if filtered and linear_execution_issues(definition):

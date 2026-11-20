@@ -292,7 +292,9 @@ describe("explicit saved XLSX report sources", () => {
     const node = createNode("file.read_xlsx", "xlsx");
     expect(node.config.sheet_name).toBe("");
     expect(node.config.header_row).toBe(1);
-    expect(node.inputs).toEqual(golden.nodes[0].inputs);
+    expect(node.inputs).toEqual({
+      artifact_id: { source: "input", pointer: "/source_file" },
+    });
     const graph = xlsxDefinition();
     expect(
       connectionOperations({ ...graph, edges: [] }, "parse", "aggregate"),

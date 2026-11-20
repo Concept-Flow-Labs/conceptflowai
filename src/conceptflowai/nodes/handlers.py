@@ -152,7 +152,7 @@ def render_pdf(
     identifier = io.write(
         "report",
         PDF_MEDIA_TYPE,
-        "sales-report.pdf",
+        "workflow-report.pdf",
         data,
         {
             "kind": "pdf",

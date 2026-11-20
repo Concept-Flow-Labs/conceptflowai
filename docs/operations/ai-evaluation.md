@@ -1,11 +1,11 @@
 # Synthetic AI planning evaluation
 
 `conceptflowai.planning.live_evaluation` evaluates the pinned 100-case synthetic
-planning corpus. It reads that corpus, its legacy synthetic edit fixture and its current example;
-there is no workspace, artifact, database, connector or email access. CSV sample
-rows and expected answers stay outside model requests. Model context contains
-only the case request, column names, optional synthetic draft and installed
-contracts. Evaluation uses the ordinary planner prompt, provider adapter and
+planning corpus. It reads the corpus and the pinned edit fixture. Model requests
+contain the case request, column names and installed contracts. A creation request
+includes the graph schema. An edit request includes the synthetic draft and patch
+schema. CSV rows and expected answers stay with the evaluator. Evaluation uses
+the ordinary planner prompt, provider adapter and
 compiler, then checks the response against the independent case expectations.
 
 The default is a one-case dry run. It writes a new private checkpoint and makes
@@ -128,8 +128,8 @@ corpus/draft pins in the CLI requires reviewing the changed synthetic inputs.
 
 ## Aggregate evaluation inputs
 
-The evaluator checks the fingerprints of `planning_cases.v2.json`, the
-aggregate 1.0.0 editing fixture and the 1.1.0 example before writing a
+The evaluator checks the fingerprints of `planning_cases.v2.json` and the
+aggregate 1.0.0 editing fixture before writing a
 checkpoint or calling a provider. The corpus includes `count_nonempty` cases
 for blank cells, whitespace and zero. The daily ledger and outstanding usage
 reservations apply across corpus versions.

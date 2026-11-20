@@ -199,7 +199,7 @@ describe("review content and safe draft creation", () => {
     expect(html).toContain("region, product, revenue");
     expect(html).toContain("10,000");
     expect(html).toContain("No external service connection required");
-    expect(html).toContain("fresh file");
+    expect(html).toContain("Choose your own source file");
     expect(html).toContain("private, unpublished draft");
     expect(html).toContain("not copied or activated");
     expect(html).toContain("Create editable draft");

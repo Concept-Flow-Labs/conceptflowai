@@ -70,6 +70,7 @@ def upload_workbook(journey: Journey) -> str:
     return artifact_id
 
 
+@pytest.mark.usefixtures("listed_catalog")
 @pytest.mark.parametrize("template,number,identifier,aggregate_version", VERSIONS)
 def test_catalog_copy_explicit_publish_and_new_source_produce_exact_private_pdf(
     journey: Journey,
@@ -143,7 +144,7 @@ def test_catalog_copy_explicit_publish_and_new_source_produce_exact_private_pdf(
     pdf = journey.download(run.json()["outputs"]["report"])
     assert pdf.startswith(b"%PDF-")
     text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
-    for required in ("Sales report", source_name, run_id):
+    for required in ("Workflow report", source_name, run_id):
         assert required in text
     for value in (
         ("0.20",) if template == "csv-sales-totals" else ("9007199254740993.10", "0.30", "-0.10")

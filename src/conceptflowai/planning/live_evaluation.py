@@ -33,9 +33,19 @@ from conceptflowai.planning.domain import (
     compile_candidate,
     model_output_schema,
 )
-from conceptflowai.planning.evaluation import case_context, evaluate_case
+from conceptflowai.planning.evaluation import (
+    EDIT_FIXTURE,
+    HISTORICAL_EDIT_FIXTURE,
+    case_context,
+    evaluate_case,
+)
 from conceptflowai.planning.evaluation_scope import scope_annotation
-from conceptflowai.planning.prompts import catalog_snapshot, prompt_hash, request_for
+from conceptflowai.planning.prompts import (
+    catalog_snapshot,
+    prompt_hash,
+    provider_catalog,
+    request_for,
+)
 from conceptflowai.planning.provider_types import (
     MAX_OUTPUT_BYTES,
     ModelReply,
@@ -48,13 +58,11 @@ from conceptflowai.planning.provider_wire import request_body
 from conceptflowai.planning.service import policy_hash
 from conceptflowai.planning.worker import configured_provider, priced_usage
 from conceptflowai.workflows.documents import PatchRequest, admit_draft, canonical_hash
+from conceptflowai.workflows.validation import workflow_schema
 
 ROOT = Path(__file__).resolve().parents[3]
 DIRECTORY = ROOT / ".cache/planning-evaluation"
 CORPUS = "tests/fixtures/planning_cases.v2.json"
-BASE = "src/conceptflowai/planning/assets/report_example_v1.json"
-EXAMPLE = "src/conceptflowai/planning/assets/report_example_v1_1.json"
-EXAMPLE_HASH = "7e0ec7af2ed349f1bc723a94104c782e117f226da24ceaf872511ad445d977fc"
 CORPUS_HASH = "2b17fd78ab74e68e9218dd678c164e0a87ad50dc01e25512f83967c3ef2f21fa"
 BASE_HASH = "70b882f38596169f39af5844e7232e5fc7bcf9794b1165f8c48d96cec26074fe"
 RESERVE_TOKENS = 40_000
@@ -403,9 +411,9 @@ class BudgetLedger:
         }
 
 
-def _synthetic(root: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+def _synthetic(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     values = []
-    for relative, digest in ((CORPUS, CORPUS_HASH), (BASE, BASE_HASH), (EXAMPLE, EXAMPLE_HASH)):
+    for relative, digest in ((CORPUS, CORPUS_HASH), (EDIT_FIXTURE, BASE_HASH)):
         path = root / relative
         with _directory(path.parent, create=False, private=False) as parent:
             descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent)
@@ -418,14 +426,17 @@ def _synthetic(root: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, An
         if len(raw) > 262_144 or hashlib.sha256(raw).hexdigest() != digest:
             raise EvaluationError("EVAL_SYNTHETIC_PIN_CHANGED")
         values.append(json.loads(raw, object_pairs_hook=_pairs))
-    corpus, base, example = values
+    corpus, base = values
     if (
         corpus.get("synthetic_only") is not True
         or len(corpus.get("cases", [])) != 100
-        or any(case["context"].get("base_fixture") not in (None, BASE) for case in corpus["cases"])
+        or any(
+            case["context"].get("base_fixture") not in (None, HISTORICAL_EDIT_FIXTURE)
+            for case in corpus["cases"]
+        )
     ):
         raise EvaluationError("EVAL_CORPUS_INVALID")
-    return corpus, base, example
+    return corpus, base
 
 
 def _policy(
@@ -506,7 +517,7 @@ def evaluate_live(
     """Only this explicit execution boundary can call a configured provider."""
     if output.absolute() == ledger_path.absolute():
         raise EvaluationError("EVAL_PATH_INVALID")
-    corpus, base, example = _synthetic(root)
+    corpus, base = _synthetic(root)
     cases = corpus["cases"][limits.start_at : limits.start_at + limits.max_cases]
     provider_policy, model = _policy(settings, provider_id, model_id)
     implementations = installed_kernel().installed_implementations()
@@ -529,7 +540,6 @@ def evaluate_live(
         "corpus_schema_version": corpus["schema_version"],
         "scope_annotation": scope_annotation(corpus["cases"]),
         "base_fixture_hash": BASE_HASH,
-        "example_fixture_hash": EXAMPLE_HASH,
         "model_policy_hash": policy_hash(provider_policy, model),
         "limits": asdict(limits),
         "selected_case_ids": [case["id"] for case in cases],
@@ -598,7 +608,16 @@ def evaluate_live(
                         payload, provider_policy, model_id, settings, repairs
                     )
                     packet = json.loads(request.messages[0].content)
-                    if packet.get("example_graph", example) != example:
+                    expected_packet = {
+                        "user_request": case["prompt"],
+                        "data_context": payload["context"],
+                        "installed_catalog": provider_catalog(catalog),
+                    }
+                    if context.definition is None:
+                        expected_packet["graph_schema"] = workflow_schema()
+                    else:
+                        expected_packet["patch_schema"] = payload["patch_schema"]
+                    if packet != expected_packet:
                         raise EvaluationError("EVAL_SYNTHETIC_PIN_CHANGED")
                     try:
                         reservation = ledger.reserve()

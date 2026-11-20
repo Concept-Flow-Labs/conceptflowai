@@ -30,7 +30,7 @@ describe("graph configuration form", () => {
     expect(() => nodeConfigChanges(node.type, form, "1.0.0")).toThrow(
       "Enable whole-file totals",
     );
-    expect(node.config.group_by).toEqual(["region"]);
+    expect(node.config.group_by).toEqual([]);
   });
   it("rejects a cleared grouped-mode input instead of silently treating it as whole-file totals", () => {
     const node = createNode("table.aggregate", "metrics");
@@ -92,6 +92,7 @@ describe("graph configuration form", () => {
     const node = createNode("table.aggregate", "second");
     const form = {
       ...nodeConfigForm(node),
+      groupingMode: "groups" as const,
       groupBy: "department, currency",
       metrics: [
         {
@@ -107,7 +108,7 @@ describe("graph configuration form", () => {
         { column: "subtotal", operation: "sum", output: "grand_total" },
       ],
     });
-    expect(node.config.group_by).toEqual(["region"]);
+    expect(node.config.group_by).toEqual([]);
   });
   it.each(["", "1.5", "1e3", "Infinity", "10001"])(
     "rejects invalid CSV row limit %s before JSON serialization",
@@ -122,9 +123,11 @@ describe("graph configuration form", () => {
     },
   );
   it("locks native controls during save and explains the fixed PDF column bound", () => {
+    const node = createNode("table.aggregate", "metrics");
+    node.config.group_by = ["department"];
     const html = renderToStaticMarkup(
       <NodeConfigEditor
-        node={createNode("table.aggregate", "metrics")}
+        node={node}
         disabled
         onApply={vi.fn()}
         onDirty={vi.fn()}

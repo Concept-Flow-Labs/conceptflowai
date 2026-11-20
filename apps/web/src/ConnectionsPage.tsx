@@ -660,7 +660,7 @@ function ConnectionDetail({ connectionId }: { connectionId: string }) {
         }
       >
         Source imports are deliberate, bounded operations. Review the exact
-        scope before activation; importing and reporting remain separate.
+        scope before activation. Files are enrolled for later runs.
       </PageHeading>
       {!enabled && <ConnectionsUnavailable enabled={false} />}
       <ErrorNotice error={connection.error} />
@@ -752,7 +752,7 @@ function ConnectionDetail({ connectionId }: { connectionId: string }) {
         <p>
           Read up to {record.max_messages_per_import} messages within this
           grant's byte and request budgets. Only validated compatible
-          attachments are enrolled. This does not run a report or send email.
+          attachments are enrolled for later runs.
         </p>
         {record.start_mode === "new_only" && (
           <p className="field-help">

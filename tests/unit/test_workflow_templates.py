@@ -37,6 +37,7 @@ def catalog(implementations: dict[tuple[str, str], InstalledImplementation]) -> 
     return TemplateCatalog(implementations)
 
 
+@pytest.mark.usefixtures("listed_catalog")
 def test_catalog_keeps_four_stable_versions_and_current_per_template(
     catalog: TemplateCatalog,
 ) -> None:
@@ -64,6 +65,7 @@ def test_catalog_keeps_four_stable_versions_and_current_per_template(
 
 
 @pytest.mark.parametrize("version_id", [CSV_LEGACY, CSV_CURRENT, XLSX, TOTALS])
+@pytest.mark.usefixtures("listed_catalog")
 def test_list_and_detail_are_identical_typed_safe_metadata(
     catalog: TemplateCatalog, version_id: UUID
 ) -> None:
@@ -122,6 +124,7 @@ def test_prepared_versions_retain_exact_recipe_settings_and_safe_placeholder(
     assert definition["policy"]["max_external_actions"] == 0
 
 
+@pytest.mark.usefixtures("listed_catalog")
 def test_mutable_views_and_prepared_definitions_are_detached(catalog: TemplateCatalog) -> None:
     original = catalog.version(CSV_CURRENT)
     mutated = catalog.list_versions()[1]
@@ -137,6 +140,7 @@ def test_mutable_views_and_prepared_definitions_are_detached(catalog: TemplateCa
     assert catalog.prepare(CSV_CURRENT, original.document_hash).required_inputs == ["sales_file"]
 
 
+@pytest.mark.usefixtures("listed_catalog")
 def test_empty_registry_never_advertises_readiness_but_allows_a_setup_copy() -> None:
     catalog = TemplateCatalog()
     for version in catalog.list_versions():
@@ -153,6 +157,7 @@ def test_empty_registry_never_advertises_readiness_but_allows_a_setup_copy() -> 
 
 
 @pytest.mark.parametrize("missing", [("file.read_xlsx", "1.0.0"), ("table.aggregate", "1.1.0")])
+@pytest.mark.usefixtures("listed_catalog")
 def test_current_compatibility_depends_on_exact_installed_versions(
     implementations: dict[tuple[str, str], InstalledImplementation], missing: tuple[str, str]
 ) -> None:
@@ -166,6 +171,7 @@ def test_current_compatibility_depends_on_exact_installed_versions(
     )
 
 
+@pytest.mark.usefixtures("listed_catalog")
 def test_bad_implementation_or_missing_pdf_asset_is_not_ready(
     implementations: dict[tuple[str, str], InstalledImplementation],
 ) -> None:
@@ -327,6 +333,7 @@ def changed_index(monkeypatch: pytest.MonkeyPatch, change: Any) -> None:
         lambda x: x["versions"][0]["node_dependencies"][0].update(contract_digest="a" * 64),
     ],
 )
+@pytest.mark.usefixtures("listed_catalog")
 def test_inconsistent_installed_catalog_records_fail_closed(
     monkeypatch: pytest.MonkeyPatch,
     change: Any,
@@ -367,6 +374,29 @@ def test_independent_sanitization_cannot_silently_rewrite_an_installed_recipe(
     with pytest.raises(WorkflowDocumentError) as error:
         TemplateCatalog().version(CSV_LEGACY)
     assert error.value.code == "TEMPLATE_CATALOG_UNAVAILABLE"
+
+
+def test_default_catalog_omits_unlisted_versions_but_honors_saved_references(
+    catalog: TemplateCatalog,
+) -> None:
+    assert catalog.list_versions() == []
+    selected = catalog.version(CSV_CURRENT)
+    assert (
+        catalog.prepare(CSV_CURRENT, selected.document_hash).package_hash == selected.document_hash
+    )
+
+
+def test_discovery_only_returns_listed_versions(
+    catalog: TemplateCatalog,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    changed_index(monkeypatch, lambda index: index["versions"][1].update(listed=True))
+    assert [item.template_version_id for item in catalog.list_versions()] == [CSV_CURRENT]
+
+
+def test_empty_catalog_is_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    changed_index(monkeypatch, lambda index: index["versions"].clear())
+    assert TemplateCatalog().list_versions() == []
 
 
 def test_catalog_never_dispatches_newer_recipes_for_legacy_ids(catalog: TemplateCatalog) -> None:
