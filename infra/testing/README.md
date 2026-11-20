@@ -3,8 +3,7 @@
 This harness prepares a fresh Linux PostgreSQL/Redis/Silo integration environment.
 It never connects to the development PostgreSQL port `55432`, reads local `.env`
 files, mounts project volumes, provisions the development scheduler role, or
-enables development access. **Approval for development scheduler setup remains
-pending and separate.** Running this harness requires operator review and approval.
+enables development access. Running this harness requires operator review and approval.
 
 Preview the resource plan without accessing Docker:
 

@@ -66,6 +66,7 @@ packages = ["src/conceptflowai"]
 exclude = ["/PROGRESS.md", "/PROJECT_SPEC.md", "**/.env", "**/.env.*", "**/.envrc", "**/*.capability", "**/.secrets/**", "**/.conceptflowai/**"]
 
 [tool.hatch.build.targets.sdist.force-include]
+"packages/workflow-schema/README.md" = "packages/workflow-schema/README.md"
 "packages/workflow-schema/workflow.schema.json" = "packages/workflow-schema/workflow.schema.json"
 "packages/node-manifests/manifests.json" = "packages/node-manifests/manifests.json"
 

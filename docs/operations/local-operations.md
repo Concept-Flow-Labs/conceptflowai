@@ -97,11 +97,40 @@ Do not run the operator against the development workspace merely to test it.
 
 Keep restored deployments paused until the old deployment is fenced, latest
 external erasure/revocation journals are replayed, external outcomes reconciled
-and queued work reviewed. Follow the [isolated restore proof](restore-proof.md).
-`make restore-drill` previews that disposable proof; explicit
-`RESTORE_ARGS=--execute` runs it. `make backup-check BACKUP_MANIFEST=/absolute/path`
-validates local manifest/archive integrity and freshness while retaining unproved
-recovery gates. A hash match is not proof of key recovery, PITR or production RPO.
+and queued work reviewed. To check a local backup's manifest, archive integrity
+and freshness, run `make backup-check BACKUP_MANIFEST=/absolute/path`.
+
+### Synthetic restore drill
+
+Run `make restore-drill` to preview the PostgreSQL and Silo recovery test offline.
+Execution uses the local API image and the pinned PostgreSQL and Silo images
+already present on the host. Coordinate with other Docker test jobs, review the
+preview, then run one of these commands from the repository root.
+
+```sh
+make restore-drill RESTORE_ARGS=--execute
+# To run the same drill with its integration test assertions:
+CFA_METADATA_RESTORE=1 uv run --locked pytest tests/integration/test_metadata_restore.py
+```
+
+The drill creates synthetic users, a private CSV, a published workflow and a
+queued run in UUID-labelled containers and volumes on an isolated loopback
+network. It captures a PostgreSQL dump and a stopped Silo volume, then restores
+both into fresh volumes. It verifies restricted roles and cross-tenant access
+controls, publication and retention pins, and the owner's ability to download an
+older object version by its original ID despite a newer delete marker.
+
+The target API and workers stay stopped, its grants stay paused and the queued
+run stays unexecuted. The drill verifies a separately held journal watermark and
+replays a deletion recorded after the snapshot through the restricted operator
+API. It checks that repeating replay preserves the fence and the retention pin.
+
+The drill records the image IDs, source fingerprints, verification results and
+cleanup status in a mode-0600 receipt under `/private/tmp`. Cleanup covers
+only the labelled test resources. The receipt always reports
+`promotion_allowed=false`. Production recovery also requires key recovery,
+latest journal and provider reconciliation, old-deployment fencing and measured
+recovery time and data-loss limits.
 
 ## Local acceptance and release limits
 

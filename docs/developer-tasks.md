@@ -533,7 +533,7 @@ explicitly saved values as described in [JSON starts](workflows.md#start-from-a-
 reviewed TLS endpoint/account/folder policy in API and worker, then grant explicit
 user consent. Existing-message intake and polling each need their own review.
 The adapter never changes/deletes messages. See [ADR-010](adr/0010-recurrence-and-fresh-inputs.md),
-[web controls](../apps/web/README.md) and [worker recovery](operations/local-operations.md#work-does-not-advance).
+[mailbox setup](workflows.md#connect-a-mailbox) and [worker recovery](operations/local-operations.md#work-does-not-advance).
 
 ### Files, versions and API contracts
 
@@ -618,10 +618,9 @@ own credentials. Infrastructure image tags are pinned; release digest pinning
 and hosted deployment remain release work. Native wheel packaging is available
 through `make package`. Dedicated browser-test,
 AI evaluation and local backup/restore checks are documented separately. The
-[synthetic restore proof](operations/restore-proof.md) checks paired metadata
-and native object recovery in disposable fixtures; it never authorizes promotion.
+[synthetic restore drill](operations/local-operations.md#synthetic-restore-drill) checks
+database metadata and versioned objects together in disposable fixtures.
 The [local operations runbook](operations/local-operations.md) covers safe
 triage, worker recovery, uncertain outcomes and the remaining hosted-release gates.
 See the [local release profile](operations/local-release.md) for supported
-versions, feature flags, upgrade limits and packaged third-party notices, and the
-[developer task guide](developer-tasks.md) for targeted verification commands.
+versions, feature flags, upgrade limits and packaged third-party notices.

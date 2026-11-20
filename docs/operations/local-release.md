@@ -214,8 +214,8 @@ Prefer a reviewed forward fix after new data has been accepted. There is no
 general automatic downgrade path: several downgrades intentionally refuse while
 their feature rows exist. Never truncate those rows, disable triggers or change
 publication/input pins to force rollback. An older executable may also reject a
-newer schema. Restore is a separate paused procedure with external journal replay
-and uncertain-effect reconciliation; see the [restore proof](restore-proof.md).
+newer schema. Restore keeps the deployment paused for external journal replay
+and reconciliation of uncertain effects. [Synthetic restore drill](local-operations.md#synthetic-restore-drill)
 
 Published implementation hashes are immutable. A code change can require explicit
 new publication, schedule activation or provider/grant review. A rollback cannot

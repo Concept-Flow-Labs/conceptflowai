@@ -164,6 +164,10 @@ to configure and connect the installed steps.
    computed metrics and choose **Download PDF**. **Cancel run** requests
    cancellation; completed steps remain in history.
 
+To revisit a run, open **Run history** and select its workflow. The picker lists
+up to 100 workflows and shows up to 100 runs for the selected workflow. You can
+also return to a specific run using its saved URL while signed in.
+
 The report page also provides quick settings. For XLSX, change **Source format**
 to **Excel workbook (.xlsx)**, enter **Exact worksheet name** and **Header row
 (1–20)**, then choose **Save changes** and publish the changed draft. Uploading an
@@ -271,8 +275,11 @@ belong in private operator configuration, never in the browser. See
 When email is configured and your account address is verified, open a successful
 PDF run and choose **Send report · review message**. Review the exact sender, your recipient
 address, subject, message and application link, then approve it explicitly.
-Where available, a separately reviewed standing authorization can cover a bounded
-number of future notices for one specific published revision and sender.
+For recurring notices, open **Delivery authorizations** on the saved workflow.
+Review the published revision, sender, recipient and message template. Set an
+expiry and send limits, then choose **Grant standing authorization**. Select
+that authorization when preparing each matching notice. You can revoke it from
+the same page.
 
 The standalone account has no verified address. Email notices require a verified account in the server setup.
 
@@ -353,12 +360,15 @@ schema, timer inputs or recurrence, create and review a replacement trigger.
 
 When enabled, **Workspace tools → Mailbox connections** lets you review a grant for an operator-approved
 IMAP account and folder. Review the exact account, folder, file format and
-collection before activating it. Importing messages that already exist requires
-separate consent. Request a manual import, or explicitly review and enable a
-polling interval if offered.
+collection before activating it. With **New messages only**, the first import
+records the mailbox's starting point. Later imports pick up new arrivals.
+Importing existing messages requires separate consent. Use **Start import**
+for a manual read. If you enable polling, the first poll is due immediately
+upon activation. Manual imports and polling share a daily request allowance.
 
 CSV/XLSX attachments go through the same private validation before collection
-enrollment. Source receipts deduplicate imports across reconnects. Inspect import
+enrollment. An active schedule can consume newly enrolled files. Source
+receipts deduplicate imports across reconnects. Inspect import
 history before a linked manual retry; pause or permanently revoke the grant when
 it is no longer needed. The adapter uses TLS and does not change/delete mailbox
 messages or send mail. No real mailbox is configured in the supplied checkout.
@@ -404,7 +414,9 @@ is admission accounting, not a provider invoice. Daily limits use UTC. Review th
 provider policy and current budget before testing live calls; do not reset the
 ledger to bypass a limit.
 
-**Notifications** shows your private failure/attention notices. Feature controls
+**Notifications** shows up to 100 of your failure and attention notices from
+the past 30 days. Mark a notice as read to acknowledge it. Open the related
+operation to investigate or resolve it. Feature controls
 and navigation depend on your permissions and the operator's configuration.
 Open **Workspace tools → Workspace deletion** as the owner to review a deletion request.
 The [workspace-erasure runbook](operations/workspace-erasure.md) covers the request and recovery process.

@@ -91,5 +91,5 @@ purge afterward, including resurrected old versions and markers. Reconcile
 provider revocations and unknown effects before any promotion.
 
 Backup retention, encryption-key recovery, external provider deletion and hosted
-recovery objectives remain separate responsibilities. The [restore proof](restore-proof.md)
-records synthetic recovery evidence and its remaining promotion gates.
+recovery objectives remain separate responsibilities. The runbook explains which
+replay and access checks the local fixture verifies. [Synthetic restore drill](local-operations.md#synthetic-restore-drill)
