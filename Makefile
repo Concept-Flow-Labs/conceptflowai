@@ -27,7 +27,7 @@ RESTORE_ARGS ?=
 help:
 	@printf '%s\n' \
 	  'bootstrap         Install locked Python and Node dependencies (requires uv/pnpm)' \
-	  'env-init          Create missing core private env files; preserve existing files (ENV_SERVICES selects optional services)' \
+	  'env-init          Server setup: create missing role env files; preserve existing files (ENV_SERVICES selects services)' \
 	  'dev-up/dev-down   Start/stop PostgreSQL, Redis and private object storage; retain data' \
 	  'objectstore-up    Start and provision the versioned private object store' \
 	  'identity-up       Start dependencies and the optional local Keycloak provider' \
