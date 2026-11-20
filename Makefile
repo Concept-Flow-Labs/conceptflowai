@@ -17,7 +17,7 @@ export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 .PHONY: python-sandbox-build python-sandbox-broker
 .PHONY: plan-integration-isolated test-integration-isolated test-integration-harness
 .PHONY: operations-help
-.PHONY: package standalone
+.PHONY: package standalone help-dev
 .PHONY: eval-ai-fixtures eval-ai-live backup-check restore-drill
 AI_PROVIDER ?= openai
 AI_MODEL ?= gpt-6-luna
@@ -25,6 +25,13 @@ AI_EVAL_ARGS ?=
 RESTORE_ARGS ?=
 
 help:
+	@printf '%s\n' \
+	  'Start the installed app: conceptflowai' \
+	  'Keep the terminal open while you use the browser. Press Ctrl+C to stop.' \
+	  'For installation and your first workflow, see README.md.' \
+	  'For build, test and server commands, run make help-dev.'
+
+help-dev:
 	@printf '%s\n' \
 	  'bootstrap         Install locked Python and Node dependencies (requires uv/pnpm)' \
 	  'env-init          Server setup: create missing role env files; preserve existing files (ENV_SERVICES selects services)' \
@@ -83,12 +90,12 @@ help:
 bootstrap: bootstrap-python bootstrap-node
 
 bootstrap-python:
-	@command -v $(UV) >/dev/null || { printf '%s\n' 'Install uv as documented in README.md, then retry make bootstrap.' >&2; exit 1; }
+	@command -v $(UV) >/dev/null || { printf '%s\n' 'Install uv as documented in docs/developer-tasks.md, then retry make bootstrap.' >&2; exit 1; }
 	$(UV) sync --locked
 
 bootstrap-node:
-	@command -v node >/dev/null || { printf '%s\n' 'Install Node.js 22.15.0 as documented in README.md.' >&2; exit 1; }
-	@command -v $(PNPM) >/dev/null || { printf '%s\n' 'Install pnpm 10.11.0 as documented in README.md.' >&2; exit 1; }
+	@command -v node >/dev/null || { printf '%s\n' 'Install Node.js 22.15.0 as documented in docs/developer-tasks.md.' >&2; exit 1; }
+	@command -v $(PNPM) >/dev/null || { printf '%s\n' 'Install pnpm 10.11.0 as documented in docs/developer-tasks.md.' >&2; exit 1; }
 	$(PNPM) install --frozen-lockfile
 
 env-init:
@@ -144,7 +151,7 @@ python-sandbox-build:
 	$(DOCKER) build -f infra/images/python-function.Dockerfile -t "$(SANDBOX_IMAGE_TAG)" .
 
 python-sandbox-broker:
-	@test -n "$(SANDBOX_IMAGE_ID)" || { printf '%s\n' 'Set SANDBOX_IMAGE_ID to the reviewed sha256 image ID; see README.md.' >&2; exit 1; }
+	@test -n "$(SANDBOX_IMAGE_ID)" || { printf '%s\n' 'Set SANDBOX_IMAGE_ID to the reviewed sha256 image ID; see docs/developer-tasks.md.' >&2; exit 1; }
 	$(UV) run --locked python -c 'from pathlib import Path; import sys; Path(sys.argv[1]).mkdir(mode=0o700, exist_ok=True)' "$(SANDBOX_DIRECTORY)"
 	$(UV) run --locked python -m conceptflowai.sandbox.broker --socket "$(SANDBOX_DIRECTORY)/runner.sock" --image "$(SANDBOX_IMAGE_ID)" --docker-host "$(SANDBOX_DOCKER_HOST)" --docker "$(SANDBOX_DOCKER_BINARY)"
 

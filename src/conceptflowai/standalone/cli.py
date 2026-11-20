@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import json
 import os
+import shlex
 import signal
 import socket
 import subprocess
@@ -54,6 +56,13 @@ def _home(value: str | None) -> Path:
     if path.is_symlink():
         raise StandaloneError("STANDALONE_DIRECTORY_INVALID")
     return path.absolute().resolve()
+
+
+def _local_command(home: Path, *options: str) -> str:
+    arguments = ["conceptflowai", *options]
+    if home != Path.home().resolve() / ".conceptflowai":
+        arguments.extend(["--home", str(home)])
+    return shlex.join(arguments)
 
 
 def _status(installation: Installation, *, required: bool = False) -> dict[str, Any] | None:
@@ -246,6 +255,8 @@ def standalone(
     web_directory()
     postgres_binaries()
     with installation_lock(home):
+        if not json_output:
+            print("Starting ConceptFlowAI…", flush=True)
         return _run_locked(home, port, python_mode, open_browser, json_output)
 
 
@@ -271,7 +282,12 @@ def _run_locked(
     try:
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind(("127.0.0.1", port))
+        try:
+            listener.bind(("127.0.0.1", port))
+        except OSError as error:
+            if port and error.errno == errno.EADDRINUSE:
+                raise StandaloneError("STANDALONE_PORT_IN_USE") from None
+            raise
         listener.listen(128)
         selected_port = listener.getsockname()[1]
         installation, created = initialize(home)
@@ -360,22 +376,22 @@ def _run_locked(
                 flush=True,
             )
         else:
-            print("ConceptFlowAI is ready: " + status["url"], flush=True)
-            print("Private data: " + str(home), flush=True)
-            print("Local username: " + DEFAULT_USERNAME, flush=True)
+            print("Open ConceptFlowAI at " + status["url"], flush=True)
             if created:
-                print(
-                    "Local owner password: " + read_json(home / "login.json")["password"],
-                    flush=True,
-                )
+                print("Username: " + DEFAULT_USERNAME, flush=True)
+                print("Password: " + read_json(home / "login.json")["password"], flush=True)
             else:
-                print("Local password: run conceptflowai login --home " + str(home), flush=True)
-            if not native_ready:
                 print(
-                    "Native Python confinement unavailable; run conceptflowai doctor. "
-                    "Unrestricted execution is disabled.",
+                    "For your sign-in details, run " + _local_command(home, "login"),
                     flush=True,
                 )
+            if python_mode == "auto" and not native_ready:
+                print(
+                    "Python function steps are unavailable on this computer. "
+                    "Run conceptflowai doctor for details.",
+                    flush=True,
+                )
+            print("Keep this terminal open while using the app. Press Ctrl+C to stop.", flush=True)
         if open_browser:
             with contextlib.suppress(Exception):
                 webbrowser.open(status["url"])
@@ -405,15 +421,18 @@ def _run_locked(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="conceptflowai",
-        description="Start the complete local workflow application without Docker.",
-        epilog="Run conceptflowai with no arguments to start. "
-        "For startup options, run conceptflowai standalone --help.",
+        usage="conceptflowai [command]",
+        description="Run conceptflowai to open your workflow editor in a browser.",
     )
     parser.add_argument("--version", action="version", version=__version__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    start = commands.add_parser(
-        "standalone", help="Initialize/resume and start every local component"
+    commands = parser.add_subparsers(
+        dest="command",
+        required=True,
+        prog="conceptflowai",
+        title="Commands",
+        metavar="{login,status,stop}",
     )
+    start = commands.add_parser("standalone", description="Start the app with custom options.")
     start.add_argument("--home")
     start.add_argument(
         "--port", type=int, default=8000, help="localhost port; 0 selects an available port"
@@ -423,15 +442,18 @@ def main(argv: list[str] | None = None) -> int:
     start.add_argument(
         "--json", action="store_true", help="Print safe startup metadata without the password"
     )
-    for command, help_text in (
-        ("status", "Inspect the owned local installation"),
-        ("stop", "Stop only its owned launcher and workers"),
-        ("doctor", "Check native dependencies and package resources"),
-        ("login", "Show this installation's local username and password"),
-        ("config", "Show the private user configuration file path"),
+    for command, description in (
+        ("login", "Show your username and password"),
+        ("status", "Show whether the app is running and where to open it"),
+        ("stop", "Stop the app and keep your saved work"),
     ):
-        selected = commands.add_parser(command, help=help_text)
+        selected = commands.add_parser(command, help=description, description=description)
         selected.add_argument("--home")
+    for command, description in (
+        ("doctor", "Check the installation and Python function support"),
+        ("config", "Show the path to the configuration file"),
+    ):
+        commands.add_parser(command, description=description).add_argument("--home")
     arguments = list(sys.argv[1:] if argv is None else argv)
     if (
         not arguments
@@ -467,6 +489,16 @@ def main(argv: list[str] | None = None) -> int:
                 result["installation"] = str(installation.id)
             print(json.dumps(result, sort_keys=True))
             return 0
+        if args.command in {"status", "login"}:
+            try:
+                home.lstat()
+            except FileNotFoundError:
+                print(
+                    "This workspace has not been started yet (STANDALONE_DIRECTORY_INVALID).\n"
+                    "To start it, run " + _local_command(home),
+                    file=sys.stderr,
+                )
+                return 2
         installation = Installation.load(home)
         if args.command == "config":
             print(home / "config.json")
@@ -482,21 +514,22 @@ def main(argv: list[str] | None = None) -> int:
             else None
         )
         if args.command == "status":
-            if running is not None:
-                assert value is not None
-            print(
-                json.dumps(
-                    {
-                        "state": value["state"]
-                        if running is not None and value is not None
-                        else "stopped",
-                        "url": value["url"] if running is not None and value is not None else None,
-                        "home": str(home),
-                        "version": __version__,
-                    },
-                    sort_keys=True,
+            live = value if running is not None else None
+            state = live["state"] if live else "stopped"
+            url = live["url"] if live else None
+            if sys.stdout.isatty():
+                print(
+                    f"Open ConceptFlowAI at {url}"
+                    if state == "ready"
+                    else f"ConceptFlowAI is {state}."
                 )
-            )
+            else:
+                print(
+                    json.dumps(
+                        {"state": state, "url": url, "home": str(home), "version": __version__},
+                        sort_keys=True,
+                    )
+                )
             return 0
         if running is None:
             print("This local installation is stopped.")
@@ -509,7 +542,27 @@ def main(argv: list[str] | None = None) -> int:
         print("Stopped the owned local installation; data is retained.")
         return 0
     except (StandaloneError, NativePostgresError) as error:
-        print(error.code + ". Review the local profile and its private logs.", file=sys.stderr)
+        if error.code == "STANDALONE_ALREADY_RUNNING":
+            print(
+                f"ConceptFlowAI is already running ({error.code}).\n"
+                "To find its address, run " + _local_command(home, "status"),
+                file=sys.stderr,
+            )
+        elif error.code == "STANDALONE_PORT_IN_USE":
+            retry_options = ["--port", "0"]
+            if args.python != "auto":
+                retry_options.extend(["--python", args.python])
+            if args.no_browser:
+                retry_options.append("--no-browser")
+            if args.json:
+                retry_options.append("--json")
+            print(
+                f"Port {args.port} is already in use ({error.code}).\n"
+                "To start on an available port, run " + _local_command(home, *retry_options),
+                file=sys.stderr,
+            )
+        else:
+            print(error.code + ". Review the local profile and its private logs.", file=sys.stderr)
         return 2
     except (ValidationError, ValueError, OSError, psutil.Error):
         print(

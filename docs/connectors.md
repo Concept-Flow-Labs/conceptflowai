@@ -11,8 +11,7 @@ configuration and verification.
 These connectors use typed JSON workflows. They can be combined with isolated
 Python steps; they cannot be inserted into the file-to-PDF report profile. An
 external service account, operator policy and active account grant are required.
-The existing **Connections** page remains the separate read-only IMAP attachment
-import service.
+To import IMAP attachments, open **Workspace tools → Mailbox connections**.
 
 ## Use an account in a workflow
 

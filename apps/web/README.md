@@ -8,6 +8,11 @@ AI planning is available when the operator configures an enabled model provider.
 Email requires an operator-configured verified sender. An actual run remains the
 evidence for successful execution.
 
+The sidebar shows the current workspace name. If your account has access to
+several workspaces, select a name to switch. Use **Workflows**, **Templates**
+and **Run history** for everyday work. Expand **Workspace tools** for account
+and workspace management.
+
 Choose **Describe a workflow** in the library or **Suggest saved-draft changes**
 from an unchanged saved report. Select a configured provider/model, describe the
 outcome and optionally attach a validated private CSV or XLSX workbook for column-name context.
@@ -40,7 +45,7 @@ create a schedule or authorize a changed workflow/address. Existing grants remai
 visible and revocable if provider setup is later disabled. Missing setup is shown
 without an enabled sending action.
 
-**Usage** is available to workspace owners, admins and builders. It shows current
+Under **Workspace tools**, **Usage** is available to workspace owners, admins and builders. It shows current
 run concurrency, daily planning and delivery allowances, active reservations and
 accounted usage using the server's authoritative remaining values. Daily windows
 reset at the displayed UTC instant. Private file storage is an observed account
@@ -73,7 +78,7 @@ release controls. Resuming a collection does not reactivate schedules. Queue and
 occurrence histories use stable cursor pagination; refresh preserves visible
 assignments. The initial collection/schedule lists are bounded to 100 records.
 
-**Connections** is available to owners, admins and builders. Choose an
+Under **Workspace tools**, **Mailbox connections** is available to owners, admins and builders. Choose an
 operator-approved IMAP account/folder and an active input collection you own;
 credentials stay on the server. Prepare a draft grant, then review and explicitly
 activate its exact source identity, credential/policy version, collection policy,
@@ -113,7 +118,8 @@ Related-item links accept only the supported application routes with canonical
 UUIDs; external/provider URLs, queries and malformed targets are never followed.
 These are private in-app notices; the inbox does not initiate email or push sends.
 
-Owner-only **Settings** opens `/app/workspaces/{workspace_id}/deletion`, an
+Under **Workspace tools**, the owner can open **Workspace deletion** at
+`/app/workspaces/{workspace_id}/deletion`. This is an
 independently authenticated plan/status page. It remains addressable by workspace
 reference without requiring workflow/file access or a workspace-list entry.
 The owner reviews observed record counts, active work, uncertain external effects,

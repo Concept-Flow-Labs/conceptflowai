@@ -1,5 +1,8 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
+import { App } from "./App";
 import { AppFooter, MobileMenuToggle, Status } from "./ui";
 
 describe("compact navigation controls", () => {
@@ -25,6 +28,114 @@ describe("compact navigation controls", () => {
     expect(html).toContain('href="/app/assets/THIRD_PARTY_NOTICES.txt"');
     expect(html).toContain("Open-source notices");
     expect(html).not.toContain('target="_blank"');
+  });
+});
+
+function renderSidebar(
+  role = "owner",
+  names = ["Local workspace"],
+  route = "/app/workflows",
+) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(["session"], {
+    user_id: "member",
+    csrf_token: "fixture",
+  });
+  client.setQueryData(["capabilities"], {
+    features: { connections: false, ai_planning: false },
+    model_providers: [],
+  });
+  client.setQueryData(
+    ["workspaces", "member"],
+    names.map((name, index) => ({ id: `w${index}`, name, role })),
+  );
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[route]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  client.clear();
+  return html.match(/<aside\b[^>]*>[\s\S]*?<\/aside>/)?.[0] ?? "";
+}
+
+describe("workspace sidebar", () => {
+  it("shows a single workspace as text and multiple workspaces in a labeled picker", () => {
+    const single = renderSidebar();
+    expect(single).toContain("<strong>Local workspace</strong>");
+    expect(single).not.toContain("<select");
+    const multiple = renderSidebar("admin", ["Team A", "Team B"]);
+    expect(multiple).toContain('<label for="workspace">Workspace</label>');
+    expect(multiple).toContain('<select id="workspace">');
+    expect(multiple).toMatch(/<option[^>]*selected=""[^>]*>Team A<\/option>/);
+    expect(multiple).toContain('<option value="w1">Team B</option>');
+  });
+
+  it("keeps workflow links visible and groups administration behind a native disclosure", () => {
+    const sidebar = renderSidebar();
+    const [mainLinks, tools] = sidebar.split(
+      '<details class="workspace-tools">',
+    );
+    for (const route of [
+      "workflows",
+      "templates",
+      "runs",
+      "notifications",
+      "connectors",
+      "inputs",
+      "schedules",
+    ]) {
+      expect(mainLinks).toContain(`href="/app/${route}"`);
+    }
+    expect(mainLinks).not.toContain('href="/app/usage"');
+    expect(tools).toContain(
+      '<summary class="nav-item">Workspace tools</summary>',
+    );
+    expect(tools).toMatch(/href="\/app\/usage"[^>]*>Usage<\/a>/);
+    expect(tools).toMatch(
+      /href="\/app\/connections"[^>]*>Mailbox connections<\/a>/,
+    );
+    expect(tools).toMatch(
+      /href="\/app\/workspaces\/w0\/deletion"[^>]*>Workspace deletion<\/a>/,
+    );
+  });
+
+  it.each(["admin", "builder"])(
+    "preserves %s access to usage and existing mailbox grants",
+    (role) => {
+      const sidebar = renderSidebar(role);
+      expect(sidebar).toContain("Mailbox connections");
+      expect(sidebar).toContain('href="/app/usage"');
+      expect(sidebar).not.toContain("Workspace deletion");
+    },
+  );
+
+  it.each(["operator", "viewer"])(
+    "omits an empty tools menu for %s",
+    (role) => {
+      const sidebar = renderSidebar(role);
+      expect(sidebar).toContain('href="/app/connectors"');
+      expect(sidebar).not.toContain("workspace-tools");
+      expect(sidebar).not.toContain('href="/app/connections"');
+      expect(sidebar).not.toContain('href="/app/usage"');
+    },
+  );
+
+  it.each([
+    "/app/usage",
+    "/app/connections?replaces=w0",
+    "/app/connections/grant",
+    "/app/connection-imports/job",
+  ])("opens the tools for direct navigation to %s", (route) => {
+    const sidebar = renderSidebar("builder", ["Local"], route);
+    expect(sidebar).toContain('<details class="workspace-tools" open="">');
+    if (route === "/app/usage")
+      expect(sidebar).toMatch(
+        /<a aria-current="page" class="nav-item active" href="\/app\/usage"/,
+      );
   });
 });
 

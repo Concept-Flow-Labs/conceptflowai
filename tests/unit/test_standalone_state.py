@@ -38,6 +38,7 @@ def test_new_installation_is_private_and_resume_preserves_all_credentials(home: 
     assert set(installation.role_passwords) == LOGIN_ROLES
     assert len(set(installation.role_passwords.values())) == len(LOGIN_ROLES)
     assert read_json(home / "login.json") == {"username": "admin", "password": "admin"}
+    assert read_json(home / "config.json") == {"format": "conceptflowai-native-config-v1"}
     assert re.fullmatch(r"[A-Za-z0-9_-]{43}", installation.owner_password)
     assert all(
         re.fullmatch(r"[A-Za-z0-9_-]{43}", password)
@@ -59,6 +60,24 @@ def test_new_installation_is_private_and_resume_preserves_all_credentials(home: 
         *installation.role_passwords.values(),
     ):
         assert secret not in repr(installation)
+
+
+def test_resume_preserves_existing_optional_service_settings(home: Path) -> None:
+    initialize(home)
+    path = home / "config.json"
+    services = {
+        "api": {},
+        "planning": {"planning_enabled": False},
+        "delivery": {},
+        "connections": {},
+        "connectors": {},
+    }
+    write_private(path, {"format": "conceptflowai-native-config-v1", **services})
+    before = path.read_bytes()
+    installation, created = initialize(home)
+    assert not created
+    assert user_configuration(installation) == services
+    assert path.read_bytes() == before
 
 
 def test_database_and_storage_credentials_remain_unique_between_default_logins(

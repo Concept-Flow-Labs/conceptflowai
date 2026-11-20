@@ -266,7 +266,10 @@ function ConnectionsLibrary() {
   if (!allowed) return <ConnectionsRestricted />;
   return (
     <>
-      <PageHeading eyebrow="PRIVATE SOURCE ACCOUNTS" title="Connections">
+      <PageHeading
+        eyebrow="PRIVATE SOURCE ACCOUNTS"
+        title="Mailbox connections"
+      >
         Review an operator-approved IMAP source and its destination collection.
         Creating a grant does not activate it or read mail.
       </PageHeading>

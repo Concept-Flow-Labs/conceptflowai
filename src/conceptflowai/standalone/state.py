@@ -22,6 +22,7 @@ from conceptflowai.standalone.defaults import DEFAULT_PASSWORD, DEFAULT_USERNAME
 from conceptflowai.standalone.postgres import LOGIN_ROLES
 
 FORMAT = "conceptflowai-native-installation-v1"
+CONFIG_FORMAT = "conceptflowai-native-config-v1"
 MAX_CONFIG_BYTES = 1_048_576
 SERVICES = frozenset({"api", "planning", "delivery", "connections", "connectors"})
 MANAGED_SETTINGS = frozenset(
@@ -266,21 +267,14 @@ def initialize(home: Path) -> tuple[Installation, bool]:
         {"username": DEFAULT_USERNAME, "password": password},
         replace=False,
     )
-    write_private(
-        home / "config.json",
-        {
-            "format": "conceptflowai-native-config-v1",
-            **{service: {} for service in sorted(SERVICES)},
-        },
-        replace=False,
-    )
+    write_private(home / "config.json", {"format": CONFIG_FORMAT}, replace=False)
     write_private(home / "installation.json", value, replace=False)
     return Installation.load(home), True
 
 
 def user_configuration(installation: Installation) -> dict[str, dict[str, Any]]:
     value = read_json(installation.home / "config.json")
-    if value.get("format") != "conceptflowai-native-config-v1" or set(value) - {
+    if value.get("format") != CONFIG_FORMAT or set(value) - {
         "format",
         *SERVICES,
     }:

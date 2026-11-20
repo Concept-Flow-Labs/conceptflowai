@@ -379,6 +379,16 @@ fieldset {
   color: var(--ink);
   background: var(--surface);
 }
+.current-workspace {
+  min-width: 0;
+  padding: 0 0.625rem 0.75rem;
+  font-size: 0.8125rem;
+}
+.current-workspace strong {
+  display: block;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
 .sidebar nav {
   display: grid;
   gap: 0.25rem;
@@ -423,6 +433,13 @@ fieldset {
   color: #fff;
   background: var(--rail-active);
   box-shadow: inset 3px 0 var(--accent);
+}
+.workspace-tools > summary {
+  display: list-item;
+  list-style-position: inside;
+}
+.workspace-tools > a {
+  margin-left: 1rem;
 }
 .account {
   display: flex;
@@ -2055,6 +2072,11 @@ tbody tr:last-child td {
   .workspace-picker label {
     display: none;
   }
+  .current-workspace {
+    grid-row: 2;
+    grid-column: 1;
+    padding: 0;
+  }
   .sidebar nav {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2068,6 +2090,9 @@ tbody tr:last-child td {
   }
   .sidebar:not(.nav-open) nav {
     display: none;
+  }
+  .workspace-tools {
+    grid-column: 1 / -1;
   }
   .nav-item {
     padding: 0.5rem;

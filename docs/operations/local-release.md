@@ -9,7 +9,7 @@ checkout alone does not establish installation status.
 
 ## Native wheel installation
 
-The [README standalone instructions](../../README.md#local-setup) describe the
+The [README standalone instructions](../../README.md#install-and-start) describe the
 single-owner local profile: Python 3.13, a complete wheel and
 `conceptflowai`. The bare command initializes or resumes the application and its
 workers; `conceptflowai standalone` remains a launch alias. New installations use
@@ -46,6 +46,87 @@ startup refuses to silently upgrade an existing cluster.
 archive; CI installs the wheel outside the checkout and retains artifacts.
 Publishing to PyPI is a separate authorized release step and has not been
 performed. Keep actual test receipts with the installed wheel hash.
+
+### Launcher commands
+
+```sh
+conceptflowai status
+conceptflowai login                 # show this installation's username and password
+conceptflowai config                # print the private configuration file path
+conceptflowai stop                  # stop this owned installation from another terminal
+conceptflowai doctor
+conceptflowai --port 8080 --no-browser
+conceptflowai --home "$HOME/my-workflows" --port 0 --no-browser
+conceptflowai --python required     # require native confinement to pass
+```
+
+When replacing an earlier local wheel with the same version, activate its virtual
+environment and reinstall the application:
+
+```sh
+python -m pip install --force-reinstall --no-deps /path/to/conceptflowai-0.1.0-py3-none-any.whl
+```
+
+The explicit `conceptflowai standalone` command remains an equivalent launch
+alias. Use the same `--home` with every command for a custom installation.
+`--port 0` selects an available port and prints its URL. Existing directories must be owned
+by you, private (0700), and either empty or initialized by this launcher. The
+launcher refuses an occupied port or a conflicting running installation. It never
+adopts another PostgreSQL cluster or changes the existing server profile's data.
+Run it as your ordinary user, without `sudo`.
+
+### Configure an integration
+
+Core report processing, private files, scheduling, connector catalog and JSON
+triggers start automatically. Python functions start only when the native
+confinement probe succeeds; `--python disabled` explicitly leaves them unavailable.
+AI, outgoing email and IMAP intake stay disabled until configured. They are not
+activated by discovering an API key elsewhere on your computer.
+
+Run `conceptflowai config` to find the installation's private configuration file.
+To turn on AI assistance with the built-in OpenAI policy, add a `planning` section
+next to its existing `format` field. Replace the placeholder with your own key
+and preserve any other integrations you have configured.
+
+```json
+{
+  "format": "conceptflowai-native-config-v1",
+  "planning": {
+    "planning_enabled": true,
+    "openai_api_key": "YOUR_OPENAI_API_KEY"
+  }
+}
+```
+
+For another provider, use `planning_providers` with its exact endpoint, credentials
+and models. The [planning settings](../../infra/env/planning.env.example) list the
+supported providers and fields. In this JSON file, use lower-case setting names.
+Set models, endpoints and budgets for your account; contract-tested adapters do not
+establish live account access. Use the [email](../../infra/env/delivery.env.example),
+[IMAP](../../infra/env/connections.env.example) and
+[connector](../../infra/env/connectors.env.example) examples for their service sections.
+For IMAP and connector policy `owner_user_id`/`workspace_id`, `"local"` selects this
+installation's owner/workspace. A configured connector still needs the normal
+in-app connection grant and explicit approval before a create/update action.
+
+Stop and restart standalone after editing. Keep `config.json` private (0600).
+Shared file/table limits set in `api` are applied consistently to the scanner,
+runtime and optional IMAP worker.
+The launcher validates the settings, creates separate private worker profiles,
+and supplies real provider credentials only to the matching worker. The API gets
+masked policy metadata. Database passwords, storage keys, paths and broker pins
+are managed automatically and cannot be overridden in this user file. Standalone
+reads neither the checkout's `.env` files nor ambient provider settings. Do not
+edit generated `installation.json`, `profiles/` or database files.
+
+The complete installation directory contains credentials and user data. Preserve
+it when resuming; a backup must cover the stopped database and private object files
+together. Files and outputs still follow the configured retention periods. This
+single-owner local profile does not provide a verified email address, so reviewed
+email delivery remains unavailable until a verified identity is provided by the
+server profile. Native Python has no network, credential or host-data access, but
+its resource monitors differ from Docker cgroups. See
+[the native architecture and limits](../adr/0014-native-standalone.md).
 
 ## Server profile: supported versions and deployment shape
 
@@ -165,7 +246,7 @@ Function generation proposes source through the existing planning policy and
 ledger; it does not approve code or establish model quality. The separate Docker
 runner is a local trust boundary, not certification for hostile multi-tenant
 hosting. See [ADR-012](../adr/0012-json-python-workflows.md) and the
-[Python setup](../../README.md#enable-isolated-python-functions).
+[Python setup](../developer-tasks.md#enable-isolated-python-functions).
 
 ## License inventory and reproducible browser notices
 

@@ -50,7 +50,7 @@ code filenames/functions/line numbers.
 
 ## Isolated Python runner recovery
 
-Follow the [broker setup](../../README.md#enable-isolated-python-functions) and
+Follow the [broker setup](../developer-tasks.md#enable-isolated-python-functions) and
 match its immutable image ID in the API/runtime/planning/scheduler profiles that
 participate. Only API/runtime receive the local owner-only socket/capability;
 neither needs Docker authority. Readiness validates actual container confinement

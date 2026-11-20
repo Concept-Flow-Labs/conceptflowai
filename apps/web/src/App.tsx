@@ -15,11 +15,13 @@ import {
 } from "@tanstack/react-query";
 import {
   Link,
+  matchPath,
   Navigate,
   NavLink,
   Outlet,
   Route,
   Routes,
+  useLocation,
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
@@ -310,6 +312,7 @@ export function App() {
 function Shell() {
   const client = useQueryClient();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [workspaceId, setWorkspace] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -415,6 +418,23 @@ function Shell() {
         </Empty>
       </main>
     );
+  const workspaceTools = [
+    { to: "/app/usage", label: "Usage", allowed: canViewUsage(active.role) },
+    {
+      to: "/app/connections",
+      label: "Mailbox connections",
+      allowed: canManageConnections(active.role),
+    },
+    {
+      to: `/app/workspaces/${active.id}/deletion`,
+      label: "Workspace deletion",
+      allowed: canReviewWorkspaceDeletion(active.role),
+    },
+  ].filter((tool) => tool.allowed);
+  const workspaceToolActive =
+    workspaceTools.some((tool) =>
+      matchPath({ path: tool.to, end: false }, pathname),
+    ) || !!matchPath("/app/connection-imports/:jobId", pathname);
   return (
     <Context.Provider
       value={{
@@ -442,24 +462,30 @@ function Shell() {
             buttonRef={menuButton}
             onToggle={() => setMenuOpen((open) => !open)}
           />
-          <div className="workspace-picker">
-            <label htmlFor="workspace">Workspace</label>
-            <select
-              id="workspace"
-              value={active.id}
-              onChange={(event) => {
-                setWorkspace(event.target.value);
-                setMenuOpen(false);
-                navigate("/app/workflows");
-              }}
-            >
-              {workspaces.data?.map((item) => (
-                <option value={item.id} key={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {workspaces.data && workspaces.data.length > 1 ? (
+            <div className="workspace-picker">
+              <label htmlFor="workspace">Workspace</label>
+              <select
+                id="workspace"
+                value={active.id}
+                onChange={(event) => {
+                  setWorkspace(event.target.value);
+                  setMenuOpen(false);
+                  navigate("/app/workflows");
+                }}
+              >
+                {workspaces.data.map((item) => (
+                  <option value={item.id} key={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <p className="current-workspace">
+              <span>Workspace</span> <strong>{active.name}</strong>
+            </p>
+          )}
           <nav
             id="main-navigation"
             aria-label="Main navigation"
@@ -520,16 +546,6 @@ function Shell() {
                 <span aria-hidden="true">✦</span>AI planning
               </NavLink>
             )}
-            {canViewUsage(active.role) && (
-              <NavLink
-                to="/app/usage"
-                className={({ isActive }) =>
-                  isActive ? "nav-item active" : "nav-item"
-                }
-              >
-                <span aria-hidden="true">◴</span>Usage
-              </NavLink>
-            )}
             {canManageRepeating(active.role) && (
               <>
                 <NavLink
@@ -558,25 +574,15 @@ function Shell() {
             >
               <span aria-hidden="true">⌘</span>Connectors
             </NavLink>
-            {canManageConnections(active.role) && (
-              <NavLink
-                to="/app/connections"
-                className={({ isActive }) =>
-                  isActive ? "nav-item active" : "nav-item"
-                }
-              >
-                <span aria-hidden="true">↔</span>Connections
-              </NavLink>
-            )}
-            {canReviewWorkspaceDeletion(active.role) && (
-              <NavLink
-                to={`/app/workspaces/${active.id}/deletion`}
-                className={({ isActive }) =>
-                  isActive ? "nav-item active" : "nav-item"
-                }
-              >
-                <span aria-hidden="true">⚙</span>Settings
-              </NavLink>
+            {workspaceTools.length > 0 && (
+              <details className="workspace-tools" open={workspaceToolActive}>
+                <summary className="nav-item">Workspace tools</summary>
+                {workspaceTools.map((tool) => (
+                  <NavLink key={tool.to} to={tool.to} className="nav-item">
+                    {tool.label}
+                  </NavLink>
+                ))}
+              </details>
             )}
           </nav>
           <div className="account">

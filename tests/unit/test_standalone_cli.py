@@ -1,8 +1,10 @@
 """Native launcher lifecycle contracts using private fixtures, never live services."""
 
+import errno
 import hashlib
 import json
 import os
+import shlex
 import signal
 import socket
 import subprocess
@@ -143,7 +145,7 @@ def test_startup_flags_do_not_require_the_standalone_subcommand(
     start.assert_called_once_with(installation.home, 8080, "disabled", False, True)
 
 
-def test_help_lists_management_commands_without_starting_the_application(
+def test_help_starts_with_the_default_command_and_lists_everyday_actions(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     start = Mock()
@@ -152,8 +154,23 @@ def test_help_lists_management_commands_without_starting_the_application(
         cli.main(["--help"])
     assert result.value.code == 0
     output = capsys.readouterr().out
-    assert "standalone" in output and "status" in output and "stop" in output
+    assert "Run conceptflowai to open your workflow editor" in output
+    assert all(command in output for command in ("login", "status", "stop"))
+    assert all(option not in output for option in ("standalone", "config", "--home", "--python"))
     start.assert_not_called()
+
+
+def test_explicit_start_help_still_explains_custom_options(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as result:
+        cli.main(["standalone", "--help"])
+    assert result.value.code == 0
+    output = capsys.readouterr().out
+    assert "usage: conceptflowai standalone" in output
+    assert all(
+        option in output for option in ("--home", "--port", "--python", "--no-browser", "--json")
+    )
 
 
 def test_version_needs_no_existing_installation(capsys: pytest.CaptureFixture[str]) -> None:
@@ -193,15 +210,21 @@ def test_login_reports_legacy_password_without_rotating_it(
     assert (installation.home / "login.json").read_bytes() == before
 
 
-def test_missing_installation_fails_safely_without_creating_data(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("command", ["status", "login"])
+def test_missing_installation_offers_the_launch_command_without_creating_data(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
-    missing = tmp_path.resolve() / "missing"
-    assert cli.main(["status", "--home", str(missing)]) == 2
+    missing = tmp_path.resolve() / "new workspace"
+    assert cli.main([command, "--home", str(missing)]) == 2
     assert not missing.exists()
     output = capsys.readouterr()
     assert output.out == "" and "STANDALONE_DIRECTORY_INVALID" in output.err
-    assert "Traceback" not in output.err
+    assert "has not been started yet" in output.err
+    assert shlex.split(output.err.splitlines()[-1].removeprefix("To start it, run ")) == [
+        "conceptflowai",
+        "--home",
+        str(missing),
+    ]
 
 
 def test_home_symlink_is_rejected(installation: Installation, tmp_path: Path) -> None:
@@ -272,6 +295,26 @@ def test_status_reports_only_matching_live_owned_supervisor(
     }
     process.send_signal.assert_not_called()
     assert installation.owner_password not in json.dumps(output)
+
+
+@pytest.mark.parametrize("state", ["ready", "starting", "stopped"])
+def test_status_is_readable_in_an_interactive_terminal(
+    installation: Installation,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+) -> None:
+    process = process_fixture(monkeypatch)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    record = status_record(installation, command_hash=cli._command_hash(process), state=state)
+    write_private(installation.home / "status.json", record)
+    assert cli.main(["status", "--home", str(installation.home)]) == 0
+    assert capsys.readouterr().out.strip() == (
+        f"Open ConceptFlowAI at {record['url']}"
+        if state == "ready"
+        else f"ConceptFlowAI is {state}."
+    )
+    process.send_signal.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -646,7 +689,7 @@ def test_supervisor_success_closes_listener_stops_children_in_reverse_and_retain
 ) -> None:
     events, server, children, signals, listener = launcher_fixture(installation, monkeypatch)
     original_login = read_json(installation.home / "login.json")
-    assert cli._run_locked(installation.home, 0, "disabled", False, True) == 0
+    assert cli.standalone(installation.home, 0, "disabled", False, True) == 0
     assert events == ["api", "runtime", "database"]
     assert len(children) == 2 and server.bootstrap.call_count == 1
     assert signals.call_args_list[-2].args == (signal.SIGINT, signal.SIG_DFL)
@@ -669,12 +712,38 @@ def test_first_human_startup_shows_the_default_login_without_database_credential
 ) -> None:
     launcher_fixture(installation, monkeypatch)
     monkeypatch.setattr(cli, "initialize", Mock(return_value=(installation, True)))
-    assert cli._run_locked(installation.home, 0, "disabled", False, False) == 0
+    assert cli.standalone(installation.home, 0, "disabled", False, False) == 0
     output = capsys.readouterr()
+    assert output.out.startswith("Starting ConceptFlowAI")
+    assert "Open ConceptFlowAI at http://localhost:8765/app/" in output.out
     assert "username: admin" in output.out.lower()
     assert "password: admin" in output.out.lower()
+    assert "Ctrl+C" in output.out
+    assert "doctor" not in output.out and str(installation.home) not in output.out
     assert installation.owner_password not in output.out
     assert all(password not in output.out for password in installation.role_passwords.values())
+
+
+@pytest.mark.parametrize("custom_home", [False, True])
+def test_resumed_startup_gives_copyable_login_command_without_reprinting_password(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    custom_home: bool,
+) -> None:
+    user_home = tmp_path.resolve()
+    monkeypatch.setenv("HOME", str(user_home))
+    home = user_home / ("my workflows" if custom_home else ".conceptflowai")
+    installation, _ = initialize(home)
+    launcher_fixture(installation, monkeypatch)
+    assert cli.standalone(home, 0, "disabled", False, False) == 0
+    output = capsys.readouterr().out
+    hint = next(
+        line for line in output.splitlines() if line.startswith("For your sign-in details, run ")
+    )
+    expected = ["conceptflowai", "login"] + (["--home", str(home)] if custom_home else [])
+    assert shlex.split(hint.removeprefix("For your sign-in details, run ")) == expected
+    assert "Password:" not in output and "Ctrl+C" in output
 
 
 def test_partial_worker_startup_failure_reaps_already_started_children_and_database(
@@ -743,6 +812,24 @@ def test_an_already_locked_installation_never_starts_a_second_supervisor(
     run.assert_not_called()
 
 
+def test_duplicate_launch_points_to_the_running_apps_address(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "web_directory", lambda: installation.home)
+    monkeypatch.setattr(cli, "postgres_binaries", lambda: installation.home)
+    with installation_lock(installation.home):
+        assert cli.main(["--home", str(installation.home)]) == 2
+    output = capsys.readouterr()
+    assert not output.out
+    assert "already running" in output.err
+    assert shlex.split(output.err.splitlines()[-1].removeprefix("To find its address, run ")) == [
+        "conceptflowai",
+        "status",
+        "--home",
+        str(installation.home),
+    ]
+
+
 @pytest.mark.parametrize("mode", ["auto", "required"])
 def test_unavailable_python_is_never_advertised_or_replaced_with_unrestricted_execution(
     installation: Installation,
@@ -795,6 +882,65 @@ def test_listener_bind_failure_restores_handlers_and_does_not_initialize_a_datab
     listener.close.assert_called_once()
     server.start.assert_not_called()
     assert signals.call_count == 4
+
+
+@pytest.mark.parametrize("custom_home", [False, True])
+@pytest.mark.parametrize(
+    ("flags", "python_mode", "open_browser", "json_output"),
+    [
+        ([], "auto", True, False),
+        (["--python", "required", "--no-browser", "--json"], "required", False, True),
+        (["--python", "disabled", "--json"], "disabled", True, True),
+        (["--no-browser"], "auto", False, False),
+    ],
+)
+def test_busy_port_recommends_an_available_port_for_the_same_workspace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    custom_home: bool,
+    flags: list[str],
+    python_mode: str,
+    open_browser: bool,
+    json_output: bool,
+) -> None:
+    user_home = tmp_path.resolve()
+    monkeypatch.setenv("HOME", str(user_home))
+    home = user_home / ("workflows and files" if custom_home else ".conceptflowai")
+    installation, _ = initialize(home)
+    _, server, _, _, listener = launcher_fixture(installation, monkeypatch)
+    listener.bind.side_effect = OSError(errno.EADDRINUSE, "private-error-detail")
+    args = ["--port", "9876", *flags] + (["--home", str(home)] if custom_home else [])
+    assert cli.main(args) == 2
+    output = capsys.readouterr()
+    assert "Port 9876 is already in use" in output.err and "private-error-detail" not in output.err
+    remedy = shlex.split(
+        output.err.splitlines()[-1].removeprefix("To start on an available port, run ")
+    )
+    assert remedy == ["conceptflowai", "--port", "0", *args[2:]]
+    start = Mock(return_value=0)
+    monkeypatch.setattr(cli, "standalone", start)
+    assert cli.main(remedy[1:]) == 0
+    start.assert_called_once_with(home, 0, python_mode, open_browser, json_output)
+    listener.bind.assert_called_once_with(("127.0.0.1", 9876))
+    server.start.assert_not_called()
+
+
+@pytest.mark.parametrize("failure_point", ["bind", "listen"])
+def test_non_conflicting_listener_errors_do_not_suggest_changing_ports(
+    installation: Installation,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure_point: str,
+) -> None:
+    _, server, _, _, listener = launcher_fixture(installation, monkeypatch)
+    failure = errno.EACCES if failure_point == "bind" else errno.EADDRINUSE
+    getattr(listener, failure_point).side_effect = OSError(failure, "private-error-detail")
+    assert cli.main(["--port", "8765", "--home", str(installation.home)]) == 2
+    output = capsys.readouterr()
+    assert "already in use" not in output.err and "--port" not in output.err
+    assert "private-error-detail" not in output.err
+    server.start.assert_not_called()
 
 
 def test_listener_constructor_failure_still_restores_signal_handlers(
