@@ -67,16 +67,26 @@ new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workf
 | Import mailbox attachments or send a reviewed report link | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) · [Email notices and verified-account requirements](docs/workflows.md#send-a-report-by-email) |
 | Copy or archive a workflow, or use an available template | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
 
-Manual runs and schedules work with the initial setup. For an integration,
-run `conceptflowai config` to find the standalone app’s private configuration.
-[Configure an integration](docs/operations/local-release.md#configure-an-integration)
+## Configure AI assistance
 
-If you run the **server API separately**, you can create its `.env` from the
-repository root. The command keeps any existing file. [Server configuration template](.env.sample) · [Server setup](docs/development.md#environment-files)
+If you use **`conceptflowai start`**, run `conceptflowai config` to find your
+private `config.json`. To use OpenAI, set `planning_enabled` to `true` and
+`openai_api_key` to your key inside the `planning` section. Restart the app,
+then select a model when requesting a suggestion. Manual runs and schedules
+work with the initial setup. [Copy the JSON settings](docs/operations/local-release.md#configure-an-integration)
+
+If you run the **server API separately**, the root `.env.sample` lists every
+API setting, including `OPENAI_API_KEY`, provider policies and usage limits.
+Copy it from the repository root to create a private `.env`. This command
+preserves an existing file.
 
 ```sh
 (umask 077 && cp -n .env.sample .env)
 ```
+
+In this setup the planning worker makes the AI calls. Put your real key in its
+private `.env.planning` and enable planning on both the API and worker.
+[Server configuration template](.env.sample) · [Server AI setup](docs/development.md#configure-ai-providers)
 
 ## Troubleshooting
 

@@ -104,9 +104,12 @@ and preserve any other integrations you have configured.
 }
 ```
 
-For another provider, use `planning_providers` with its exact endpoint, credentials
-and models. The [planning settings](../../infra/env/planning.env.example) list the
-supported providers and fields. In this JSON file, use lower-case setting names.
+For another provider or model, set `planning_providers` in the same `planning`
+section. Its value is an array of policies. Each identifies a provider protocol,
+endpoint, permitted origins and models. For a cloud provider, put your real key
+in that policy’s `api_key` field. Use lower-case setting names in this file.
+[Provider profiles and policy example](../development.md#configure-ai-providers)
+
 Set models, endpoints and budgets for your account; contract-tested adapters do not
 establish live account access. Use the [email](../../infra/env/delivery.env.example),
 [IMAP](../../infra/env/connections.env.example) and

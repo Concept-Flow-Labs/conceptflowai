@@ -115,7 +115,8 @@ make identity-up
 ```
 
 For an existing checkout, preserve your local environment files and add missing
-settings from the corresponding templates in `infra/env/`. `make env-init`
+settings from the [API template](../.env.sample) or the corresponding
+[worker template](../infra/env/). `make env-init`
 creates only missing core files; existing files are preserved without merging
 or replacing their values. In particular, `.env` needs
 `REPORT_NODES_ENABLED=true`; `.env.runtime` needs that flag and the separate
@@ -179,24 +180,23 @@ hosted deployment.
 ### Environment files
 
 These files are for the **server and developer setup** above. The standalone
-`conceptflowai start` command uses [one private JSON configuration](operations/local-release.md#configure-an-integration)
-and creates its internal worker profiles automatically. Keep existing server
-files when you still use that setup; they are not duplicates of the standalone
-configuration, and the launcher does not import or migrate their credentials.
+`conceptflowai start` command reads its private `config.json` and creates its
+worker profiles automatically. Run `conceptflowai config` to find that file.
+[Standalone integration settings](operations/local-release.md#configure-an-integration)
 
-To create just the API’s `.env`, copy the [root template](../.env.sample) from
-the repository root. This gives a new file owner-only permissions and preserves
-an existing file.
+The [root template](../.env.sample) lists every top-level server API setting,
+including optional AI, email and connector settings. Copy it from the
+repository root to create the API’s `.env` with owner-only permissions.
+This command preserves an existing file.
 
 ```sh
 (umask 077 && cp -n .env.sample .env)
 ```
 
-The detailed API and worker templates are in [infra/env](../infra/env/).
-For the full server setup, `make env-init` creates the missing core files with owner-only
-permissions (0600). It preserves existing files and their permissions, does not
-print values, and starts no service. Run it from the repository root after
-`make bootstrap`.
+For the full server setup, run `make env-init` from the repository root after
+`make bootstrap`. It creates missing core files with owner-only permissions
+(0600), using the same API template and the role-specific templates in
+[infra/env](../infra/env/). It preserves existing files and their permissions.
 
 | Private file       | Used by           | Needed for                                                                              |
 | ------------------ | ----------------- | --------------------------------------------------------------------------------------- |
@@ -211,13 +211,9 @@ print values, and starts no service. Run it from the repository root after
 | `.env.connectors`  | Connector broker  | Optional external account policies, credentials and vault configuration                 |
 | `.env.operations`  | Erasure operator  | Separately reviewed local deletion/recovery operations                                  |
 
-These files remain separate because each process has different permissions.
-Workers never load the API's `.env`. Do not combine them into a shared file or
-copy provider/session secrets into a worker that does not need them. Existing
-root filenames and configuration precedence are unchanged: explicit process
-environment variables override that process's own file. To customize a limit,
-use the matching public template and configuration model; API settings are
-listed in [api.env.example](../infra/env/api.env.example).
+Each process reads its own file. Worker-only settings, including database
+credentials and polling intervals, belong in the corresponding worker file.
+An environment variable set for a process overrides that process's file.
 
 Optional templates contain disabled features or placeholder credentials. Creating
 a file does not activate a service. Scheduler setup generates its restricted
@@ -272,7 +268,7 @@ Only `APP_ENV=development` and `test` are supported. Application/API public
 origins must match and use loopback. Keep OIDC callbacks and object-store CORS in
 sync with `http://localhost:8000`. In the server profile, configuration comes from private environment
 files/environment variables; startup rejects unknown settings and unsupported
-origins or limits. [api.env.example](../infra/env/api.env.example) documents the API settings.
+origins or limits. [Server API settings](../.env.sample)
 
 The API, migration tool and each worker use separate restricted database/storage
 principals. Never replace API credentials with worker credentials. Preserve
@@ -402,16 +398,36 @@ serializes code containers and checks actual confinement before accepting work.
 For failed readiness checks or cleanup errors, follow the
 [isolated runner recovery procedure](operations/local-operations.md#isolated-python-runner-recovery).
 
-**AI providers.** The operator selects exact models and endpoint origins, not the
-browser. Seven tested protocol profiles cover `openai_responses`,
+### Configure AI providers
+
+On a configured server, enable the built-in OpenAI policy as follows.
+
+1. Run `make env-init ENV_SERVICES=planning` from the repository root to
+   create the private worker file. Existing settings are preserved.
+2. In the API’s `.env`, set `PLANNING_ENABLED=true` and
+   `OPENAI_API_KEY=worker-only`. The literal value `worker-only` allows the API to
+   list the built-in OpenAI model without holding the credential.
+3. In the worker’s `.env.planning`, set `PLANNING_ENABLED=true` and set
+   `OPENAI_API_KEY` to your real key. Keep the provider policies and usage
+   limits consistent between the two files. Leave `REPORT_NODES_ENABLED=true`
+   to use the workflow planner. [Worker settings](../infra/env/planning.env.example)
+4. Restart the API with its usual command and run `make planning-worker` in
+   a separate terminal. In the workflow library, choose **Describe a workflow**
+   to see the available model and review what will be sent.
+   [Using AI assistance](workflows.md#use-ai-assistance)
+
+The built-in policy selects `gpt-6-luna` and requires an account with access to
+that model. To choose another model or provider, set `PLANNING_PROVIDERS` to a
+JSON array in both files. Leave `OPENAI_API_KEY` unset to use only the providers
+in that list. Use the same model IDs, endpoints and approved origins in both
+files. For providers that require a key, use `"api_key":"worker-only"`
+in the API policy and the real credential in the worker policy.
+
+Seven tested protocol profiles cover `openai_responses`,
 `anthropic_messages`, `gemini_interactions`, `azure_openai_v1`,
 `openai_compatible_chat`, `openai_compatible_responses` and `ollama_chat`.
-Each model/account requires its own verification. `OPENAI_API_KEY` supports the
-default explicit OpenAI policy (`gpt-6-luna`); its presence alone does not enable
-planning. There is no implicit provider fallback. Keep keys in private files.
-
-`PLANNING_PROVIDERS` accepts a JSON array in each private API/worker file. This
-shape illustrates an explicitly allowed local model; use its exact installed ID:
+For a local Ollama model, the policy below uses the exact ID of a model you
+have installed. Replace `operator-reviewed-model` with that ID.
 
 ```json
 [
@@ -429,7 +445,6 @@ shape illustrates an explicitly allowed local model; use its exact installed ID:
 ]
 ```
 
-Cloud policies also require `api_key` and the exact reviewed HTTPS origin.
 Optional model pricing fields are `input_microusd_per_million`,
 `output_microusd_per_million`, `cached_input_microusd_per_million` and
 `cache_write_microusd_per_million`. Missing input/output prices mean token-only
@@ -441,8 +456,12 @@ tokens and 60 seconds per call. Unknown usage conservatively retains allowance.
 
 `make planning-reconcile` recovers expired leases. `make planning-purge` expires
 private planning content after the configured retention period (default seven
-days, maximum thirty). Review the workspace's remaining budget in **Usage**
-before sending evaluation requests to a live provider. [AI evaluation guide](operations/ai-evaluation.md)
+days, maximum thirty). Review the workspace's remaining budget in **Usage**.
+The separate live evaluation command reads the API’s `.env` and its own process
+environment. When using the API placeholder, supply the real key to the
+evaluation process if you choose to make live calls. [AI evaluation guide](operations/ai-evaluation.md)
+
+### Configure email, schedules and mailbox imports
 
 **Email providers.** `DELIVERY_PROVIDERS` must identify an exact reviewed endpoint,
 account and verified sender. Profiles cover SMTP, Resend, Postmark, SendGrid,
