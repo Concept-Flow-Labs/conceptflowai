@@ -280,10 +280,13 @@ main{width:min(390px,92vw);padding:24px;border:1px solid #d7e0e3;
 border-radius:12px;background:white}h1{font-size:24px;font-weight:550;letter-spacing:-.03em;
 margin:0 0 8px}h1 span{font-weight:700}
 p{margin:8px 0 16px}label{display:block;font-weight:600}
-input,button{font:inherit;border-radius:6px;width:100%;padding:9px 10px}
+input,button{font:inherit;border-radius:6px;width:100%;padding:9px 10px;
+-webkit-tap-highlight-color:rgb(0 0 0 / 8%)}
 input{border:1px solid #9bb0b6;margin:6px 0 12px}button{border:0;
 background:#137c74;color:white;font-weight:600;cursor:pointer}
-input:focus-visible,button:focus-visible{outline:3px solid #66c9bb;outline-offset:2px}
+:where(input,button):focus:not(:focus-visible){outline:none}
+:where(input,button):focus-visible{outline:2px solid #19343c;outline-offset:2px}
+@media (forced-colors:none){input:focus-visible{outline:none;box-shadow:inset 0 -2px #19343c}}
 </style></head><body><main><h1>Concept<span>Flow</span>AI</h1>
 <p>Sign in as the owner of this local installation.</p>
 <form method="post" action="/api/v1/local-auth/login">

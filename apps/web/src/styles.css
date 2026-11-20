@@ -21,7 +21,7 @@
   --selection: #e5f3ef;
   --border: #d7e0e8;
   --control-border: #7b8c99;
-  --focus: #4f46e5;
+  --focus: var(--ink);
   --success: #176342;
   --success-bg: #e8f5ed;
   --warning: #805000;
@@ -56,6 +56,7 @@ select,
 textarea,
 summary {
   touch-action: manipulation;
+  -webkit-tap-highlight-color: rgb(0 0 0 / 8%);
 }
 a {
   color: inherit;
@@ -73,21 +74,22 @@ select:disabled,
 textarea:disabled {
   background-color: var(--bg);
 }
-a,
-button,
-input,
-select,
-textarea,
-summary {
-  outline-offset: 3px;
+:where(a, button, input, select, textarea, summary):focus:not(:focus-visible) {
+  outline: none;
 }
-a:focus-visible,
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-summary:focus-visible {
-  outline: 3px solid var(--focus);
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (forced-colors: none) {
+  :where(
+    select,
+    textarea,
+    input:not([type="checkbox"], [type="radio"], [type="file"])
+  ):focus-visible {
+    outline: none;
+    box-shadow: inset 0 -2px var(--focus);
+  }
 }
 h1,
 h2,
@@ -296,6 +298,7 @@ fieldset {
   min-height: 100vh;
 }
 .sidebar {
+  --focus: var(--rail-muted);
   position: sticky;
   top: 0;
   height: 100vh;
@@ -398,9 +401,6 @@ fieldset {
   align-content: start;
   padding: 6px;
   margin: 0 -6px;
-}
-.sidebar :focus-visible {
-  outline-color: var(--accent);
 }
 .nav-item {
   display: flex;
@@ -1157,10 +1157,6 @@ summary {
 }
 .upload-zone input {
   margin-top: 0.75rem;
-}
-.upload-zone:focus-within {
-  outline: 3px solid var(--focus);
-  outline-offset: 3px;
 }
 .file-summary {
   display: flex;
