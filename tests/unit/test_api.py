@@ -1,6 +1,7 @@
 import asyncio
 from typing import cast
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,8 +9,14 @@ from pydantic import SecretStr
 
 from conceptflowai.api.app import create_app
 from conceptflowai.api.health import check_readiness
+from conceptflowai.api.security import LOGIN_COOKIE
 from conceptflowai.artifacts.storage import ObjectStorage, S3Storage
 from conceptflowai.config import Settings
+from conceptflowai.standalone.auth import (
+    LocalIdentityProvider,
+    LocalLoginLimiter,
+    local_auth_router,
+)
 
 
 class Probe:
@@ -47,6 +54,29 @@ def test_liveness_does_not_probe_dependencies() -> None:
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
     assert probe.calls == 0
+
+
+def test_native_login_form_preserves_browser_origin_without_referring_state() -> None:
+    configuration = settings()
+    provider = LocalIdentityProvider(configuration.app_public_origin, uuid4(), password="admin")
+    state = "s" * 43
+    provider.authorization_url(state, "n" * 43, "v" * 43)
+    limiter = LocalLoginLimiter()
+    app = create_app(configuration, Probe(), identity_provider=provider, login_limiter=limiter)
+    app.include_router(local_auth_router(provider, limiter))
+    with TestClient(app, base_url=configuration.app_public_origin) as client:
+        client.cookies.set(LOGIN_COOKIE, "c" * 43)
+        form = client.get("/api/v1/local-auth/login", params={"state": state})
+        assert form.status_code == 200
+        assert form.headers["Referrer-Policy"] == "strict-origin"
+        assert form.headers["Cache-Control"] == "no-store"
+        denied = client.post(
+            "/api/v1/local-auth/login",
+            data={"state": state, "username": "admin", "password": "admin"},
+            headers={"Origin": "null"},
+        )
+        assert denied.status_code == 403
+        assert denied.headers["Referrer-Policy"] == "no-referrer"
 
 
 def test_ready_when_both_dependencies_respond() -> None:

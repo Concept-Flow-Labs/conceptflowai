@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from conceptflowai.standalone.defaults import DEFAULT_PASSWORD, DEFAULT_USERNAME
 from conceptflowai.standalone.postgres import LOGIN_ROLES
 
 FORMAT = "conceptflowai-native-installation-v1"
@@ -214,9 +215,13 @@ class Installation:
                 raise ValueError
             password = read_json(home / "login.json")
             if (
-                set(password) != {"password"}
+                set(password) not in ({"password"}, {"username", "password"})
+                or password.get("username", DEFAULT_USERNAME) != DEFAULT_USERNAME
                 or not isinstance(password["password"], str)
-                or re.fullmatch(r"[A-Za-z0-9_-]{43}", password["password"]) is None
+                or not (
+                    password["password"] == DEFAULT_PASSWORD
+                    or re.fullmatch(r"[A-Za-z0-9_-]{43}", password["password"]) is not None
+                )
                 or not secrets.compare_digest(
                     hashlib.sha256(password["password"].encode()).hexdigest(),
                     value["password_hash"],
@@ -244,7 +249,7 @@ def initialize(home: Path) -> tuple[Installation, bool]:
         return Installation.load(home), False
     if any(path.name != "launcher.lock" for path in home.iterdir()):
         raise StandaloneError("STANDALONE_HOME_NOT_EMPTY")
-    password = secrets.token_urlsafe(32)
+    password = DEFAULT_PASSWORD
     value = {
         "format": FORMAT,
         "id": str(uuid4()),
@@ -256,7 +261,11 @@ def initialize(home: Path) -> tuple[Installation, bool]:
     }
     # The installation manifest is committed last. Interrupted initialization is
     # refused rather than replacing or guessing which private files to trust.
-    write_private(home / "login.json", {"password": password}, replace=False)
+    write_private(
+        home / "login.json",
+        {"username": DEFAULT_USERNAME, "password": password},
+        replace=False,
+    )
     write_private(
         home / "config.json",
         {

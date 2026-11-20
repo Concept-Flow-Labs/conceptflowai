@@ -20,6 +20,7 @@ from conceptflowai.api.errors import APIError
 from conceptflowai.api.security import LOGIN_COOKIE, is_opaque
 from conceptflowai.auth.oidc import OIDCError, VerifiedIdentity
 from conceptflowai.auth.rate_limit import LoginLimiter
+from conceptflowai.standalone.defaults import DEFAULT_PASSWORD, DEFAULT_USERNAME
 
 
 @dataclass(frozen=True)
@@ -78,8 +79,8 @@ class LocalIdentityProvider:
         if (password is None) == (password_hash is None):
             raise ValueError("Supply one local-owner credential verifier")
         if password is not None:
-            if not is_opaque(password):
-                raise ValueError("Use a generated local-owner credential")
+            if password != DEFAULT_PASSWORD and not is_opaque(password):
+                raise ValueError("Use the default or a generated local-owner credential")
             password_hash = hashlib.sha256(password.encode()).digest()
         if not isinstance(password_hash, bytes) or len(password_hash) != 32:
             raise ValueError("Use a SHA-256 local-owner credential verifier")
@@ -123,22 +124,29 @@ class LocalIdentityProvider:
             self._prune()
             return state in self._states
 
-    def issue_code(self, state: str, password: str) -> str:
+    def issue_code(self, state: str, password: str, *, username: str = DEFAULT_USERNAME) -> str:
         if (
             not isinstance(state, str)
             or not is_opaque(state)
             or not isinstance(password, str)
             or not 1 <= len(password) <= 128
+            or not isinstance(username, str)
+            or not 1 <= len(username) <= 128
         ):
             raise OIDCError()
         try:
             supplied = hashlib.sha256(password.encode()).digest()
+            supplied_username = username.encode()
         except UnicodeError:
             raise OIDCError() from None
         with self._lock:
             self._prune()
             challenge = self._states.get(state)
-            if challenge is None or not hmac.compare_digest(supplied, self._password_hash):
+            if (
+                challenge is None
+                or not hmac.compare_digest(supplied_username, DEFAULT_USERNAME.encode())
+                or not hmac.compare_digest(supplied, self._password_hash)
+            ):
                 raise OIDCError()
             if len(self._codes) >= 100:
                 raise OIDCError()
@@ -186,12 +194,18 @@ def local_auth_router(provider: LocalIdentityProvider, limiter: LoginLimiter) ->
         ):
             raise APIError(400, "LOCAL_LOGIN_EXPIRED", "Start sign-in again from the application.")
         nonce = secrets.token_urlsafe(18)
-        body = _LOGIN_HTML.replace("STATE", html.escape(state, quote=True)).replace("NONCE", nonce)
+        body = (
+            _LOGIN_HTML.replace("STATE", html.escape(state, quote=True))
+            .replace("NONCE", nonce)
+            .replace("USERNAME", html.escape(DEFAULT_USERNAME, quote=True))
+        )
         return HTMLResponse(
             body,
             headers={
                 "Cache-Control": "no-store",
-                "Referrer-Policy": "no-referrer",
+                # Browser form POSTs need a non-null Origin for the exact-origin
+                # check. Send only the origin, never the state-bearing form URL.
+                "Referrer-Policy": "strict-origin",
                 "Content-Security-Policy": "default-src 'none'; form-action 'self'; "
                 "frame-ancestors 'none'; base-uri 'none'; style-src 'nonce-" + nonce + "'",
                 "X-Content-Type-Options": "nosniff",
@@ -222,16 +236,24 @@ def local_auth_router(provider: LocalIdentityProvider, limiter: LoginLimiter) ->
         from urllib.parse import parse_qs
 
         try:
-            values = parse_qs(body.decode("utf-8"), strict_parsing=True, max_num_fields=2)
-            if set(values) != {"state", "password"} or any(len(v) != 1 for v in values.values()):
+            values = parse_qs(body.decode("utf-8"), strict_parsing=True, max_num_fields=3)
+            if set(values) != {"state", "username", "password"} or any(
+                len(v) != 1 for v in values.values()
+            ):
                 raise ValueError
-            state, password = values["state"][0], values["password"][0]
-            if not is_opaque(state) or len(password) > 128:
+            state, username, password = (
+                values["state"][0],
+                values["username"][0],
+                values["password"][0],
+            )
+            if not is_opaque(state) or len(password) > 128 or len(username) > 128:
                 raise ValueError
-            target = provider.issue_code(state, password)
+            target = provider.issue_code(state, password, username=username)
         except (ValueError, UnicodeError, OIDCError):
             raise APIError(
-                400, "LOCAL_LOGIN_FAILED", "Sign-in failed. Start again and use the local password."
+                400,
+                "LOCAL_LOGIN_FAILED",
+                "Sign-in failed. Start again and use the local username and password.",
             ) from None
         return RedirectResponse(
             target,
@@ -261,8 +283,11 @@ small{display:block;color:#51696f;margin-top:14px}
 <p>Sign in as the owner of this local installation.</p>
 <form method="post" action="/api/v1/local-auth/login">
 <input type="hidden" name="state" value="STATE">
+<label>Username<input name="username" type="text" value="USERNAME" required
+ autocomplete="username" maxlength="128" autofocus></label>
 <label>Local password<input name="password" type="password" required
- autocomplete="current-password" maxlength="128" autofocus></label>
+ autocomplete="current-password" maxlength="128"></label>
 <button type="submit">Sign in</button></form>
-<small>The startup command shows where to find your generated password.</small>
+<small>The default username is USERNAME. Run conceptflowai login to show this installation's
+password.</small>
 </main></body></html>"""

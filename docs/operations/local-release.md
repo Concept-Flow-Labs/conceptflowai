@@ -11,7 +11,13 @@ checkout alone does not establish installation status.
 
 The [README standalone instructions](../../README.md#local-setup) describe the
 single-owner local profile: Python 3.13, a complete wheel and
-`conceptflowai standalone`. It uses bundled PostgreSQL 18.6 (dependency
+`conceptflowai`. The bare command initializes or resumes the application and its
+workers; `conceptflowai standalone` remains a launch alias. New installations use
+username `admin` and password `admin`. Existing installations keep their saved
+password and use username `admin`; `conceptflowai login` displays both values.
+Infrastructure passwords and keys remain generated per installation.
+
+The profile uses bundled PostgreSQL 18.6 (dependency
 `embedded-postgres==18.6.3`), the unchanged schema/role/RLS contracts, private
 local versioned objects, a local owner sign-in flow and SQL-polling workers.
 Docker, Redis, Keycloak, S3 and Node are not runtime prerequisites for this profile.

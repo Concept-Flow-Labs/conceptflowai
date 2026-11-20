@@ -303,7 +303,15 @@ def create_app(
                 f"connect-src 'self' {storage_origin}; img-src 'self' data:; "
                 "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
             )
-        if request.url.path.startswith(
+        if (
+            request.url.path == "/api/v1/local-auth/login"
+            and request.method == "GET"
+            and response.status_code == 200
+        ):
+            # Preserve the Origin needed by native form posts without referring
+            # the state-bearing path or query string to the next request.
+            response.headers["Referrer-Policy"] = "strict-origin"
+        elif request.url.path.startswith(
             ("/api/v1/connectors", "/api/v1/local-auth", "/api/v1/local-storage")
         ):
             response.headers["Referrer-Policy"] = "no-referrer"

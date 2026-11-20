@@ -6,7 +6,7 @@ execution. Optional AI assistance can propose a workflow or generate a Python
 function for you to review.
 
 **Current release: tested local development/test candidate.** Run it on your own
-computer with one `conceptflowai standalone` command after installing the Python
+computer with one `conceptflowai` command after installing the Python
 wheel. Docker, Node, Redis, Keycloak and S3 are not required for standalone use.
 Hosted production deployment is not available yet.
 The installed profiles handle CSV/XLSX reports and, when enabled, typed JSON inputs
@@ -485,7 +485,7 @@ the [workspace-erasure runbook](docs/operations/workspace-erasure.md).
 | What you see                            | What to check                                                                                                                               |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Browser cannot open the app             | Standalone: keep its terminal open, run `conceptflowai status` and use the printed URL. Server profile: start the dependencies, API and web proxy. |
-| Sign-in fails or loops                  | Standalone: use the generated password from `conceptflowai login`. Use `localhost` consistently; see [local sign-in](#local-sign-in). |
+| Sign-in fails or loops                  | Standalone: use username `admin` and password `admin` for a new installation; `conceptflowai login` shows this installation's credentials. Use `localhost` consistently; see [local sign-in](#local-sign-in). |
 | File stays pending/validating           | Check standalone status and its private `logs/artifact.log`; server operators should keep `make artifact-worker` running. |
 | File is rejected                        | Check UTF-8 CSV headers/row widths or XLSX worksheet/header and stored values; inspect the safe validation error                            |
 | Run report is unavailable               | Save and publish a valid draft, select a validated matching file, and check that the workflow is active and its installed code is available |
@@ -520,12 +520,12 @@ Install a built release wheel, then launch:
 python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install /path/to/conceptflowai-0.1.0-py3-none-any.whl
-conceptflowai standalone
+conceptflowai
 ```
 
 Open the printed `http://localhost:8000/app/` URL. First startup creates the private
-data directory `~/.conceptflowai`, initializes its database, starts the workers and
-prints your generated **local owner password**. Sign in with that password. Leave
+data directory `~/.conceptflowai`, initializes its database and starts the app and
+workers. Sign in with **username `admin`** and **password `admin`**. Leave
 the terminal running; Ctrl+C stops the application and retains your data. Run the
 same command later to resume your saved workflows, publications, runs and files.
 
@@ -541,21 +541,34 @@ Useful commands:
 
 ```sh
 conceptflowai status
-conceptflowai login                 # show your local password explicitly
+conceptflowai login                 # show this installation's username and password
 conceptflowai config                # print the private configuration file path
 conceptflowai stop                  # stop this owned installation from another terminal
 conceptflowai doctor
-conceptflowai standalone --port 8080 --no-browser
-conceptflowai standalone --home "$HOME/my-workflows" --port 0 --no-browser
-conceptflowai standalone --python required  # require native confinement to pass
+conceptflowai --port 8080 --no-browser
+conceptflowai --home "$HOME/my-workflows" --port 0 --no-browser
+conceptflowai --python required     # require native confinement to pass
 ```
 
-Use the same `--home` with every command for a custom installation. `--port 0`
-selects an available port and prints its URL. Existing directories must be owned
+When replacing an earlier local wheel with the same version, activate its virtual
+environment and reinstall the application:
+
+```sh
+python -m pip install --force-reinstall --no-deps /path/to/conceptflowai-0.1.0-py3-none-any.whl
+```
+
+The explicit `conceptflowai standalone` command remains an equivalent launch
+alias. Use the same `--home` with every command for a custom installation.
+`--port 0` selects an available port and prints its URL. Existing directories must be owned
 by you, private (0700), and either empty or initialized by this launcher. The
 launcher refuses an occupied port or a conflicting running installation. It never
 adopts another PostgreSQL cluster or changes the existing server profile's data.
 Run it as your ordinary user, without `sudo`.
+
+Existing installations retain their saved password when resumed; use username
+`admin` and run `conceptflowai login` to display that installation's credentials.
+The default app sign-in is separate from the generated database passwords and
+storage keys, which remain private and unique to the installation.
 
 ### Configure standalone services
 
@@ -763,10 +776,12 @@ excluded from `env-init`. Keep actual environment files private and out of Git.
 
 ## Local sign-in
 
-**Standalone:** open the printed application URL and choose **Sign in**. Enter the
-local owner password printed on first startup. Recover it explicitly with
-`conceptflowai login` (include your custom `--home` if applicable). There is one
-local owner identity and workspace per installation. This identity has no verified
+**Standalone:** run `conceptflowai`, open the printed application URL and choose
+**Sign in**. New installations use **username `admin`** and **password `admin`**.
+Existing installations retain their saved password and use username `admin`.
+`conceptflowai login` displays the username and password (include your custom
+`--home` if applicable). There is one local owner identity and workspace per
+installation. This identity has no verified
 email address; do not use the public server demo password. No Keycloak service is
 needed. Sessions use the same opaque cookies, CSRF checks and database revocation
 as the server profile, with a process-local login rate limit.

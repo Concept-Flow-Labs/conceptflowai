@@ -22,6 +22,7 @@ from conceptflowai.standalone.auth import (
     LocalLoginLimiter,
     local_auth_router,
 )
+from conceptflowai.standalone.defaults import DEFAULT_PASSWORD, DEFAULT_USERNAME
 
 ORIGIN = "http://localhost:8000"
 PASSWORD, STATE, NONCE, VERIFIER, COOKIE = "p" * 43, "s" * 43, "n" * 43, "v" * 86, "c" * 43
@@ -96,6 +97,35 @@ def test_hash_only_configuration_and_issuer_are_installation_bound() -> None:
     assert PASSWORD not in repr(service)
     with pytest.raises(OIDCError):
         service.exchange_code(challenge, NONCE, VERIFIER)
+
+
+@pytest.mark.parametrize("hash_only", [False, True])
+def test_admin_default_sign_in_uses_the_existing_owner_identity(hash_only: bool) -> None:
+    service = provider(
+        password=None if hash_only else DEFAULT_PASSWORD,
+        **(
+            {"password_hash": hashlib.sha256(DEFAULT_PASSWORD.encode()).digest()}
+            if hash_only
+            else {}
+        ),
+    )
+    service.authorization_url(STATE, NONCE, VERIFIER)
+    target = service.issue_code(STATE, DEFAULT_PASSWORD, username=DEFAULT_USERNAME)
+    identity = service.exchange_code(code(target), NONCE, VERIFIER)
+    assert identity.subject == "owner"
+    assert identity.issuer == "urn:conceptflowai:local:" + str(service.installation_id)
+    assert identity.email is None and identity.email_verified is False
+
+
+@pytest.mark.parametrize("username", ["", "owner", "Admin", "admin ", "x" * 129, "\ud800"])
+def test_wrong_username_never_consumes_the_challenge(username: str) -> None:
+    service = provider(password=DEFAULT_PASSWORD)
+    service.authorization_url(STATE, NONCE, VERIFIER)
+    with pytest.raises(OIDCError):
+        service.issue_code(STATE, DEFAULT_PASSWORD, username=username)
+    assert service.pending_state(STATE)
+    target = service.issue_code(STATE, DEFAULT_PASSWORD, username=DEFAULT_USERNAME)
+    assert service.exchange_code(code(target), NONCE, VERIFIER).subject == "owner"
 
 
 @pytest.mark.parametrize(
@@ -206,9 +236,9 @@ def test_login_limiter_is_atomic_bounded_and_recovers_next_minute(
     assert limiter.allow(ORIGIN + "new") and len(limiter._counts) == 1
 
 
-@pytest.fixture
-def endpoint() -> Any:
-    service = provider()
+@pytest.fixture(params=[PASSWORD, DEFAULT_PASSWORD], ids=["legacy-password", "admin-default"])
+def endpoint(request: pytest.FixtureRequest) -> Any:
+    service = provider(password=request.param)
     service.authorization_url(STATE, NONCE, VERIFIER)
     limiter = LocalLoginLimiter()
     app = FastAPI()
@@ -224,7 +254,9 @@ def endpoint() -> Any:
     app.include_router(local_auth_router(service, limiter))
     with TestClient(app, base_url=ORIGIN) as client:
         client.cookies.set(LOGIN_COOKIE, COOKIE)
-        yield SimpleNamespace(service=service, limiter=limiter, client=client)
+        yield SimpleNamespace(
+            service=service, limiter=limiter, client=client, password=request.param
+        )
 
 
 def submit(
@@ -234,7 +266,9 @@ def submit(
         "/api/v1/local-auth/login",
         content=content
         if content is not None
-        else urlencode({"state": STATE, "password": PASSWORD}),
+        else urlencode(
+            {"state": STATE, "username": DEFAULT_USERNAME, "password": endpoint.password}
+        ),
         headers={"Origin": ORIGIN, "Content-Type": "application/x-www-form-urlencoded"}
         | (headers or {}),
         follow_redirects=False,
@@ -244,9 +278,11 @@ def submit(
 def test_form_is_private_and_uses_nonce_scoped_style_without_credential_echo(endpoint: Any) -> None:
     response = endpoint.client.get("/api/v1/local-auth/login", params={"state": STATE})
     assert response.status_code == 200 and 'type="password"' in response.text
+    assert 'name="username"' in response.text and 'autocomplete="username"' in response.text
+    assert 'value="admin"' in response.text and 'autocomplete="current-password"' in response.text
     assert (
         response.headers["cache-control"] == "no-store"
-        and response.headers["referrer-policy"] == "no-referrer"
+        and response.headers["referrer-policy"] == "strict-origin"
     )
     nonce = re.search('style nonce="([A-Za-z0-9_-]+)"', response.text)
     assert (
@@ -293,6 +329,10 @@ def test_cross_origin_login_is_rejected_before_consuming_state(endpoint: Any, or
     "content,status",
     [
         (b"password=x&password=y", 400),
+        (("state=" + STATE + "&password=" + PASSWORD).encode(), 400),
+        (("state=" + STATE + "&username=admin&username=admin&password=" + PASSWORD).encode(), 400),
+        (("state=" + STATE + "&username=" + "x" * 129 + "&password=" + PASSWORD).encode(), 400),
+        (("state=" + STATE + "&username=admin&password=" + "x" * 129).encode(), 400),
         (("state=" + STATE + "&password=" + PASSWORD + "&extra=private").encode(), 400),
         (("state=" + STATE + "&password=" + PASSWORD + "&password=private").encode(), 400),
         (b"state=bad&password=private", 400),
@@ -311,10 +351,25 @@ def test_form_shape_size_and_duplicate_keys_are_rejected_without_echo(
 def test_content_type_and_bad_password_fail_without_secret_messages(endpoint: Any) -> None:
     assert submit(endpoint, headers={"Content-Type": "application/json"}).status_code == 415
     response = submit(
-        endpoint, content=urlencode({"state": STATE, "password": "private-wrong-password"})
+        endpoint,
+        content=urlencode(
+            {"state": STATE, "username": DEFAULT_USERNAME, "password": "private-wrong-password"}
+        ),
     )
     assert response.status_code == 400 and "private-wrong-password" not in response.text
     assert PASSWORD not in response.text
+
+
+def test_wrong_username_is_rejected_without_echo_or_consuming_state(endpoint: Any) -> None:
+    response = submit(
+        endpoint,
+        content=urlencode(
+            {"state": STATE, "username": "private-wrong-user", "password": endpoint.password}
+        ),
+    )
+    assert response.status_code == 400 and "private-wrong-user" not in response.text
+    assert endpoint.service.pending_state(STATE)
+    assert submit(endpoint).status_code == 303
 
 
 def test_correct_password_returns_one_time_code_and_does_not_create_a_session(
@@ -335,7 +390,10 @@ def test_correct_password_returns_one_time_code_and_does_not_create_a_session(
 
 def test_password_endpoint_enforces_the_shared_local_rate_limit(endpoint: Any) -> None:
     for _ in range(20):
-        response = submit(endpoint, content=urlencode({"state": STATE, "password": "wrong"}))
+        response = submit(
+            endpoint,
+            content=urlencode({"state": STATE, "username": DEFAULT_USERNAME, "password": "wrong"}),
+        )
         assert response.status_code == 400
     assert submit(endpoint).status_code == 429
     assert endpoint.service.pending_state(STATE)

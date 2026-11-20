@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,13 @@ def test_new_installation_is_private_and_resume_preserves_all_credentials(home: 
     assert created and installation.home == home
     assert set(installation.role_passwords) == LOGIN_ROLES
     assert len(set(installation.role_passwords.values())) == len(LOGIN_ROLES)
+    assert read_json(home / "login.json") == {"username": "admin", "password": "admin"}
+    assert re.fullmatch(r"[A-Za-z0-9_-]{43}", installation.owner_password)
+    assert all(
+        re.fullmatch(r"[A-Za-z0-9_-]{43}", password)
+        for password in installation.role_passwords.values()
+    )
+    assert "admin" not in {installation.owner_password, *installation.role_passwords.values()}
     original = {path.name: path.read_bytes() for path in home.iterdir()}
     resumed, created = initialize(home)
     assert not created and resumed == installation
@@ -45,13 +53,72 @@ def test_new_installation_is_private_and_resume_preserves_all_credentials(home: 
     password = read_json(home / "login.json")["password"]
     assert hashlib.sha256(password.encode()).hexdigest() == installation.password_hash
     for secret in (
-        password,
         installation.owner_password,
         installation.storage_key,
         installation.vault_key,
         *installation.role_passwords.values(),
     ):
         assert secret not in repr(installation)
+
+
+def test_database_and_storage_credentials_remain_unique_between_default_logins(
+    tmp_path: Path,
+) -> None:
+    first, _ = initialize(tmp_path.resolve() / "first")
+    second, _ = initialize(tmp_path.resolve() / "second")
+    assert (
+        read_json(first.home / "login.json")
+        == read_json(second.home / "login.json")
+        == {
+            "username": "admin",
+            "password": "admin",
+        }
+    )
+    assert first.owner_password != second.owner_password
+    assert first.storage_key != second.storage_key
+    assert first.vault_key != second.vault_key
+    assert all(first.role_passwords[role] != second.role_passwords[role] for role in LOGIN_ROLES)
+
+
+def test_legacy_generated_password_is_preserved_on_resume(home: Path) -> None:
+    initialize(home)
+    legacy_password = "legacy-owner-password-" + "a" * 21
+    assert len(legacy_password) == 43
+    write_private(home / "login.json", {"password": legacy_password})
+    manifest = read_json(home / "installation.json")
+    manifest["password_hash"] = hashlib.sha256(legacy_password.encode()).hexdigest()
+    write_private(home / "installation.json", manifest)
+    original = {path.name: path.read_bytes() for path in home.iterdir()}
+    resumed, created = initialize(home)
+    assert not created
+    assert resumed.password_hash == manifest["password_hash"]
+    assert {path.name: path.read_bytes() for path in home.iterdir()} == original
+
+
+@pytest.mark.parametrize(
+    "login",
+    [
+        {"username": "other", "password": "admin"},
+        {"username": "Admin", "password": "admin"},
+        {"username": None, "password": "admin"},
+        {"username": "admin", "password": "short"},
+        {"username": "admin", "password": 1},
+        {"username": "admin", "password": "admin", "extra": True},
+    ],
+)
+def test_invalid_local_login_configuration_is_rejected_without_reset(
+    home: Path, login: dict[str, Any]
+) -> None:
+    initialize(home)
+    write_private(home / "login.json", login)
+    if isinstance(login["password"], str):
+        manifest = read_json(home / "installation.json")
+        manifest["password_hash"] = hashlib.sha256(login["password"].encode()).hexdigest()
+        write_private(home / "installation.json", manifest)
+    original = {path.name: path.read_bytes() for path in home.iterdir()}
+    with pytest.raises(StandaloneError, match="INSTALLATION_INVALID"):
+        initialize(home)
+    assert {path.name: path.read_bytes() for path in home.iterdir()} == original
 
 
 @pytest.mark.parametrize("name", ["unrelated", "login.json", "config.json"])

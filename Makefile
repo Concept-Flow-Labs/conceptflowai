@@ -261,7 +261,7 @@ package: build-web
 	$(UV) build
 
 standalone:
-	$(UV) run --locked conceptflowai standalone
+	$(UV) run --locked conceptflowai
 
 compose-check:
 	$(COMPOSE) --profile identity config --quiet

@@ -25,6 +25,7 @@ import psutil
 from pydantic import ValidationError
 
 from conceptflowai import __version__
+from conceptflowai.standalone.defaults import DEFAULT_USERNAME
 from conceptflowai.standalone.postgres import NativePostgres, NativePostgresError, postgres_binaries
 from conceptflowai.standalone.profiles import (
     build_profiles,
@@ -85,11 +86,38 @@ def _owned_supervisor(value: dict[str, Any]) -> psutil.Process | None:
         ):
             return None
         command = process.cmdline()
-        if not any("conceptflowai" in arg for arg in command) or "standalone" not in command:
+        if not _starts_application(command):
             return None
         return process
     except (KeyError, ValueError, TypeError, psutil.Error):
         return None
+
+
+def _starts_application(command: list[str]) -> bool:
+    arguments: list[str] | None = None
+    for index in (0, 1):
+        if len(command) > index and Path(command[index]).name == "conceptflowai":
+            arguments = command[index + 1 :]
+            break
+    if arguments is None and "-m" in command:
+        index = command.index("-m")
+        if len(command) > index + 1 and command[index + 1] == "conceptflowai.standalone.cli":
+            arguments = command[index + 2 :]
+    if arguments is None:
+        return False
+    return (
+        not arguments
+        or arguments[0]
+        in {
+            "standalone",
+            "--home",
+            "--port",
+            "--python",
+            "--no-browser",
+            "--json",
+        }
+        or arguments[0].startswith(("--home=", "--port=", "--python="))
+    )
 
 
 @dataclass
@@ -334,6 +362,7 @@ def _run_locked(
         else:
             print("ConceptFlowAI is ready: " + status["url"], flush=True)
             print("Private data: " + str(home), flush=True)
+            print("Local username: " + DEFAULT_USERNAME, flush=True)
             if created:
                 print(
                     "Local owner password: " + read_json(home / "login.json")["password"],
@@ -376,7 +405,9 @@ def _run_locked(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="conceptflowai",
-        description="Run the native local workflow application without Docker.",
+        description="Start the complete local workflow application without Docker.",
+        epilog="Run conceptflowai with no arguments to start. "
+        "For startup options, run conceptflowai standalone --help.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -396,12 +427,19 @@ def main(argv: list[str] | None = None) -> int:
         ("status", "Inspect the owned local installation"),
         ("stop", "Stop only its owned launcher and workers"),
         ("doctor", "Check native dependencies and package resources"),
-        ("login", "Show this installation's private local-owner password"),
+        ("login", "Show this installation's local username and password"),
         ("config", "Show the private user configuration file path"),
     ):
         selected = commands.add_parser(command, help=help_text)
         selected.add_argument("--home")
-    args = parser.parse_args(argv)
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if (
+        not arguments
+        or arguments[0].startswith("-")
+        and arguments[0] not in {"-h", "--help", "--version"}
+    ):
+        arguments.insert(0, "standalone")
+    args = parser.parse_args(arguments)
     try:
         home = _home(args.home)
         if args.command == "standalone":
@@ -434,7 +472,8 @@ def main(argv: list[str] | None = None) -> int:
             print(home / "config.json")
             return 0
         if args.command == "login":
-            print(read_json(home / "login.json")["password"])
+            print("Username: " + DEFAULT_USERNAME)
+            print("Password: " + read_json(home / "login.json")["password"])
             return 0
         value = _status(installation)
         running = (

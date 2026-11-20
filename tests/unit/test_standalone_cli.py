@@ -1,10 +1,12 @@
 """Native launcher lifecycle contracts using private fixtures, never live services."""
 
+import hashlib
 import json
 import os
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -88,11 +90,70 @@ def test_start_parser_passes_explicit_profile_without_reading_dotenv(
     start.assert_called_once_with(installation.home, 0, "required", False, True)
 
 
-@pytest.mark.parametrize("arguments", [[], ["unknown"], ["standalone", "--python", "unsafe"]])
+@pytest.mark.parametrize("arguments", [["unknown"], ["standalone", "--python", "unsafe"]])
 def test_invalid_command_line_is_rejected_before_startup(arguments: list[str]) -> None:
     with pytest.raises(SystemExit) as result:
         cli.main(arguments)
     assert result.value.code == 2
+
+
+def test_bare_command_starts_the_complete_local_application(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = Mock(return_value=0)
+    home = Mock(return_value=installation.home)
+    monkeypatch.setattr(cli, "standalone", start)
+    monkeypatch.setattr(cli, "_home", home)
+    assert cli.main([]) == 0
+    home.assert_called_once_with(None)
+    start.assert_called_once_with(installation.home, 8000, "auto", True, False)
+
+
+def test_console_entrypoint_uses_default_start_when_no_arguments_are_supplied(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = Mock(return_value=0)
+    monkeypatch.setattr(cli, "standalone", start)
+    monkeypatch.setattr(cli, "_home", Mock(return_value=installation.home))
+    monkeypatch.setattr(sys, "argv", ["/venv/bin/conceptflowai"])
+    assert cli.main() == 0
+    start.assert_called_once_with(installation.home, 8000, "auto", True, False)
+
+
+def test_startup_flags_do_not_require_the_standalone_subcommand(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = Mock(return_value=0)
+    monkeypatch.setattr(cli, "standalone", start)
+    assert (
+        cli.main(
+            [
+                "--home",
+                str(installation.home),
+                "--port",
+                "8080",
+                "--python",
+                "disabled",
+                "--no-browser",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    start.assert_called_once_with(installation.home, 8080, "disabled", False, True)
+
+
+def test_help_lists_management_commands_without_starting_the_application(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    start = Mock()
+    monkeypatch.setattr(cli, "standalone", start)
+    with pytest.raises(SystemExit) as result:
+        cli.main(["--help"])
+    assert result.value.code == 0
+    output = capsys.readouterr().out
+    assert "standalone" in output and "status" in output and "stop" in output
+    start.assert_not_called()
 
 
 def test_version_needs_no_existing_installation(capsys: pytest.CaptureFixture[str]) -> None:
@@ -109,9 +170,27 @@ def test_config_prints_only_private_path_and_login_is_explicit(
     assert output.out.strip() == str(installation.home / "config.json") and not output.err
     assert installation.owner_password not in output.out
     assert cli.main(["login", "--home", str(installation.home)]) == 0
-    assert (
-        capsys.readouterr().out.strip() == read_json(installation.home / "login.json")["password"]
-    )
+    output = capsys.readouterr()
+    assert "username: admin" in output.out.lower()
+    assert "password: admin" in output.out.lower()
+    assert installation.owner_password not in output.out
+    assert all(password not in output.out for password in installation.role_passwords.values())
+
+
+def test_login_reports_legacy_password_without_rotating_it(
+    installation: Installation, capsys: pytest.CaptureFixture[str]
+) -> None:
+    legacy_password = "legacy-owner-password-" + "a" * 21
+    assert len(legacy_password) == 43
+    write_private(installation.home / "login.json", {"password": legacy_password})
+    manifest = read_json(installation.home / "installation.json")
+    manifest["password_hash"] = hashlib.sha256(legacy_password.encode()).hexdigest()
+    write_private(installation.home / "installation.json", manifest)
+    before = (installation.home / "login.json").read_bytes()
+    assert cli.main(["login", "--home", str(installation.home)]) == 0
+    output = capsys.readouterr()
+    assert "username: admin" in output.out.lower() and legacy_password in output.out
+    assert (installation.home / "login.json").read_bytes() == before
 
 
 def test_missing_installation_fails_safely_without_creating_data(
@@ -193,6 +272,60 @@ def test_status_reports_only_matching_live_owned_supervisor(
     }
     process.send_signal.assert_not_called()
     assert installation.owner_password not in json.dumps(output)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["/venv/bin/conceptflowai"],
+        ["/venv/bin/conceptflowai", "--port", "8080", "--no-browser"],
+        ["/venv/bin/python", "/venv/bin/conceptflowai"],
+        ["/venv/bin/python", "-m", "conceptflowai.standalone.cli"],
+        ["/venv/bin/python", "-I", "-m", "conceptflowai.standalone.cli", "--port", "8080"],
+    ],
+)
+def test_status_and_stop_recognize_the_verified_default_launcher(
+    installation: Installation,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    process = process_fixture(monkeypatch)
+    process.cmdline.return_value = command
+    record = status_record(installation, command_hash=cli._command_hash(process))
+    write_private(installation.home / "status.json", record)
+    assert cli.main(["status", "--home", str(installation.home)]) == 0
+    assert json.loads(capsys.readouterr().out)["state"] == "ready"
+    assert cli.main(["stop", "--home", str(installation.home)]) == 0
+    process.send_signal.assert_called_once_with(signal.SIGTERM)
+
+
+@pytest.mark.parametrize("subcommand", ["status", "stop", "doctor", "login", "config"])
+def test_management_commands_are_not_recognized_as_a_running_launcher(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch, subcommand: str
+) -> None:
+    process = process_fixture(monkeypatch)
+    process.cmdline.return_value = ["/venv/bin/conceptflowai", subcommand]
+    record = status_record(installation, command_hash=cli._command_hash(process))
+    assert cli._owned_supervisor(record) is None
+    process.send_signal.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["/venv/bin/python", "-m", "conceptflowai.standalone.workers"],
+        ["/venv/bin/python", "unrelated", "conceptflowai"],
+        ["/venv/bin/myconceptflowai"],
+    ],
+)
+def test_similarly_named_programs_are_not_recognized_as_the_default_launcher(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    process = process_fixture(monkeypatch)
+    process.cmdline.return_value = command
+    record = status_record(installation, command_hash=cli._command_hash(process))
+    assert cli._owned_supervisor(record) is None
 
 
 @pytest.mark.parametrize("mode", ["absent", "stopped", "stale"])
@@ -527,6 +660,21 @@ def test_supervisor_success_closes_listener_stops_children_in_reverse_and_retain
     assert persisted["state"] == "stopped" and persisted["children"] == []
     listener.bind.assert_called_once_with(("127.0.0.1", 0))
     listener.close.assert_called()
+
+
+def test_first_human_startup_shows_the_default_login_without_database_credentials(
+    installation: Installation,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    launcher_fixture(installation, monkeypatch)
+    monkeypatch.setattr(cli, "initialize", Mock(return_value=(installation, True)))
+    assert cli._run_locked(installation.home, 0, "disabled", False, False) == 0
+    output = capsys.readouterr()
+    assert "username: admin" in output.out.lower()
+    assert "password: admin" in output.out.lower()
+    assert installation.owner_password not in output.out
+    assert all(password not in output.out for password in installation.role_passwords.values())
 
 
 def test_partial_worker_startup_failure_reaps_already_started_children_and_database(
