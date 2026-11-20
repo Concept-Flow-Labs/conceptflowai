@@ -10,12 +10,19 @@ checkout alone does not establish installation status.
 ## Native wheel installation
 
 The [README standalone instructions](../../README.md#install-and-start) describe the
-single-owner local profile: Python 3.13, a complete wheel and
+single-owner local profile: Python 3.13 or newer, a complete wheel and
 `conceptflowai`. The bare command initializes or resumes the application and its
 workers; `conceptflowai standalone` remains a launch alias. New installations use
 username `admin` and password `admin`. Existing installations keep their saved
 password and use username `admin`; `conceptflowai login` displays both values.
 Infrastructure passwords and keys remain generated per installation.
+
+To switch Python versions, stop the app, create a new virtual environment with
+the desired interpreter, install the wheel there and start it with the same app
+home. Saved workflows and past results live in the app home. Published revisions
+record their execution environment, including the Python version. Validate and
+republish workflows whose installed implementation has changed, then review
+any schedules or webhooks that point to an older revision.
 
 The profile uses bundled PostgreSQL 18.6 (dependency
 `embedded-postgres==18.6.3`), the unchanged schema/role/RLS contracts, private
@@ -23,15 +30,18 @@ local versioned objects, a local owner sign-in flow and SQL-polling workers.
 Docker, Redis, Keycloak, S3 and Node are not runtime prerequisites for this profile.
 Node/pnpm are needed only when building the browser assets from a checkout.
 
-Native installation acceptance was executed on macOS using an actual pip install
-in a new environment outside the checkout, with Docker/Node/Redis absent from
-PATH. Real authentication, signed CSV upload/scan, exact-decimal aggregation,
-PDF download, reviewed Python execution, authenticated webhook replay protection
-and a naturally due JSON timer passed. Native Python uses
-`python-native-local-v1`; a successful macOS confinement probe was exercised.
-Linux needs a working bubblewrap policy and remains a separate runtime acceptance
-gate; Windows native standalone is unsupported. Native resource monitoring is
-not equivalent to Docker cgroups. See [ADR-014](../adr/0014-native-standalone.md).
+We installed the same wheel into fresh macOS ARM64 environments with standard
+CPython 3.13.4, 3.14.4 and 3.15.2. Each completed sign-in, CSV validation,
+exact-decimal aggregation, private PDF download, isolated Python execution,
+authenticated webhook replay and a naturally due scheduled run. The optional
+MySQL adapter read and wrote data over verified TLS on all three versions.
+
+On Debian Linux ARM64, a clean CPython 3.15.2 install completed the CSV-to-PDF
+workflow and loaded the optional database drivers. Linux Python steps require
+a working bubblewrap policy. The test container lacked that facility, so
+Linux Python execution still needs verification on a host that provides it.
+Windows native standalone is unsupported. See [ADR-014](../adr/0014-native-standalone.md)
+for the native isolation and resource limits.
 
 Standalone generates one private home and `config.json`, launches distinct
 restricted workers, and preserves data on stop. Optional AI, mail and IMAP are
@@ -133,7 +143,7 @@ its resource monitors differ from Docker cgroups. See
 | Component        | Repository baseline                                               |
 | ---------------- | ----------------------------------------------------------------- |
 | Application      | `conceptflowai` / frontend `0.1.0`; repository MIT license        |
-| Python           | `>=3.13,<3.14`; API image `python:3.13.18-slim-bookworm`          |
+| Python           | Package requires `>=3.13`. The API image pins `python:3.13.18-slim-bookworm`. |
 | Node / pnpm      | Node `22.15.0` (web requires `>=22.12,<23`); pnpm `10.11.0`       |
 | Python installer | uv `0.9.11`; exact dependency resolution in `uv.lock`             |
 | PostgreSQL       | `17.12-bookworm`; PostgreSQL remains the durable authority        |

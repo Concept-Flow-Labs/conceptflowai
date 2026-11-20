@@ -509,6 +509,7 @@ def test_dependency_metadata_pins_boundary_libraries_and_native_driver_packages(
         "psycopg",
         "psycopg-binary",
         "mysql-connector-python",
+        "pymysql",
         "mssql-python",
         "mssql-python-rs",
         "mssql-python-odbc",

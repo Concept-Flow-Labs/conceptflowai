@@ -31,13 +31,6 @@ jobs:
       - run: make bootstrap
       - run: make check
       - run: make package
-      - name: Check the installed wheel outside the checkout
-        shell: bash
-        run: |
-          uv venv --python 3.13 "$RUNNER_TEMP/conceptflowai-wheel"
-          uv pip install --python "$RUNNER_TEMP/conceptflowai-wheel/bin/python" dist/*.whl
-          cd "$RUNNER_TEMP"
-          env -i PATH=/usr/bin:/bin "$RUNNER_TEMP/conceptflowai-wheel/bin/conceptflowai" doctor
       - name: Retain installable local release artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -47,6 +40,67 @@ jobs:
             dist/*.whl
             dist/*.tar.gz
       - run: make compose-check
+
+  installed-wheel:
+    needs: checks
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        python: ["3.13", "3.14", "3.15"]
+        include:
+          - os: ubuntu-24.04
+            python: "3.x"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: ${{ matrix.python }}
+          check-latest: ${{ matrix.python == '3.x' }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: conceptflowai-python-distributions
+          path: ${{ runner.temp }}/dist
+      - name: Install and exercise the release wheel
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          python -m venv wheel-env
+          wheel=(dist/*.whl)
+          wheel-env/bin/python -m pip install "${wheel[0]}"
+          wheel-env/bin/python -m pip check
+          wheel-env/bin/python -I "$GITHUB_WORKSPACE/infra/testing/installed_wheel_smoke.py"
+          wheel-env/bin/python -m pip install "${wheel[0]}[connector-mysql,connector-sqlserver]"
+          wheel-env/bin/python -m pip check
+          wheel-env/bin/python -I - <<'PY'
+          from importlib import import_module
+          from conceptflowai.connectors.database import MYSQL_DRIVER
+
+          for module in ("psycopg", MYSQL_DRIVER, "mssql_python"):
+              assert callable(import_module(module).connect), module
+          PY
+      - name: Run connector compatibility regressions against the installed wheel
+        shell: bash
+        run: |
+          wheel_python="$RUNNER_TEMP/wheel-env/bin/python"
+          python - <<'PY' | "$wheel_python" -m pip install -r /dev/stdin
+          import tomllib
+          with open("uv.lock", "rb") as stream:
+              packages = tomllib.load(stream)["package"]
+          pytest = next(package for package in packages if package["name"] == "pytest")
+          print(f"pytest=={pytest['version']}")
+          PY
+          "$wheel_python" -I -m pytest -q \
+            tests/unit/test_imap_source.py::test_actual_tls_list_and_read_are_readonly_bounded_and_private \
+            tests/unit/test_imap_source.py::test_only_exact_csv_xlsx_media_types_are_admitted_and_html_is_inert \
+            tests/unit/test_imap_source.py::test_encoded_word_is_rejected_inside_a_mime_subtype \
+            tests/unit/test_connector_database.py::test_driver_options_require_tls_original_hostname_and_bound_timeouts \
+            tests/unit/test_connector_database.py::test_pymysql_pins_hostname_tls_and_account_authentication \
+            tests/unit/test_connector_broker.py::test_dependency_metadata_pins_boundary_libraries_and_native_driver_packages
 
   integration:
     runs-on: ubuntu-24.04

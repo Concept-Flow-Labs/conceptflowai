@@ -2,6 +2,7 @@
 
 import json
 import socket
+import ssl
 import subprocess
 import sys
 from datetime import UTC, date, datetime
@@ -221,13 +222,9 @@ class Connection:
         self.selected, self.commit_failure = cursor, commit_failure
         self.commits = self.rollbacks = 0
         self.closed = False
-        self.readonly: bool | None = None
 
     def cursor(self) -> Cursor:
         return self.selected
-
-    def start_transaction(self, *, readonly: bool = False) -> None:
-        self.readonly = readonly
 
     def commit(self) -> None:
         self.commits += 1
@@ -279,7 +276,7 @@ def test_trusted_child_read_enforces_requested_shape_rolls_back_and_closes(provi
     if provider == "postgresql":
         assert cursor.calls[0] == ("SET TRANSACTION READ ONLY", ())
     if provider == "mysql":
-        assert connection.readonly
+        assert cursor.calls[0] == ("START TRANSACTION READ ONLY", ())
 
 
 @pytest.mark.parametrize("affected,accepted", [(0, True), (1, True), (2, False), (-1, False)])
@@ -325,6 +322,7 @@ def test_driver_options_require_tls_original_hostname_and_bound_timeouts(
     monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
     module = SimpleNamespace(connect=Mock(return_value=SimpleNamespace()))
+    monkeypatch.setattr("conceptflowai.connectors.database.MYSQL_DRIVER", "mysql.connector")
     monkeypatch.setattr(
         "conceptflowai.connectors.db_child.importlib.import_module", lambda name: module
     )
@@ -356,6 +354,49 @@ def test_driver_options_require_tls_original_hostname_and_bound_timeouts(
         assert "HostnameInCertificate={db.example.invalid}" in args[0]
         assert "Encrypt={yes}" in args[0] and "TrustServerCertificate={no}" in args[0]
         assert module.connect.return_value.timeout == 30
+
+
+@pytest.mark.parametrize("auth", [None, "mysql_native_password"])
+def test_pymysql_pins_hostname_tls_and_account_authentication(
+    monkeypatch: pytest.MonkeyPatch, auth: str | None
+) -> None:
+    class FakeConnection:
+        def __init__(self, **options: Any) -> None:
+            self.options = options
+            self.address = socket.getaddrinfo(options["host"], options["port"])[0][4][0]
+            self._auth_plugin_name = "server-suggestion"
+
+        def _request_authentication(self) -> None:
+            self.selected = self._auth_plugin_name
+
+    driver = SimpleNamespace(Connection=FakeConnection)
+    monkeypatch.setattr("conceptflowai.connectors.database.MYSQL_DRIVER", "pymysql")
+    importer = Mock(return_value=driver)
+    monkeypatch.setattr("conceptflowai.connectors.db_child.importlib.import_module", importer)
+    credential = {"username": "app", "password": "utf8-見"}
+    if auth is not None:
+        credential["auth_plugin"] = auth
+    connection = _connect(policy("mysql"), credential, "1.1.1.1", "db.example.invalid", 3306, "db")
+    importer.assert_called_once_with("pymysql")
+    assert connection.address == "1.1.1.1" and connection.options["host"] == "db.example.invalid"
+    assert connection.options["autocommit"] is False
+    assert connection.options["local_infile"] is False
+    assert connection.options["password"] == credential["password"].encode("utf-8")
+    assert connection.options["connect_timeout"] == 5
+    assert connection.options["read_timeout"] == connection.options["write_timeout"] == 30
+    assert connection.options["init_command"] == (
+        "SET SESSION MAX_EXECUTION_TIME=30000, innodb_lock_wait_timeout=5"
+    )
+    context = connection.options["ssl"]
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+    assert context.minimum_version == ssl.TLSVersion.TLSv1_2
+    assert context.maximum_version == ssl.TLSVersion.TLSv1_3
+    connection._request_authentication()
+    assert connection.selected == (auth or "caching_sha2_password")
+    assert connection._get_auth_plugin_handler(connection.selected.encode()) is None
+    with pytest.raises(ConnectorError) as failure:
+        connection._get_auth_plugin_handler(b"mysql_clear_password")
+    assert failure.value.code == "CONNECTOR_AUTH_PLUGIN_MISMATCH"
 
 
 def test_mysql_dns_pinning_is_local_restored_and_cannot_resolve_another_destination() -> None:

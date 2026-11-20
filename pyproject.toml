@@ -7,7 +7,7 @@ name = "conceptflowai"
 version = "0.1.0"
 description = "Natural-language workflows with explicit, validated execution contracts"
 readme = "README.md"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13"
 license = "MIT"
 dependencies = [
     "alembic>=1.14,<2",
@@ -34,7 +34,10 @@ dependencies = [
 conceptflowai = "conceptflowai.standalone.cli:main"
 
 [project.optional-dependencies]
-connector-mysql = ["mysql-connector-python>=9.7,<10"]
+connector-mysql = [
+    "mysql-connector-python>=9.7,<10; python_version < '3.15'",
+    "PyMySQL==1.2.4; python_version >= '3.15'",
+]
 connector-sqlserver = ["mssql-python>=1.16,<2"]
 
 [dependency-groups]

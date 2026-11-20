@@ -139,6 +139,20 @@ class _BoundedIMAP(imaplib.IMAP4_SSL):
         super().__init__(policy.host, policy.port, ssl_context=context, timeout=budget.remaining())
         self.debug = 0
 
+    def open(self, host: str = "", port: int | None = 993, timeout: float | None = None) -> None:
+        self.host = host
+        self.port = 993 if port is None else port
+        self.sock = self._create_socket(timeout)
+        # A line and its following literal may arrive in the same TLS record.
+        # Own one buffered reader for both across imaplib implementations.
+        self._reader = self.sock.makefile("rb")
+
+    def shutdown(self) -> None:
+        try:
+            self._budget.close_socket()
+        finally:
+            self._reader.close()
+
     def _create_socket(self, timeout: float | None) -> socket.socket:
         del timeout
         for family, kind, protocol, _, address in _addresses(
@@ -178,16 +192,20 @@ class _BoundedIMAP(imaplib.IMAP4_SSL):
         if not self._budget.allow_literal:
             raise SourceError("SOURCE_PROTOCOL_INVALID")
         if (
-            size > self._budget.limits.max_message_bytes
+            not 0 <= size <= self._budget.limits.max_message_bytes
             or self._budget.wire_bytes + size > self._budget.limits.max_wire_bytes
         ):
-            # This check precedes imaplib's literal allocation/read.
             raise SourceError("SOURCE_PROVIDER_LIMIT")
-        data = super().read(size)
-        self._budget.account(len(data))
-        if len(data) != size:
-            raise SourceError("SOURCE_TRUNCATED")
-        return data
+        chunks: list[bytes] = []
+        remaining = size
+        while remaining:
+            chunk = self._reader.read(min(remaining, 65_536))
+            self._budget.account(len(chunk))
+            if not chunk:
+                raise SourceError("SOURCE_TRUNCATED")
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
 
     def readline(self) -> bytes:
         self._budget.check()
@@ -195,13 +213,13 @@ class _BoundedIMAP(imaplib.IMAP4_SSL):
             self._budget.limits.max_line_bytes,
             self._budget.limits.max_wire_bytes - self._budget.wire_bytes,
         )
-        line = self.file.readline(max(0, limit) + 1)
+        line = self._reader.readline(max(0, limit) + 1)
         self._budget.account(len(line))
         if len(line) > limit:
             raise SourceError("SOURCE_PROVIDER_LIMIT")
         if not line.endswith(b"\n"):
             raise SourceError("SOURCE_TRUNCATED")
-        return cast(bytes, line)
+        return line
 
     def send(self, data: Buffer) -> None:
         payload = bytes(data)
@@ -349,9 +367,10 @@ class ImapSource:
             raise SourceError("SOURCE_PROTOCOL_INVALID") from None
         finally:
             budget.stopped.set()
-            budget.close_socket()
-            if client is not None and getattr(client, "file", None) is not None:
-                client.file.close()
+            if client is None:
+                budget.close_socket()
+            else:
+                client.shutdown()
             watcher.join(timeout=0.2)
 
     def _bound(self, identity: str) -> None:

@@ -1,7 +1,7 @@
 """Structured, parameterized database operations in one bounded trusted child.
 
 No workflow can supply SQL, connection strings, driver options or credentials.
-Optional official drivers are imported only inside the operation-specific child.
+Optional database drivers are imported only inside the operation-specific child.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ from conceptflowai.sandbox.contract import decode_json, encode_json
 from conceptflowai.workflows.documents import WorkflowDocumentError, _bounded
 
 PROVIDERS = frozenset({"postgresql", "mysql", "sqlserver"})
+MYSQL_DRIVER = "pymysql" if sys.version_info >= (3, 15) else "mysql.connector"
 MAX_REQUEST_BYTES = 524_288
 MAX_RESPONSE_BYTES = 262_144
 MAX_MEMORY_BYTES = 536_870_912
@@ -366,7 +367,7 @@ def result_rows(selected: DatabasePlan, rows: list[Any], columns: list[str]) -> 
 
 
 def driver_available(provider: str) -> bool:
-    module = {"postgresql": "psycopg", "mysql": "mysql.connector", "sqlserver": "mssql_python"}.get(
+    module = {"postgresql": "psycopg", "mysql": MYSQL_DRIVER, "sqlserver": "mssql_python"}.get(
         provider
     )
     if module is None:

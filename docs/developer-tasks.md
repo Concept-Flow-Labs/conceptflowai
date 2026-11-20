@@ -2,7 +2,9 @@
 
 ## Build a wheel from this repository
 
-Use Python 3.13, Node.js 22.15.0, [pnpm 10.11.0](https://pnpm.io/installation) and [uv 0.9.11](https://docs.astral.sh/uv/getting-started/installation/). From the
+The package supports Python 3.13 and newer. The checkout uses 3.13 by default
+so contributors can test the minimum version. Use Node.js 22.15.0,
+[pnpm 10.11.0](https://pnpm.io/installation) and [uv 0.9.11](https://docs.astral.sh/uv/getting-started/installation/). From the
 repository root, without starting Docker or creating environment files:
 
 ```sh
@@ -15,6 +17,20 @@ to ignored `dist/`. The source archive includes the compiled frontend and can
 rebuild a wheel without Node. A direct wheel build from a fresh checkout must
 first build the frontend; packaging rejects missing/incomplete assets. Install
 the resulting wheel in a separate virtual environment using the [install instructions](../README.md#install-and-start).
+
+The wheel compatibility job installs that same build with pip on CPython 3.13,
+3.14 and 3.15 on macOS and Linux, plus the latest stable Python 3 on Linux.
+It signs in, runs a CSV report, downloads its PDF and checks the optional
+database driver imports. macOS also requires the isolated function runner
+to pass. Each matrix job tests split and coalesced IMAP responses over local TLS,
+CSV/XLSX attachment recognition, and TLS and authentication settings for both
+MySQL drivers. To run the connector test modules locally, select an interpreter
+as shown below.
+
+```sh
+uv run --locked --python 3.15 pytest tests/unit/test_imap_source.py \
+  tests/unit/test_connector_database.py tests/unit/test_connector_broker.py
+```
 
 Run `make help-dev` to list build, test and server commands. For independently
 managed development services, see [server setup](#server-and-developer-setup).
@@ -121,7 +137,7 @@ Install Git and a terminal/build environment (`make`), then the prerequisites be
 Commands use a macOS/Linux-style shell; on Windows use a supported development
 shell such as WSL. These commands are not needed for standalone use.
 
-Prerequisites: Python 3.13, Node 22 (the tested version is in `.node-version`),
+Prerequisites: Python 3.13 or newer, Node 22 (the tested version is in `.node-version`),
 pnpm 10.11.0, uv 0.9.11, and Docker with Compose. Install
 [uv](https://docs.astral.sh/uv/getting-started/installation/) and
 [pnpm](https://pnpm.io/installation) using their official instructions.

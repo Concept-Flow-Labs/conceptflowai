@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from email import policy
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
@@ -58,7 +59,8 @@ def _message(
     message.set_content("This body is never sent to a model or saved as an attachment.")
     main, subtype = media.split("/", 1)
     message.add_attachment(data, maintype=main, subtype=subtype, filename=filename)
-    return message.as_bytes()
+    # Keep the long XLSX subtype as a single MIME token on the wire.
+    return message.as_bytes(policy=policy.default.clone(max_line_length=998))
 
 
 def _contexts(
@@ -117,6 +119,7 @@ class Peer:
     huge_literal: int | None = None
     search_reply: bytes | None = None
     body_uid_after: bool = False
+    coalesced_fetch: bool = False
     change_validity_after_body: bool = False
     commands: list[bytes] = field(default_factory=list)
     auth_values: list[bytes] = field(default_factory=list, repr=False)
@@ -184,19 +187,24 @@ class Peer:
                             continue
                         count = self.huge_literal if self.huge_literal is not None else len(data)
                         prefix = b"" if self.body_uid_after else f"UID {uid} ".encode()
-                        stream.write(b"* 1 FETCH (" + prefix + f"BODY[] {{{count}}}\r\n".encode())
+                        header = b"* 1 FETCH (" + prefix + f"BODY[] {{{count}}}\r\n".encode()
                         if self.huge_literal is not None or self.hold_body:
+                            stream.write(header)
                             stream.read(
                                 1
                             )  # The bounded client must close without allocating/reading.
                             return
                         if self.disconnect_body:
-                            stream.write(data[: len(data) // 2])
+                            stream.write(header + data[: len(data) // 2])
                             return
-                        stream.write(data)
                         self.body_bytes_sent += len(data)
                         trailer = f" UID {uid})\r\n".encode() if self.body_uid_after else b")\r\n"
-                        stream.write(trailer)
+                        if self.coalesced_fetch:
+                            stream.write(header + data + trailer)
+                        else:
+                            stream.write(header)
+                            stream.write(data)
+                            stream.write(trailer)
                         if self.change_validity_after_body:
                             stream.write(
                                 f"* OK [UIDVALIDITY {self.validity + 1}] changed\r\n".encode()
@@ -281,12 +289,14 @@ def test_new_only_watermark_never_searches_or_fetches_historical_mail(
     assert peer.body_bytes_sent == 0
 
 
+@pytest.mark.parametrize("coalesced_fetch", [False, True])
 def test_actual_tls_list_and_read_are_readonly_bounded_and_private(
     tls_contexts: tuple[ssl.SSLContext, ssl.SSLContext],
     capfd: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
+    coalesced_fetch: bool,
 ) -> None:
-    peer = Peer(tls_contexts[0])
+    peer = Peer(tls_contexts[0], coalesced_fetch=coalesced_fetch)
     monkeypatch.setattr(imaplib, "Debug", 5)
     with _server(peer) as port:
         policy = _policy(port)
@@ -592,6 +602,16 @@ def test_only_exact_csv_xlsx_media_types_are_admitted_and_html_is_inert() -> Non
             _message("sales.csv", "text/html", b"<script>inert</script>"), SourceLimits()
         )
     assert imap._parse_mime(_message("ignore.html", "text/html"), SourceLimits()) == []
+
+
+def test_encoded_word_is_rejected_inside_a_mime_subtype() -> None:
+    data = (
+        b"Content-Type: text/=?utf-8?q?csv?=\r\n"
+        b'Content-Disposition: attachment; filename="sales.csv"\r\n\r\n'
+        b"region,revenue\r\nNorth,1.25\r\n"
+    )
+    with pytest.raises(SourceError, match="SOURCE_MIME_INVALID"):
+        imap._parse_mime(data, SourceLimits())
 
 
 @pytest.mark.parametrize(

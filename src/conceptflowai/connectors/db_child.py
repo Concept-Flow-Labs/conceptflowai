@@ -1,7 +1,6 @@
 """One trusted DB operation with no inherited application environment or user SQL.
 
-Driver contracts: MySQL Connector/Python connection arguments and Microsoft
-mssql-python parameterized query/encryption documentation, reviewed 20 November 2026.
+Uses MySQL Connector/Python or PyMySQL and Microsoft's mssql-python driver.
 This is trusted driver isolation, not a sandbox for user-generated Python.
 """
 
@@ -14,6 +13,7 @@ import json
 import math
 import os
 import socket
+import ssl
 import sys
 import threading
 from collections.abc import Callable, Iterator
@@ -72,6 +72,37 @@ def _pinned_mysql_dns(host: str, port: int, address: str) -> Iterator[None]:
         socket.getaddrinfo = original
 
 
+def _connect_pymysql(
+    driver: Any, credential: dict[str, str], options: dict[str, Any], timeout: int
+) -> Any:
+    from conceptflowai.connectors.contracts import ConnectorError
+
+    plugin = credential.get("auth_plugin", "caching_sha2_password")
+
+    class Connection(driver.Connection):  # type: ignore[misc]
+        # PyMySQL negotiates the server's chosen mechanism by default. Keep the
+        # account's selected mechanism for both the first reply and any switch.
+        def _request_authentication(self) -> None:
+            self._auth_plugin_name = plugin
+            super()._request_authentication()
+
+        def _get_auth_plugin_handler(self, plugin_name: bytes) -> None:
+            if plugin_name != plugin.encode("ascii"):
+                raise ConnectorError("CONNECTOR_AUTH_PLUGIN_MISMATCH")
+            return None  # Use PyMySQL's built-in handler for this approved plugin.
+
+    context = ssl.create_default_context(cafile=credential.get("ca_file"))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.maximum_version = ssl.TLSVersion.TLSv1_3
+    return Connection(
+        **options,
+        password=credential["password"].encode("utf-8"),
+        connect_timeout=timeout,
+        ssl=context,
+        local_infile=False,
+    )
+
+
 def _connect(
     policy: Any, credential: dict[str, str], address: str, host: str, port: int, database: str
 ) -> Any:
@@ -103,32 +134,39 @@ def _connect(
             ),
         )
     if policy.provider == "mysql":
+        from conceptflowai.connectors.database import MYSQL_DRIVER
+
         with _pinned_mysql_dns(host, port, address):
             try:
-                driver = importlib.import_module("mysql.connector")
+                driver = importlib.import_module(MYSQL_DRIVER)
             except ImportError:
                 raise ConnectorError("CONNECTOR_DRIVER_UNAVAILABLE") from None
+            options = {
+                "host": host,
+                "port": port,
+                "database": database,
+                "user": credential["username"],
+                "autocommit": False,
+                "read_timeout": statement_seconds,
+                "write_timeout": statement_seconds,
+                "init_command": (
+                    f"SET SESSION MAX_EXECUTION_TIME={statement_seconds * 1000}, "
+                    f"innodb_lock_wait_timeout={min(5, statement_seconds)}"
+                ),
+            }
+            if MYSQL_DRIVER == "pymysql":
+                return _connect_pymysql(driver, credential, options, timeout)
             return driver.connect(
-                host=host,
-                port=port,
-                database=database,
-                user=credential["username"],
+                **options,
                 password=credential["password"],
-                autocommit=False,
                 use_pure=True,
                 connection_timeout=timeout,
-                read_timeout=statement_seconds,
-                write_timeout=statement_seconds,
                 ssl_disabled=False,
                 ssl_verify_cert=True,
                 ssl_verify_identity=True,
                 ssl_ca=credential.get("ca_file"),
                 tls_versions=["TLSv1.2", "TLSv1.3"],
                 auth_plugin=credential.get("auth_plugin", "caching_sha2_password"),
-                init_command=(
-                    f"SET SESSION MAX_EXECUTION_TIME={statement_seconds * 1000}, "
-                    f"innodb_lock_wait_timeout={min(5, statement_seconds)}"
-                ),
             )
     if policy.provider == "sqlserver":
         try:
@@ -217,7 +255,7 @@ def perform_operation(
             if policy.provider == "postgresql":
                 cursor.execute("SET TRANSACTION READ ONLY")
             elif policy.provider == "mysql":
-                connection.start_transaction(readonly=True)
+                cursor.execute("START TRANSACTION READ ONLY")
         sent = True
         cursor.execute(selected.statement, selected.parameters)
         if write:

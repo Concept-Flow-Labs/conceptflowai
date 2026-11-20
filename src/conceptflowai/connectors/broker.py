@@ -90,6 +90,7 @@ _DEPENDENCY_DISTRIBUTIONS = (
     "psycopg",
     "psycopg-binary",
     "mysql-connector-python",
+    "pymysql",
     "mssql-python",
     "mssql-python-rs",
     "mssql-python-odbc",

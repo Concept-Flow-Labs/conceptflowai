@@ -271,12 +271,12 @@ binary values use lossless strings. Writes are bounded single-row transactions;
 a lost commit response is uncertain. TLS verification is mandatory. The operator
 must approve exact host/port/database/schema and any private-network CIDR.
 
-PostgreSQL uses the installed `psycopg`; MySQL needs `connector-mysql`
-(`mysql-connector-python`, pure Python mode); SQL Server needs
-`connector-sqlserver` (`mssql-python`). Optional drivers can have platform/runtime
-requirements. Readiness reports a missing driver rather than pretending it is
-installed. Driver calls run in a separate bounded trusted child process; generated
-Python still has no network access.
+PostgreSQL uses the included `psycopg` driver. The `connector-mysql` extra selects
+MySQL Connector/Python on CPython 3.13–3.14 and PyMySQL on 3.15 and newer. Both
+use verified TLS and the account's selected authentication method. SQL Server
+uses the `connector-sqlserver` extra. Its native driver has additional operating
+system requirements, including OpenSSL on macOS. Driver calls run in a separate
+bounded process. [SQL Server driver installation](https://learn.microsoft.com/en-us/sql/connect/python/mssql-python/installation)
 
 ## Operator setup
 
