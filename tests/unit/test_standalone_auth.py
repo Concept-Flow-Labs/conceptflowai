@@ -291,6 +291,8 @@ def test_form_is_private_and_uses_nonce_scoped_style_without_credential_echo(end
     )
     assert "default-src 'none'" in response.headers["content-security-policy"]
     assert "form-action 'self'" in response.headers["content-security-policy"]
+    assert "font-src 'self';" in response.headers["content-security-policy"]
+    assert 'url("/app/assets/space-grotesk-latin-wght-normal.woff2")' in response.text
     assert PASSWORD not in response.text and COOKIE not in response.text
 
 

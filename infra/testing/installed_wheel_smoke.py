@@ -48,6 +48,10 @@ class LocalApp:
         redirect = self.request("GET", "/api/v1/auth/login", 303).headers["location"]
         form = self.request("GET", redirect, 200)
         assert 'name="password"' in form.text
+        font_url = "/app/assets/space-grotesk-latin-wght-normal.woff2"
+        assert f'url("{font_url}")' in form.text
+        font = self.request("GET", font_url, 200)
+        assert font.headers["content-type"] == "font/woff2" and font.content.startswith(b"wOF2")
         state = parse_qs(urlsplit(redirect).query)["state"][0]
         callback = self.request(
             "POST",

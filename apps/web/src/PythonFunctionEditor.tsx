@@ -323,6 +323,7 @@ export function PythonFunctionEditor({
             <label htmlFor={`function-source-${node.id}`}>Python source</label>
             <textarea
               id={`function-source-${node.id}`}
+              className="mono"
               rows={12}
               value={source}
               spellCheck={false}
@@ -365,6 +366,7 @@ export function PythonFunctionEditor({
         </label>
         <textarea
           id={`function-test-${node.id}`}
+          className="mono"
           rows={4}
           disabled={disabled}
           value={testInputs}
@@ -559,6 +561,7 @@ export function PythonFunctionEditor({
                 </label>
                 <textarea
                   id={`proposed-source-${node.id}`}
+                  className="mono"
                   rows={10}
                   readOnly
                   value={proposedSource}

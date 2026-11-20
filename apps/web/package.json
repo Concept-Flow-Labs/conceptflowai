@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@conceptflowai/workflow-schema": "workspace:*",
+    "@fontsource-variable/space-grotesk": "5.3.0",
     "@tanstack/react-query": "5.108.0",
     "@xyflow/react": "13.0.2",
     "react": "19.3.1",

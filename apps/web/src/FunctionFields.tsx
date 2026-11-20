@@ -259,6 +259,7 @@ export function SchemaEditor({
         <textarea
           id={id}
           rows={7}
+          className="mono"
           value={text}
           disabled={disabled}
           spellCheck={false}
@@ -378,6 +379,7 @@ function ValueField({
         <textarea
           id={id}
           rows={5}
+          className="mono"
           value={raw}
           disabled={disabled}
           onChange={(event) => {

@@ -11,7 +11,8 @@ export function Brand() {
         <path d="M13 8h6a5 5 0 0 1 5 5v6M8 13v6a5 5 0 0 0 5 5h6" />
       </svg>
       <span>
-        ConceptFlow<span className="brand-small">WORKSPACE</span>
+        Concept<b>Flow</b>
+        <span className="brand-small">WORKSPACE</span>
       </span>
     </span>
   );

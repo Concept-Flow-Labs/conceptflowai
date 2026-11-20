@@ -1,10 +1,7 @@
+@import "@fontsource-variable/space-grotesk";
+
 :root {
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: "Space Grotesk Variable", system-ui, sans-serif;
   font-synthesis: none;
   font-size: 100%;
   line-height: 1.45;
@@ -317,9 +314,12 @@ fieldset {
   align-items: center;
   gap: 0.625rem;
   font-size: 1.0625rem;
-  font-weight: 700;
-  letter-spacing: -0.035em;
+  font-weight: 550;
+  letter-spacing: -0.04em;
   line-height: 1.2;
+}
+.brand b {
+  font-weight: 700;
 }
 .brand svg {
   width: 32px;
@@ -1258,6 +1258,7 @@ table {
   border-collapse: collapse;
   text-align: left;
   font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
 }
 th {
   color: var(--muted);

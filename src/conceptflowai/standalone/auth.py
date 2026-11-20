@@ -207,7 +207,9 @@ def local_auth_router(provider: LocalIdentityProvider, limiter: LoginLimiter) ->
                 # check. Send only the origin, never the state-bearing form URL.
                 "Referrer-Policy": "strict-origin",
                 "Content-Security-Policy": "default-src 'none'; form-action 'self'; "
-                "frame-ancestors 'none'; base-uri 'none'; style-src 'nonce-" + nonce + "'",
+                "frame-ancestors 'none'; base-uri 'none'; font-src 'self'; style-src 'nonce-"
+                + nonce
+                + "'",
                 "X-Content-Type-Options": "nosniff",
             },
         )
@@ -269,17 +271,21 @@ _LOGIN_HTML = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ConceptFlowAI local sign-in</title>
 <style nonce="NONCE">
+@font-face{font-family:"Space Grotesk Variable";font-style:normal;font-weight:300 700;
+font-display:swap;src:url("/app/assets/space-grotesk-latin-wght-normal.woff2") format("woff2")}
 *{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#19343c;
-font:14px/1.5 system-ui,sans-serif;display:grid;min-height:100vh;place-items:center}
+font:14px/1.5 "Space Grotesk Variable",system-ui,sans-serif;display:grid;min-height:100vh;
+place-items:center}
 main{width:min(390px,92vw);padding:24px;border:1px solid #d7e0e3;
-border-radius:12px;background:white}h1{font-size:24px;margin:0 0 8px}
+border-radius:12px;background:white}h1{font-size:24px;font-weight:550;letter-spacing:-.03em;
+margin:0 0 8px}h1 span{font-weight:700}
 p{margin:8px 0 16px}label{display:block;font-weight:600}
 input,button{font:inherit;border-radius:6px;width:100%;padding:9px 10px}
 input{border:1px solid #9bb0b6;margin:6px 0 12px}button{border:0;
 background:#137c74;color:white;font-weight:600;cursor:pointer}
 input:focus-visible,button:focus-visible{outline:3px solid #66c9bb;outline-offset:2px}
 small{display:block;color:#51696f;margin-top:14px}
-</style></head><body><main><h1>ConceptFlowAI</h1>
+</style></head><body><main><h1>Concept<span>Flow</span>AI</h1>
 <p>Sign in as the owner of this local installation.</p>
 <form method="post" action="/api/v1/local-auth/login">
 <input type="hidden" name="state" value="STATE">
