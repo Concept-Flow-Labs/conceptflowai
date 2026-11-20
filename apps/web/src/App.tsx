@@ -830,11 +830,12 @@ function WorkflowLibrary() {
                 key={item.id}
                 workflow={item}
                 actorId={session.user_id}
+                workspaceRole={workspace.role}
                 action={
                   canEdit && (
                     <button
                       type="button"
-                      className="button button-small button-secondary library-state-button"
+                      className="button button-small button-secondary"
                       disabled={!!reviews[item.id]}
                       onClick={() =>
                         setReviews((previous) => ({

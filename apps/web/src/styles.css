@@ -939,7 +939,6 @@ summary {
 .library-summary dd a {
   font-size: 0.8125rem;
 }
-.library-state-button,
 .workflow-lifecycle {
   margin-top: 0.75rem;
 }
@@ -1363,6 +1362,20 @@ tbody tr:last-child td {
 }
 .graph-builder .page-heading {
   margin-bottom: 0.5rem;
+}
+.draft-details {
+  margin-bottom: 0.5rem;
+}
+.draft-details summary {
+  width: fit-content;
+  color: var(--primary);
+  font-weight: 600;
+}
+.draft-details .settings-row {
+  margin-top: 0.5rem;
+}
+.draft-details textarea {
+  min-height: var(--control-height);
 }
 .graph-builder .graph-palette {
   padding: 0.5rem 0.75rem;

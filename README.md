@@ -51,8 +51,10 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
    version and start the run. The run page shows each step’s status and the
    workflow’s result.
 
-Publishing creates a fixed version. You can edit the draft and publish another
-version whenever you're ready. [Canvas, input and run instructions](docs/workflows.md)
+To edit an existing workflow, open **Workflows** and choose **Edit draft** on
+its card. Change a step or open **Workflow details** to edit the name and
+description, then choose **Save draft**. Publish when you want runs to use a
+new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workflow)
 
 ## More you can do
 

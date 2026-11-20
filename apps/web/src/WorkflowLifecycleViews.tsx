@@ -13,6 +13,7 @@ import {
   workflowLifecycleIdentity,
   workflowMutable,
   workflowOwnerLabel,
+  workflowPermissions,
   type WorkflowLibraryItem,
   type WorkflowState,
 } from "./workflowLifecycle";
@@ -352,13 +353,16 @@ export function LifecycleReview({
 export function WorkflowLibraryCard({
   workflow,
   actorId,
+  workspaceRole,
   action,
 }: {
   workflow: WorkflowLibraryItem;
   actorId: string;
+  workspaceRole: string;
   action?: ReactNode;
 }) {
   const archived = workflowArchived(workflow);
+  const { canEdit } = workflowPermissions(workspaceRole, workflow);
   return (
     <article className="workflow-card library-card">
       <div className="card-top">
@@ -413,7 +417,20 @@ export function WorkflowLibraryCard({
         </span>
         <span>Updated {shortDate(workflow.updated_at)}</span>
       </div>
-      {action}
+      {(canEdit || action) && (
+        <div className="button-row">
+          {canEdit && (
+            <Link
+              className="button button-small"
+              to={`/app/workflows/${workflow.id}/build`}
+              aria-label={`Edit draft for ${workflow.name}`}
+            >
+              Edit draft
+            </Link>
+          )}
+          {action}
+        </div>
+      )}
     </article>
   );
 }

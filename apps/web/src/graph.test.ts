@@ -705,6 +705,27 @@ describe("canonical patch repair and bounds", () => {
     ).toBe(true);
   });
 
+  it("saves a renamed draft with an empty description without changing its steps", () => {
+    const saved = report();
+    const edited = { ...saved, name: "Revised workflow", description: "" };
+    const patch = diffGraph(saved, edited);
+    expect(patch.operations).toEqual([
+      { op: "set_metadata", name: edited.name, description: "" },
+    ]);
+    expect(operations(saved, patch.operations)).toEqual(edited);
+    expect(saved.name).not.toBe(edited.name);
+  });
+
+  it.each([
+    { name: "" },
+    { name: "   " },
+    { name: "x".repeat(201) },
+    { description: "x".repeat(2001) },
+  ])("rejects an invalid metadata edit before save", (change) => {
+    const saved = report();
+    expect(() => diffGraph(saved, { ...saved, ...change })).toThrow(GraphError);
+  });
+
   it("preserves incomplete configuration for server publication validation", () => {
     const original = report();
     original.nodes[1].type_version = "1.0.0";

@@ -31,6 +31,22 @@ connection selectors and move buttons throughout the editor.
 On smaller screens, switch between **Canvas**, **Step list** and **Step settings**.
 On desktop, the settings panel scrolls independently.
 
+## Edit an existing workflow
+
+1. Open **Workflows**, find the workflow, and choose **Edit draft** on its card.
+   The workflow title opens its overview and runs.
+2. Select a step to change its settings, or open **Workflow details** to edit
+   **Name** and **Description**. Apply any step settings and choose **Save draft**.
+   The library displays the saved name and description when you return.
+3. When you want to run the changes, resolve any issues under **Draft validation**
+   and choose **Publish saved draft**. Earlier revisions and their runs retain
+   the workflow definition they used.
+
+Workspace owners, admins and builders can edit active workflows, including ones
+that already have a published version. Operators and viewers have read-only
+access to the draft. For an archived workflow, an owner, admin or builder can
+choose **Archived** in the library and **Restore workflow** before editing.
+
 ## Create a Python function workflow
 
 Python steps become available when the app can run your code in isolation.

@@ -458,14 +458,28 @@ export function fileInputSchema(name = "source_file") {
   };
 }
 
+function validateMetadata(name?: string | null, description?: string | null) {
+  if (name == null && description == null)
+    fail("INVALID_METADATA", "Provide a workflow name or description.");
+  if (name != null && (!name.trim() || name.length > 200))
+    fail(
+      "INVALID_METADATA",
+      "Enter a workflow name between 1 and 200 characters.",
+    );
+  if (description != null && description.length > 2000)
+    fail(
+      "INVALID_METADATA",
+      "Keep the workflow description within 2,000 characters.",
+    );
+}
+
 export function blankWorkflow(
   id: string,
   name: string,
   description = "",
 ): WorkflowDefinition {
   validId(id);
-  if (!name.trim() || name.length > 200 || description.length > 2000)
-    fail("INVALID_METADATA", "Provide a workflow name within 200 characters.");
+  validateMetadata(name, description);
   return {
     graph_schema_version: "1.0",
     workflow_id: id,
@@ -785,15 +799,7 @@ export function applyGraphOperation(
       delete result.connection_bindings[op.alias];
       break;
     case "set_metadata":
-      if (
-        (op.name == null && op.description == null) ||
-        (op.name != null && (!op.name.trim() || op.name.length > 200)) ||
-        (op.description != null && op.description.length > 2000)
-      )
-        fail(
-          "INVALID_METADATA",
-          "Provide a workflow name within 200 characters.",
-        );
+      validateMetadata(op.name, op.description);
       if (op.name != null) result.name = op.name;
       if (op.description != null) result.description = op.description;
       break;
@@ -942,12 +948,14 @@ export function diffGraph(
   if (
     original.name !== current.name ||
     original.description !== current.description
-  )
+  ) {
+    validateMetadata(current.name, current.description);
     operations.push({
       op: "set_metadata",
       name: current.name,
       description: current.description,
     });
+  }
   if (!equal(original.input_schema, current.input_schema))
     operations.push({ op: "set_input_schema", schema: current.input_schema });
   if (!equal(original.policy, current.policy))

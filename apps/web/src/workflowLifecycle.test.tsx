@@ -58,12 +58,17 @@ const acknowledgement: LifecycleView = {
   updated_at: "2026-11-19T11:05:00Z",
 };
 
-function cardHtml(item = workflow, actorId = workflow.owner_user_id) {
+function cardHtml(
+  item = workflow,
+  actorId = workflow.owner_user_id,
+  workspaceRole = "owner",
+) {
   return renderToStaticMarkup(
     <MemoryRouter>
       <WorkflowLibraryCard
         workflow={item}
         actorId={actorId}
+        workspaceRole={workspaceRole}
         action={<button>Archive workflow</button>}
       />
     </MemoryRouter>,
@@ -176,13 +181,38 @@ describe("private library filters and summary rendering", () => {
     expect(html).toContain("<dd>2</dd>");
     expect(html).toContain("<article");
     const links = Array.from(html.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g));
-    expect(links.length).toBe(2);
+    expect(links.length).toBe(3);
     for (const link of links) expect(link[1]).not.toContain("<button");
   });
+  it.each(["owner", "admin", "builder"])(
+    "links an active draft and a published workflow directly to their editable draft for %s",
+    (role) => {
+      for (const revision of [null, 3]) {
+        const html = cardHtml(
+          { ...workflow, published_revision: revision },
+          "other-member",
+          role,
+        );
+        expect(html).toContain(`href="/app/workflows/${workflow.id}/build"`);
+        expect(html).toContain(`aria-label="Edit draft for ${workflow.name}"`);
+        expect(html).toContain(">Edit draft</a>");
+        expect(html).toContain(`href="/app/workflows/${workflow.id}"`);
+      }
+    },
+  );
+  it.each(["operator", "viewer"])(
+    "keeps workflow details available to %s without offering draft edits",
+    (role) => {
+      const html = cardHtml(workflow, workflow.owner_user_id, role);
+      expect(html).toContain(`href="/app/workflows/${workflow.id}"`);
+      expect(html).not.toContain("/build");
+    },
+  );
   it("keeps a published archived workflow visibly archived with its published version", () => {
     const html = cardHtml(archived);
     expect(html).toContain(">archived</span>");
     expect(html).toContain("Version 3");
+    expect(html).not.toContain("/build");
     expect(html).not.toContain(">published</span>");
   });
   it("escapes authored workflow names in card links and review headings", () => {

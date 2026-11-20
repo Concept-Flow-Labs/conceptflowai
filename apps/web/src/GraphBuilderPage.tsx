@@ -340,6 +340,11 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     replaceEditing({ ...current, value });
     setLocalError(null);
   }
+  function editMetadata(field: "name" | "description", text: string) {
+    const current = editingRef.current;
+    if (!current || locked) return;
+    replaceEditing({ ...current, value: { ...current.value, [field]: text } });
+  }
   function act(action: () => void) {
     try {
       action();
@@ -530,6 +535,36 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         Add and connect steps. Save your draft and resolve validation issues
         before publishing.
       </PageHeading>
+      <details className="draft-details">
+        <summary>Workflow details</summary>
+        <div className="settings-row">
+          <div>
+            <label htmlFor="draft-name">Name</label>
+            <input
+              id="draft-name"
+              value={editing.value.name}
+              onChange={(event) => editMetadata("name", event.target.value)}
+              maxLength={200}
+              required
+              aria-invalid={!editing.value.name.trim()}
+              readOnly={locked}
+            />
+          </div>
+          <div>
+            <label htmlFor="draft-description">Description</label>
+            <textarea
+              id="draft-description"
+              value={editing.value.description}
+              onChange={(event) =>
+                editMetadata("description", event.target.value)
+              }
+              maxLength={2000}
+              rows={2}
+              readOnly={locked}
+            />
+          </div>
+        </div>
+      </details>
       {archived && <ArchivedWorkflowNotice />}
       <ErrorNotice
         error={localError || pending.error || save.error || publish.error}
