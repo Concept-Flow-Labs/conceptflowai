@@ -8,6 +8,8 @@ class SandboxError(RuntimeError):
 
 
 ERROR_CODES = {
+    "SANDBOX_NATIVE_UNAVAILABLE": "Native Python confinement is unavailable on this host.",
+    "SANDBOX_RESOURCE_LIMIT": "The Python execution exceeded its local resource allowance.",
     "SANDBOX_UNAVAILABLE": "The isolated Python runner is unavailable.",
     "SANDBOX_POLICY_INVALID": "The isolated runner policy could not be verified.",
     "SANDBOX_REQUEST_INVALID": "The isolated execution request is invalid.",

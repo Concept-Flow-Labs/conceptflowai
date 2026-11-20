@@ -48,7 +48,7 @@ from conceptflowai.artifacts.repository import (
     ArtifactStateError,
 )
 from conceptflowai.artifacts.service import ArtifactFileError, ArtifactService
-from conceptflowai.artifacts.storage import ObjectStorage, S3Storage, StorageError
+from conceptflowai.artifacts.storage import ObjectStorage, StorageError
 from conceptflowai.auth.oidc import OIDCProvider
 from conceptflowai.auth.rate_limit import LoginLimiter, RedisLoginLimiter
 from conceptflowai.auth.store import AuthStore
@@ -169,7 +169,7 @@ class Features(BaseModel):
 
 
 class Capabilities(BaseModel):
-    deployment_profile: Literal["local_foundation"] = "local_foundation"
+    deployment_profile: Literal["local_foundation", "native_standalone"] = "local_foundation"
     graph_schema_versions: list[str]
     executable_node_types: list[str]
     expression_operators: list[str]
@@ -188,6 +188,7 @@ def create_app(
     object_storage: ObjectStorage | None = None,
     workflow_implementations: Mapping[tuple[str, str], InstalledImplementation] | None = None,
     runtime_kernel: ExecutionKernel | None = None,
+    deployment_profile: Literal["local_foundation", "native_standalone"] = "local_foundation",
 ) -> FastAPI:
     configuration = settings if settings is not None else Settings()
     infrastructure = probe if probe is not None else InfrastructureProbe(configuration)
@@ -206,6 +207,7 @@ def create_app(
             if configuration.python_nodes_enabled
             else None,
             include_reports=configuration.report_nodes_enabled,
+            python_policy_version=configuration.sandbox_policy_version,
             connector_broker_digest=configuration.connector_broker_digest
             if configuration.connectors_enabled
             else None,
@@ -252,8 +254,10 @@ def create_app(
             database.dispose()
         if login_limiter is None and isinstance(limiter, RedisLoginLimiter):
             limiter.client.close()
-        if object_storage is None and isinstance(storage, S3Storage):
-            storage.close()
+        if object_storage is None and storage is not None:
+            close = getattr(storage, "close", None)
+            if close is not None:
+                close()
 
     configure_access_redaction()
     app = FastAPI(title="ConceptFLowAI", version=__version__, lifespan=lifespan)
@@ -283,6 +287,8 @@ def create_app(
                 "/api/v1/input-items",
                 "/api/v1/connections",
                 "/api/v1/connectors",
+                "/api/v1/local-auth",
+                "/api/v1/local-storage",
                 "/api/v1/connector-catalog",
                 "/api/v1/connection-imports",
             )
@@ -297,7 +303,9 @@ def create_app(
                 f"connect-src 'self' {storage_origin}; img-src 'self' data:; "
                 "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
             )
-        if request.url.path.startswith("/api/v1/connectors"):
+        if request.url.path.startswith(
+            ("/api/v1/connectors", "/api/v1/local-auth", "/api/v1/local-storage")
+        ):
             response.headers["Referrer-Policy"] = "no-referrer"
         if request.url.path.startswith("/api/v1/artifacts"):
             response.headers["X-Content-Type-Options"] = "nosniff"
@@ -779,6 +787,13 @@ def create_app(
             )
         )
 
+    if storage is not None:
+        from conceptflowai.standalone.storage import LocalStorage
+        from conceptflowai.standalone.storage_routes import local_storage_router
+
+        if isinstance(storage, LocalStorage):
+            app.include_router(local_storage_router(storage))
+
     @app.get("/health/live", response_model=Liveness, tags=["health"])
     async def live() -> Liveness:
         return Liveness()
@@ -802,6 +817,7 @@ def create_app(
     @app.get("/api/v1/capabilities", response_model=Capabilities, tags=["capabilities"])
     async def capabilities() -> Capabilities:
         return Capabilities(
+            deployment_profile=deployment_profile,
             graph_schema_versions=["1.0"],
             executable_node_types=sorted({key[0] for key in kernel.installed_implementations()})
             if configuration.report_nodes_enabled or configuration.python_nodes_enabled

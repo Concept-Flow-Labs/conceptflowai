@@ -520,6 +520,8 @@ class SafetyTests(unittest.TestCase):
             for name in (
                 "src/.env.private",
                 "packages/node_modules/secret.pem",
+                "apps/web/package.json",
+                "apps/web/dist/index.html",
                 ".env",
                 ".git/config",
             ):
@@ -529,10 +531,30 @@ class SafetyTests(unittest.TestCase):
             (root / "src/example.py").write_text("pass\n")
             copied = host.stage_context(destination, root=root)
             self.assertIn("src/example.py", copied)
+            self.assertIn("hatch_build.py", copied)
             self.assertFalse(any("node_modules" in name or ".env" in name for name in copied))
+            self.assertFalse(any(name.startswith("apps/") for name in copied))
             (root / "src/link.py").symlink_to(root / ".env")
             with self.assertRaises(host.HarnessError):
                 host.stage_context(Path(directory) / "second", root=root)
+
+    def test_runner_build_reuses_base_image_assets_before_the_noneditable_install(self):
+        dockerfile = Path(__file__).with_name("runner.Dockerfile").read_text()
+        install = dockerfile.index("uv sync --locked --group dev --no-editable")
+        before_install = dockerfile[:install]
+        copied = [
+            argument
+            for line in before_install.splitlines()
+            if line.startswith("COPY ")
+            for argument in line.split()[1:-1]
+        ]
+        self.assertIn("hatch_build.py", host.CONTEXT_FILES)
+        self.assertIn("hatch_build.py", copied)
+        self.assertIn("COPY infra ./infra", before_install)
+        self.assertIn("mkdir -p apps/web", before_install)
+        self.assertIn("cp -R /app/web apps/web/dist", before_install)
+        self.assertNotIn("apps", host.CONTEXT_ROOTS)
+        self.assertFalse(any(name.startswith("apps/") for name in host.CONTEXT_FILES))
 
     def test_cleanup_does_not_remove_unowned_resource(self):
         docker = host.Docker(RUN_ID)

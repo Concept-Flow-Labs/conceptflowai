@@ -1,6 +1,8 @@
 .git
 .github
 .venv
+.conceptflowai/
+**/.conceptflowai/
 .cache
 .tools
 .pnpm-store

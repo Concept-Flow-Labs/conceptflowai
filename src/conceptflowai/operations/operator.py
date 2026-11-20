@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from conceptflowai.artifacts.configuration import storage_from_settings
-from conceptflowai.artifacts.storage import StorageError
+from conceptflowai.artifacts.storage import S3Storage, StorageError
 from conceptflowai.config import OperationsWorkerSettings
 from conceptflowai.db import RuntimeRoleError, create_database_engine
 from conceptflowai.operations.erasure_journal import (
@@ -254,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         settings.require_object_store()
         storage = storage_from_settings(settings)
+        if not isinstance(storage, S3Storage):
+            raise PurgeStorageError("PURGE_STORAGE_PROFILE_UNSUPPORTED")
         operator = WorkspacePurgeOperator(repository, WorkspacePurgeStorage(storage))
         reviewed = operator.review(plan.id, plan.generation)
         if arguments.command == "plan":

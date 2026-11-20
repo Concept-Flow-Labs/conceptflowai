@@ -17,6 +17,7 @@ export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 .PHONY: python-sandbox-build python-sandbox-broker
 .PHONY: plan-integration-isolated test-integration-isolated test-integration-harness
 .PHONY: operations-help
+.PHONY: package standalone
 .PHONY: eval-ai-fixtures eval-ai-live backup-check restore-drill
 AI_PROVIDER ?= openai
 AI_MODEL ?= gpt-6-luna
@@ -36,6 +37,8 @@ help:
 	  'dev-web           Start the browser app on 8000; API uses API_PORT=8001' \
 	  'check-web         Check browser lint/types/tests and API-type drift' \
 	  'build-web         Build the production browser assets' \
+	  'package           Build the complete pip-installable wheel and source archive' \
+	  'standalone        Start the native local app without Docker (after build-web)' \
 	  'artifact-worker   Run the separate artifact validation worker' \
 	  'artifact-scan-once Process one pending artifact validation job' \
 	  'artifacts-cleanup Expire metadata and collect eligible orphan object versions' \
@@ -253,6 +256,12 @@ check: lint typecheck test test-js-contracts check-contract-drift check-web
 
 build:
 	$(DOCKER) build -f infra/images/api.Dockerfile -t conceptflowai-api:dev .
+
+package: build-web
+	$(UV) build
+
+standalone:
+	$(UV) run --locked conceptflowai standalone
 
 compose-check:
 	$(COMPOSE) --profile identity config --quiet

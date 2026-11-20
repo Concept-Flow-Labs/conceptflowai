@@ -18,8 +18,9 @@ import stat
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from conceptflowai.sandbox.client import capability_path, receive_frame, send_frame
 from conceptflowai.sandbox.contract import MAX_FRAME_BYTES, decode_json
@@ -27,13 +28,28 @@ from conceptflowai.sandbox.docker import POLICY, DockerCommands, DockerRunner
 from conceptflowai.sandbox.errors import SandboxError
 
 
+class SandboxRunner(Protocol):
+    image: str
+
+    def ready(self) -> None: ...
+    def execute(
+        self,
+        source: str,
+        inputs: Any,
+        *,
+        timeout_seconds: float = 10,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> Any: ...
+
+
 class SandboxServer(socketserver.ThreadingUnixStreamServer):
     daemon_threads = False
     block_on_close = True
     request_queue_size = 8
 
-    def __init__(self, path: Path, runner: DockerRunner) -> None:
+    def __init__(self, path: Path, runner: SandboxRunner, *, policy_version: str = POLICY) -> None:
         self.runner = runner
+        self.policy_version = policy_version
         self.execution_lock = threading.Lock()
         self.requests = threading.BoundedSemaphore(8)
         self.closing = threading.Event()
@@ -97,6 +113,10 @@ class SandboxServer(socketserver.ThreadingUnixStreamServer):
         expected = {"version", "operation", "capability"}
         if operation == "execute":
             expected |= {"source", "inputs", "timeout_seconds", "expected_image_digest"}
+            if request.get("expected_policy_version", POLICY) != self.policy_version:
+                raise SandboxError("SANDBOX_POLICY_INVALID")
+            if "expected_policy_version" in request:
+                expected.add("expected_policy_version")
         if operation not in {"execute", "readiness"} or set(request) != expected:
             raise SandboxError("SANDBOX_REQUEST_INVALID")
         if operation == "execute" and request["expected_image_digest"] != self.runner.image:
@@ -122,7 +142,7 @@ class SandboxServer(socketserver.ThreadingUnixStreamServer):
                 result: Any = {
                     "ready": True,
                     "image_digest": self.runner.image,
-                    "policy_version": POLICY,
+                    "policy_version": self.policy_version,
                 }
             else:
                 result = self.runner.execute(
@@ -135,7 +155,7 @@ class SandboxServer(socketserver.ThreadingUnixStreamServer):
                 "ok": True,
                 "result": result,
                 "image_digest": self.runner.image,
-                "policy_version": POLICY,
+                "policy_version": self.policy_version,
             }
         finally:
             self.execution_lock.release()

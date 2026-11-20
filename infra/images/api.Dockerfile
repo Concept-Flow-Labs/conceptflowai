@@ -25,11 +25,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY pyproject.toml uv.lock README.md LICENSE hatch_build.py ./
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY src ./src
 COPY packages ./packages
+COPY infra/compose/initdb/010-roles.sql ./infra/compose/initdb/010-roles.sql
+COPY --from=web-build /app/apps/web/dist ./apps/web/dist
 RUN uv sync --locked --no-dev --no-editable
 COPY --from=web-build /app/apps/web/dist ./web
 

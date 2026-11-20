@@ -1738,9 +1738,9 @@ export interface components {
             /**
              * Deployment Profile
              * @default local_foundation
-             * @constant
+             * @enum {string}
              */
-            deployment_profile: "local_foundation";
+            deployment_profile: "local_foundation" | "native_standalone";
             /** Executable Node Types */
             executable_node_types: string[];
             /** Expression Operators */
@@ -2544,7 +2544,7 @@ export interface components {
             version: string;
         };
         /** @enum {string} */
-        DependencyName: "database" | "redis" | "object_store";
+        DependencyName: "database" | "redis" | "queue" | "object_store";
         /** @enum {string} */
         DependencyStatus: "ok" | "unavailable";
         /** DownloadView */

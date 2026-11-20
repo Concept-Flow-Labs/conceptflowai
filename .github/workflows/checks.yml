@@ -30,7 +30,22 @@ jobs:
           version: "10.11.0"
       - run: make bootstrap
       - run: make check
-      - run: make build-web
+      - run: make package
+      - name: Check the installed wheel outside the checkout
+        shell: bash
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/conceptflowai-wheel"
+          uv pip install --python "$RUNNER_TEMP/conceptflowai-wheel/bin/python" dist/*.whl
+          cd "$RUNNER_TEMP"
+          env -i PATH=/usr/bin:/bin "$RUNNER_TEMP/conceptflowai-wheel/bin/conceptflowai" doctor
+      - name: Retain installable local release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: conceptflowai-python-distributions
+          retention-days: 7
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
       - run: make compose-check
 
   integration:

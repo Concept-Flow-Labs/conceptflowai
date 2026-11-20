@@ -98,6 +98,7 @@ def _configured_entries(
     python_image_digest: str | None,
     include_reports: bool,
     connector_broker_digest: str | None = None,
+    python_policy_version: str = "python-function-v1",
 ) -> dict[tuple[str, str], ExecutableNode]:
     entries = _installed_entries() if include_reports else {}
     if python_image_digest is not None:
@@ -120,16 +121,24 @@ def _configured_entries(
         sources["runtime/python_policy.py"] = hashlib.sha256(
             (root / "runtime/python_policy.py").read_bytes()
         ).hexdigest()
+        if python_policy_version not in {"python-function-v1", "python-native-local-v1"}:
+            raise ValueError("Configure a supported Python confinement policy")
         assets = {"sandbox:image": python_image_digest.removeprefix("sha256:")}
+        if python_policy_version != "python-function-v1":
+            assets["sandbox:policy"] = canonical_hash({"policy_version": python_policy_version})
+        fingerprint = {
+            "profile": "isolated-json-python-v1",
+            "sources": sources,
+            "image": python_image_digest,
+            **(
+                {"policy_version": python_policy_version}
+                if python_policy_version != "python-function-v1"
+                else {}
+            ),
+        }
         entries["python.function", "1.0.0"] = ExecutableNode(
             InstalledImplementation(
-                canonical_hash(
-                    {
-                        "profile": "isolated-json-python-v1",
-                        "sources": sources,
-                        "image": python_image_digest,
-                    }
-                ),
+                canonical_hash(fingerprint),
                 assets,
             ),
             _python_handler,
@@ -175,11 +184,12 @@ def verify_current_installation(
     python_image_digest: str | None = None,
     include_reports: bool = True,
     connector_broker_digest: str | None = None,
+    python_policy_version: str = "python-function-v1",
 ) -> None:
     current = {
         key: entry.implementation
         for key, entry in _configured_entries(
-            python_image_digest, include_reports, connector_broker_digest
+            python_image_digest, include_reports, connector_broker_digest, python_policy_version
         ).items()
     }
     cached = kernel.installed_implementations()
@@ -193,14 +203,18 @@ def installed_kernel(
     python_image_digest: str | None = None,
     include_reports: bool = True,
     connector_broker_digest: str | None = None,
+    python_policy_version: str = "python-function-v1",
 ) -> ExecutionKernel:
     return ExecutionKernel(
-        _configured_entries(python_image_digest, include_reports, connector_broker_digest),
+        _configured_entries(
+            python_image_digest, include_reports, connector_broker_digest, python_policy_version
+        ),
         max_inline_bytes=max_inline_bytes,
         registry_verifier=partial(
             verify_current_installation,
             python_image_digest=python_image_digest,
             include_reports=include_reports,
             connector_broker_digest=connector_broker_digest,
+            python_policy_version=python_policy_version,
         ),
     )

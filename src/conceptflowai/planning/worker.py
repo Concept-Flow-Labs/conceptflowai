@@ -117,6 +117,7 @@ class PlanningWorker:
             if getattr(settings, "python_nodes_enabled", False)
             else None,
             include_reports=getattr(settings, "report_nodes_enabled", True),
+            python_policy_version=getattr(settings, "sandbox_policy_version", "python-function-v1"),
             connector_broker_digest=getattr(settings, "connector_broker_digest", None)
             if getattr(settings, "connectors_enabled", False)
             else None,

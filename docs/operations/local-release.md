@@ -7,7 +7,41 @@ migration, external provider calls or deletion. Retain the actual installed revi
 and executed acceptance results in local operator-held release records; a source
 checkout alone does not establish installation status.
 
-## Supported versions and deployment shape
+## Native wheel installation
+
+The [README standalone instructions](../../README.md#local-setup) describe the
+single-owner local profile: Python 3.13, a complete wheel and
+`conceptflowai standalone`. It uses bundled PostgreSQL 18.6 (dependency
+`embedded-postgres==18.6.3`), the unchanged schema/role/RLS contracts, private
+local versioned objects, a local owner sign-in flow and SQL-polling workers.
+Docker, Redis, Keycloak, S3 and Node are not runtime prerequisites for this profile.
+Node/pnpm are needed only when building the browser assets from a checkout.
+
+Native installation acceptance was executed on macOS using an actual pip install
+in a new environment outside the checkout, with Docker/Node/Redis absent from
+PATH. Real authentication, signed CSV upload/scan, exact-decimal aggregation,
+PDF download, reviewed Python execution, authenticated webhook replay protection
+and a naturally due JSON timer passed. Native Python uses
+`python-native-local-v1`; a successful macOS confinement probe was exercised.
+Linux needs a working bubblewrap policy and remains a separate runtime acceptance
+gate; Windows native standalone is unsupported. Native resource monitoring is
+not equivalent to Docker cgroups. See [ADR-014](../adr/0014-native-standalone.md).
+
+Standalone generates one private home and `config.json`, launches distinct
+restricted workers, and preserves data on stop. Optional AI, mail and IMAP are
+explicitly configured there; ambient application settings and checkout dotenv
+files are ignored. Its local owner identity has no verified email address, so
+reviewed email needs the server identity profile. Native workspace erasure and
+live multi-user/provider certification are not asserted. A future schema or
+PostgreSQL major-version change requires a reviewed migration/backup procedure;
+startup refuses to silently upgrade an existing cluster.
+
+`make package` builds both a complete wheel and a frontend-containing source
+archive; CI installs the wheel outside the checkout and retains artifacts.
+Publishing to PyPI is a separate authorized release step and has not been
+performed. Keep actual test receipts with the installed wheel hash.
+
+## Server profile: supported versions and deployment shape
 
 | Component        | Repository baseline                                               |
 | ---------------- | ----------------------------------------------------------------- |
@@ -35,7 +69,7 @@ loopback origins and `APP_ENV` accepts only `development` or `test`.
 
 ## Feature and principal gates
 
-All optional switches below default to false. Enabling a switch does not create
+In the separately operated server profile, all optional switches below default to false. Enabling a switch does not create
 its database principal, policy, provider registration or credentials.
 
 | Switch                                | Additional requirement                                                                                                                      |

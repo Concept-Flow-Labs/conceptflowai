@@ -6,7 +6,9 @@ execution. Optional AI assistance can propose a workflow or generate a Python
 function for you to review.
 
 **Current release: tested local development/test candidate.** Run it on your own
-computer with the setup below. Hosted production deployment is not available yet.
+computer with one `conceptflowai standalone` command after installing the Python
+wheel. Docker, Node, Redis, Keycloak and S3 are not required for standalone use.
+Hosted production deployment is not available yet.
 The installed profiles handle CSV/XLSX reports and, when enabled, typed JSON inputs
 through reviewed Python functions. AI assistance, authenticated webhooks, timers,
 reviewed email and read-only IMAP intake are optional services.
@@ -101,7 +103,8 @@ On desktop, the settings panel scrolls independently.
 
 ## Create a Python function workflow
 
-Ask your operator to [enable the isolated Python profile](#enable-isolated-python-functions).
+The standalone launcher enables Python after its native confinement probe passes.
+For the server profile, ask your operator to [enable the isolated Python profile](#enable-isolated-python-functions).
 Start a blank workflow and add **Python function** from the palette. This starts a
 JSON workflow; file-reader/report steps belong to the separate report profile.
 Add more Python functions to build a linear chain. The editor wires the chain;
@@ -120,8 +123,9 @@ each function receives one JSON value and returns one JSON value.
 3. Write `main(inputs)` under **Advanced: source and explicit review**, or save
    the function and use [natural-language generation](#generate-a-function-with-ai).
    The function must return a JSON-compatible value satisfying its output schema.
-   Standard-library Python is available; packages depend on the operator's reviewed
-   runner image. Neither network access nor application secrets are supplied.
+   An approved standard-library subset is available. Standalone uses a native
+   execution environment; the server profile uses a reviewed runner image. Neither
+   network access nor application secrets are supplied.
 4. Choose **Apply function settings** and **Save draft**, enter **Test input (JSON
    value)** and choose **Test function**.
    This explicitly executes the current source in isolation and checks its input
@@ -480,13 +484,13 @@ the [workspace-erasure runbook](docs/operations/workspace-erasure.md).
 
 | What you see                            | What to check                                                                                                                               |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Browser cannot open the app             | Docker dependencies, API terminal on 8001 and web terminal on 8000 must be running; use `http://localhost:8000/app/`                        |
-| Sign-in fails or loops                  | Start `make identity-up`; use `localhost` consistently and check the seeded realm/account in [local sign-in](#local-sign-in)                |
-| File stays pending/validating           | Keep `make artifact-worker` running; inspect its safe errors and the API's readiness endpoint                                               |
+| Browser cannot open the app             | Standalone: keep its terminal open, run `conceptflowai status` and use the printed URL. Server profile: start the dependencies, API and web proxy. |
+| Sign-in fails or loops                  | Standalone: use the generated password from `conceptflowai login`. Use `localhost` consistently; see [local sign-in](#local-sign-in). |
+| File stays pending/validating           | Check standalone status and its private `logs/artifact.log`; server operators should keep `make artifact-worker` running. |
 | File is rejected                        | Check UTF-8 CSV headers/row widths or XLSX worksheet/header and stored values; inspect the safe validation error                            |
 | Run report is unavailable               | Save and publish a valid draft, select a validated matching file, and check that the workflow is active and its installed code is available |
-| Run stays queued                        | Keep `make runtime-worker` running and inspect its terminal; accepted work survives a worker restart                                        |
-| Python test/preflight cannot run        | Start the separate broker; match its immutable image/socket in API and runtime, and inspect its safe startup error                          |
+| Run stays queued                        | Check standalone status and `logs/runtime.log`; server operators should keep `make runtime-worker` running. Accepted work is durable. |
+| Python test/preflight cannot run        | Standalone: check the native confinement result at startup; `--python required` fails if unavailable. Server: check the separate broker and matching image/socket. |
 | Function cannot publish                 | Fix schema/binding/source issues, approve the exact source, apply settings and save; generation never grants approval                       |
 | Python output is rejected               | Return only bounded JSON matching the declared output schema; use strings for exact large integers and decimals                             |
 | Webhook is unauthorized or paused       | Use its bearer token, activate the reviewed trigger, and check owner/workflow state; a session cookie does not authorize a hook             |
@@ -505,10 +509,136 @@ Never replace existing credentials or delete Docker volumes to resume an install
 
 ## Local setup
 
-This is a developer-operated local installation, not a one-click desktop package.
+The native standalone profile installs as a Python application. Use **Python 3.13**
+and a virtual environment on macOS or Linux. Native runtime acceptance is currently
+verified on macOS; Linux additionally needs a working `bubblewrap` executable for
+Python function confinement. Windows native standalone is not supported.
+
+Install a built release wheel, then launch:
+
+```sh
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install /path/to/conceptflowai-0.1.0-py3-none-any.whl
+conceptflowai standalone
+```
+
+Open the printed `http://localhost:8000/app/` URL. First startup creates the private
+data directory `~/.conceptflowai`, initializes its database, starts the workers and
+prints your generated **local owner password**. Sign in with that password. Leave
+the terminal running; Ctrl+C stops the application and retains your data. Run the
+same command later to resume your saved workflows, publications, runs and files.
+
+**Distribution status:** this repository does not yet provide a verified PyPI
+release. Install the locally built wheel for now; `pip install conceptflowai`
+becomes the equivalent install command after publication. No package upload is
+performed by the setup commands. A wheel includes the complete browser app,
+contracts and migrations; installing it needs neither a Git checkout nor a
+JavaScript build tool. The pinned native PostgreSQL dependency supplies the
+database executable during Python package installation.
+
+Useful commands:
+
+```sh
+conceptflowai status
+conceptflowai login                 # show your local password explicitly
+conceptflowai config                # print the private configuration file path
+conceptflowai stop                  # stop this owned installation from another terminal
+conceptflowai doctor
+conceptflowai standalone --port 8080 --no-browser
+conceptflowai standalone --home "$HOME/my-workflows" --port 0 --no-browser
+conceptflowai standalone --python required  # require native confinement to pass
+```
+
+Use the same `--home` with every command for a custom installation. `--port 0`
+selects an available port and prints its URL. Existing directories must be owned
+by you, private (0700), and either empty or initialized by this launcher. The
+launcher refuses an occupied port or a conflicting running installation. It never
+adopts another PostgreSQL cluster or changes the existing server profile's data.
+Run it as your ordinary user, without `sudo`.
+
+### Configure standalone services
+
+Core report processing, private files, scheduling, connector catalog and JSON
+triggers start automatically. Python functions start only when the native
+confinement probe succeeds; `--python disabled` explicitly leaves them unavailable.
+AI, outgoing email and IMAP intake stay disabled until configured. They are not
+activated by discovering an API key elsewhere on your computer.
+
+`conceptflowai config` identifies the one private `config.json` to edit. It has
+`api`, `planning`, `delivery`, `connections` and `connectors` sections, plus the
+required `format` marker. Use lower-case settings from the corresponding
+configuration examples linked below. For example, to enable AI with an explicit
+provider configuration:
+
+```json
+{
+  "format": "conceptflowai-native-config-v1",
+  "api": {},
+  "planning": {
+    "planning_enabled": true,
+    "planning_providers": []
+  },
+  "delivery": {},
+  "connections": {},
+  "connectors": {}
+}
+```
+
+Fill `planning_providers` with a reviewed provider/model policy from
+[AI configuration](infra/env/planning.env.example), including its key, or set
+`openai_api_key` inside `planning` to use the existing OpenAI default policy.
+An empty provider list enables no external provider by itself. Configure explicit
+models, endpoints and budgets for your account; contract-tested adapters do not
+establish live account access. Use the [email](infra/env/delivery.env.example),
+[IMAP](infra/env/connections.env.example) and
+[connector](infra/env/connectors.env.example) examples for their service sections.
+For IMAP and connector policy `owner_user_id`/`workspace_id`, `"local"` selects this
+installation's owner/workspace. A configured connector still needs the normal
+in-app connection grant and explicit approval before a create/update action.
+
+Stop and restart standalone after editing. Keep `config.json` private (0600).
+Shared file/table limits set in `api` are applied consistently to the scanner,
+runtime and optional IMAP worker.
+The launcher validates the settings, creates separate private worker profiles,
+and supplies real provider credentials only to the matching worker. The API gets
+masked policy metadata. Database passwords, storage keys, paths and broker pins
+are managed automatically and cannot be overridden in this user file. Standalone
+reads neither the checkout's `.env` files nor ambient provider settings. Do not
+edit generated `installation.json`, `profiles/` or database files.
+
+The complete installation directory contains credentials and user data. Preserve
+it when resuming; a backup must cover the stopped database and private object files
+together. Files and outputs still follow the configured retention periods. This
+single-owner local profile does not provide a verified email address, so reviewed
+email delivery remains unavailable until a verified identity is provided by the
+server profile. Native Python has no network, credential or host-data access, but
+its resource monitors differ from Docker cgroups. See
+[the native architecture and limits](docs/adr/0014-native-standalone.md).
+
+### Build a wheel from this repository
+
+Contributors need Python 3.13, the pinned Node 22/pnpm and uv tools. From the
+repository root, without starting Docker or creating environment files:
+
+```sh
+make bootstrap
+make package
+```
+
+`make package` builds the browser assets and writes the wheel and source archive
+to ignored `dist/`. The source archive includes the compiled frontend and can
+rebuild a wheel without Node. A direct wheel build from a fresh checkout must
+first build the frontend; packaging rejects missing/incomplete assets. Install
+the resulting wheel in a separate virtual environment as shown above.
+
+## Server and developer setup
+
+This existing profile runs independently managed services and is useful for
+server integration work, Keycloak identities and the Docker Python runner.
 Install Git and a terminal/build environment (`make`), then the prerequisites below.
-Commands use a macOS/Linux-style shell; on Windows use an equivalent supported
-development shell such as WSL.
+Commands use a macOS/Linux-style shell; on Windows use a supported development
+shell such as WSL. These commands are not needed for standalone use.
 
 Prerequisites: Python 3.13, Node 22 (the tested version is in `.node-version`),
 pnpm 10.11.0, uv 0.9.11, and Docker with Compose. Install
@@ -633,7 +763,15 @@ excluded from `env-init`. Keep actual environment files private and out of Git.
 
 ## Local sign-in
 
-Open `http://localhost:8000/api/v1/auth/login` after starting the API and identity
+**Standalone:** open the printed application URL and choose **Sign in**. Enter the
+local owner password printed on first startup. Recover it explicitly with
+`conceptflowai login` (include your custom `--home` if applicable). There is one
+local owner identity and workspace per installation. This identity has no verified
+email address; do not use the public server demo password. No Keycloak service is
+needed. Sessions use the same opaque cookies, CSRF checks and database revocation
+as the server profile, with a process-local login rate limit.
+
+**Server profile:** open `http://localhost:8000/api/v1/auth/login` after starting the API and identity
 profile. The synthetic Keycloak account is `demo` with password
 `conceptflowai-demo-local`; its verified contact is `demo@example.com`. These are
 public development fixtures. The local Keycloak administrator is
@@ -668,7 +806,7 @@ to keep authorization codes out of logs.
 
 Only `APP_ENV=development` and `test` are supported. Application/API public
 origins must match and use loopback. Keep OIDC callbacks and object-store CORS in
-sync with `http://localhost:8000`. Configuration comes from private environment
+sync with `http://localhost:8000`. In the server profile, configuration comes from private environment
 files/environment variables; startup rejects unknown settings and unsupported
 origins or limits. [api.env.example](infra/env/api.env.example) documents the API settings.
 
@@ -681,6 +819,10 @@ local fixtures; real environment files, credentials and generated outputs remain
 ignored. Create private files with restrictive permissions (`umask 077`).
 
 ### Optional service configuration
+
+The table and `make` commands below apply to the **server profile**. Standalone
+uses [one private JSON configuration](#configure-standalone-services) and starts
+its configured optional workers automatically.
 
 | Service          | API/worker flag              | Separate worker configuration                                                                                      | Worker command                         |
 | ---------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
@@ -711,6 +853,9 @@ replace an existing configuration. Do not rerun broad `make db-roles` on an
 existing installation. No real sender or mailbox is preconfigured.
 
 ### Enable isolated Python functions
+
+Standalone uses its separately pinned native policy automatically, with no Docker
+image or socket. The following setup is for the **server profile**.
 
 This optional profile runs general Python in disposable restricted containers,
 through a separately operated broker. It is intended for local development/test;
@@ -964,7 +1109,8 @@ Regenerate frontend HTTP types after backend changes with `pnpm --filter
 `make build` builds the nonroot API image with compiled frontend assets in a
 separate Node build stage. Run artifact and runtime workers separately with their
 own credentials. Infrastructure image tags are pinned; release digest pinning
-and hosted packaging remain release work. Dedicated browser-test,
+and hosted deployment remain release work. Native wheel packaging is available
+through `make package`. Dedicated browser-test,
 AI evaluation and local backup/restore checks are documented separately. The
 [synthetic restore proof](docs/operations/restore-proof.md) checks paired metadata
 and native object recovery in disposable fixtures; it never authorizes promotion.

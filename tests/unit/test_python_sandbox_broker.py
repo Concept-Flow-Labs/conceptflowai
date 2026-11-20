@@ -182,5 +182,7 @@ def test_jobs_are_private_and_contain_only_safe_cleanup_identity(
     broker: tuple[SandboxServer, FakeDocker],
 ) -> None:
     server, _ = broker
-    assert stat.S_IMODE(server.runner.state_directory.stat().st_mode) == 0o700
-    assert server.runner.state_directory.stat().st_uid == os.getuid()
+    runner = server.runner
+    assert isinstance(runner, DockerRunner)
+    assert stat.S_IMODE(runner.state_directory.stat().st_mode) == 0o700
+    assert runner.state_directory.stat().st_uid == os.getuid()

@@ -80,7 +80,11 @@ def send_frame(connection: socket.socket, value: Any) -> None:
 
 class SandboxClient:
     def __init__(
-        self, socket_path: str | Path, *, expected_image_digest: str | None = None
+        self,
+        socket_path: str | Path,
+        *,
+        expected_image_digest: str | None = None,
+        expected_policy_version: str = "python-function-v1",
     ) -> None:
         self.socket_path = Path(socket_path)
         if (
@@ -88,6 +92,9 @@ class SandboxClient:
             and re.fullmatch(r"sha256:[0-9a-f]{64}", expected_image_digest) is None
         ):
             raise SandboxError("SANDBOX_POLICY_INVALID")
+        if expected_policy_version not in {"python-function-v1", "python-native-local-v1"}:
+            raise SandboxError("SANDBOX_POLICY_INVALID")
+        self.expected_policy_version = expected_policy_version
         self.expected_image_digest = expected_image_digest
 
     def _request(
@@ -120,7 +127,7 @@ class SandboxClient:
                 if (
                     not isinstance(image, str)
                     or re.fullmatch(r"sha256:[0-9a-f]{64}", image) is None
-                    or reply["policy_version"] != "python-function-v1"
+                    or reply["policy_version"] != self.expected_policy_version
                     or self.expected_image_digest is not None
                     and image != self.expected_image_digest
                 ):
@@ -142,7 +149,7 @@ class SandboxClient:
             or set(result) != {"ready", "image_digest", "policy_version"}
             or result["ready"] is not True
             or result["image_digest"] != self.expected_image_digest
-            or result["policy_version"] != "python-function-v1"
+            or result["policy_version"] != self.expected_policy_version
         ):
             raise SandboxError("SANDBOX_POLICY_INVALID")
         return result
@@ -168,6 +175,11 @@ class SandboxClient:
                 "inputs": inputs,
                 "timeout_seconds": timeout,
                 "expected_image_digest": self.expected_image_digest,
+                **(
+                    {"expected_policy_version": self.expected_policy_version}
+                    if self.expected_policy_version != "python-function-v1"
+                    else {}
+                ),
             },
             timeout,
             cancelled,

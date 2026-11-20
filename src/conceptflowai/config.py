@@ -15,6 +15,9 @@ from conceptflowai.scheduling.configuration import SchedulingConfiguration
 
 
 class ArtifactConfiguration(BaseSettings):
+    local_storage_directory: Path | None = None
+    local_storage_signing_key: SecretStr | None = Field(default=None, repr=False)
+    local_storage_public_origin: str = "http://localhost:8000"
     object_store_endpoint: str | None = None
     object_store_region: str = "us-east-1"
     object_store_bucket: str | None = None
@@ -37,6 +40,43 @@ class ArtifactConfiguration(BaseSettings):
     artifact_cleanup_interval_seconds: int = Field(default=60, ge=10, le=3600)
 
     def require_object_store(self) -> None:
+        if self.local_storage_directory is not None:
+            import base64
+
+            if self.local_storage_signing_key is None:
+                raise ValueError("Local private storage requires its signing key")
+            try:
+                key = base64.b64decode(
+                    self.local_storage_signing_key.get_secret_value(), validate=True
+                )
+                if len(key) != 32:
+                    raise ValueError
+            except ValueError:
+                raise ValueError("Use a base64 32-byte local-storage key") from None
+            origin = urlsplit(self.local_storage_public_origin)
+            _ = origin.port
+            if (
+                origin.scheme not in {"http", "https"}
+                or origin.hostname not in {"localhost", "127.0.0.1", "::1"}
+                or origin.username is not None
+                or origin.password is not None
+                or origin.path not in {"", "/"}
+                or origin.query
+                or origin.fragment
+            ):
+                raise ValueError("Local storage must use an exact loopback origin")
+            if any(
+                (
+                    self.object_store_endpoint,
+                    self.object_store_bucket,
+                    self.object_store_access_key,
+                    self.object_store_secret_key,
+                )
+            ):
+                raise ValueError("Choose one private storage profile")
+            return
+        if self.local_storage_signing_key is not None:
+            raise ValueError("Local storage requires its private directory")
         if not all(
             (
                 self.object_store_endpoint,
@@ -135,6 +175,9 @@ class Settings(
     connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     connector_socket_path: Path | None = None
     json_triggers_enabled: bool = False
+    sandbox_policy_version: Literal["python-function-v1", "python-native-local-v1"] = (
+        "python-function-v1"
+    )
     sandbox_socket_path: Path | None = None
     sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     workspace_deletion_requests_enabled: bool = False
@@ -255,6 +298,9 @@ class RuntimeWorkerSettings(ArtifactConfiguration):
     connectors_enabled: bool = False
     connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     connector_socket_path: Path | None = None
+    sandbox_policy_version: Literal["python-function-v1", "python-native-local-v1"] = (
+        "python-function-v1"
+    )
     sandbox_socket_path: Path | None = None
     sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     run_artifact_max_bytes: int = Field(default=104_857_600, ge=1, le=104_857_600)
@@ -308,6 +354,9 @@ class SchedulerWorkerSettings(SchedulingConfiguration):
     connectors_enabled: bool = False
     connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     json_triggers_enabled: bool = False
+    sandbox_policy_version: Literal["python-function-v1", "python-native-local-v1"] = (
+        "python-function-v1"
+    )
     sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     report_nodes_enabled: bool = False
     scheduler_poll_seconds: float = Field(default=1, ge=0.1, le=10)
@@ -422,6 +471,9 @@ class PlanningWorkerSettings(PlanningConfiguration):
     python_nodes_enabled: bool = False
     connectors_enabled: bool = False
     connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    sandbox_policy_version: Literal["python-function-v1", "python-native-local-v1"] = (
+        "python-function-v1"
+    )
     sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     planning_poll_seconds: float = Field(default=1, ge=0.1, le=10)
     planning_lease_seconds: int = Field(default=90, ge=10, le=120)

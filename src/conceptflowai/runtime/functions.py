@@ -53,6 +53,7 @@ class FunctionExecutor:
             result = SandboxClient(
                 self.settings.sandbox_socket_path,
                 expected_image_digest=self.settings.sandbox_image_digest,
+                expected_policy_version=self.settings.sandbox_policy_version,
             ).execute(
                 config["source"],
                 inputs["value"],

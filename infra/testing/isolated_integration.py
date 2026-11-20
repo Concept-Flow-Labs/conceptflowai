@@ -41,6 +41,7 @@ CONTEXT_FILES = (
     "README.md",
     "LICENSE",
     "alembic.ini",
+    "hatch_build.py",
     "infra/testing/runner.Dockerfile",
     "infra/testing/runner.py",
     "infra/compose/initdb/010-roles.sql",

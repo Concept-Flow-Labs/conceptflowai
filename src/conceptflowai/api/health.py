@@ -11,7 +11,7 @@ from redis.asyncio import Redis
 from conceptflowai.artifacts.storage import ObjectStorage
 from conceptflowai.config import Settings
 
-type DependencyName = Literal["database", "redis", "object_store"]
+type DependencyName = Literal["database", "redis", "queue", "object_store"]
 type DependencyStatus = Literal["ok", "unavailable"]
 REQUIRED_SCHEMA_REVISION = "0019_connector_catalog"
 
@@ -28,6 +28,8 @@ class DependencyProbe(Protocol):
 
 
 class InfrastructureProbe:
+    dependency_names: tuple[DependencyName, ...] = ("database", "redis")
+
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
 
@@ -82,7 +84,10 @@ async def check_readiness(
             return name, "unavailable"
         return name, "ok"
 
-    names: list[DependencyName] = ["database", "redis"]
+    selected = getattr(probe, "dependency_names", ("database", "redis"))
+    names: list[DependencyName] = (
+        list(selected) if isinstance(selected, tuple) else ["database", "redis"]
+    )
     if storage is not None:
         names.append("object_store")
     checks = dict(await asyncio.gather(*(check(name) for name in names)))

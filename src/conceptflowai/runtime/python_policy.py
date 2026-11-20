@@ -14,7 +14,9 @@ def require_python_runner(settings: Settings) -> None:
         raise KernelError("PYTHON_SANDBOX_UNAVAILABLE")
     try:
         status = SandboxClient(
-            settings.sandbox_socket_path, expected_image_digest=settings.sandbox_image_digest
+            settings.sandbox_socket_path,
+            expected_image_digest=settings.sandbox_image_digest,
+            expected_policy_version=settings.sandbox_policy_version,
         ).readiness()
         if not status.get("ready"):
             raise KernelError("PYTHON_SANDBOX_UNAVAILABLE")

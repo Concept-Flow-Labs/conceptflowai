@@ -246,13 +246,23 @@ def test_rejects_external_connections_in_manual_profile(document: dict[str, Any]
     [
         ("run_timeout_seconds", 1801),
         ("max_attempts", 4),
-        ("max_external_actions", 1),
+        ("max_external_actions", -1),
+        ("max_external_actions", 101),
         ("max_parallel_steps", 2),
     ],
 )
 def test_enforces_profile_limits(document: dict[str, Any], field: str, value: int) -> None:
     document["policy"][field] = value
     assert "INVALID_DOCUMENT" in codes(document)
+
+
+@pytest.mark.parametrize("budget", [0, 1, 100])
+def test_accepts_bounded_external_action_budgets_in_the_document_contract(
+    document: dict[str, Any], budget: int
+) -> None:
+    document["policy"]["max_external_actions"] = budget
+    assert Draft202012Validator(workflow_schema()).is_valid(document)
+    assert validate_workflow(document).valid
 
 
 def test_rejects_nonfinite_json_and_oversized_document(document: dict[str, Any]) -> None:
