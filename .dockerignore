@@ -17,6 +17,11 @@
 **/.env.*
 .envrc
 **/.envrc
+AGENTS.md
+**/AGENTS.md
+.agents/
+.codex/
+.project-notes/
 PROGRESS.md
 PROJECT_SPEC.md
 **/*.capability

@@ -11,7 +11,7 @@ wheel. If you already have the `.whl` file, go straight to the commands below.
 When available, you can get it from a successful GitHub **Checks** run by
 downloading and unzipping **conceptflowai-python-distributions** under **Artifacts**.
 You can also build the wheel from the repository.
-[Checks runs](https://github.com/shubhamdipt/conceptflowai/actions/workflows/checks.yml) · [Build instructions](docs/developer-tasks.md#build-a-wheel-from-this-repository)
+[Checks runs](https://github.com/shubhamdipt/conceptflowai/actions/workflows/checks.yml) · [Build instructions](docs/development.md#build-a-wheel-from-this-repository)
 
 Open a terminal in the folder containing the wheel. Check that `python3 --version`
 shows 3.13 or newer, then install it once.
@@ -85,6 +85,5 @@ line. We tested reports and isolated Python steps on macOS with CPython 3.13,
 3.14 and 3.15, and reports on Linux ARM64 with CPython 3.15.
 [Platform support and upgrading Python](docs/operations/local-release.md#native-wheel-installation)
 
-For development, packaging and operating services separately, see the
-[contributor guide](docs/developer-tasks.md). Contributions follow
-[AGENTS.md](AGENTS.md). ConceptFlowAI is available under the [MIT License](LICENSE).
+For packaging, testing and running services separately, see the
+[development guide](docs/development.md). ConceptFlowAI is available under the [MIT License](LICENSE).

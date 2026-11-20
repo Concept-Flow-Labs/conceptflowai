@@ -191,7 +191,7 @@ first-row header. XLSX uses `.xlsx`, one exact worksheet and a physical header r
 from 1–20. Select the sheet/header and inspect the preview before publishing.
 Formulas (including cached results), error cells, macros and active workbook
 content are rejected; use a workbook containing stored values. `.xls` and `.xlsm`
-are not supported. See [file details](developer-tasks.md#files-versions-and-api-contracts) for bounds.
+are not supported. See [file details](development.md#files-versions-and-api-contracts) for bounds.
 
 | Calculation                    | Behavior                                                                                      |
 | ------------------------------ | --------------------------------------------------------------------------------------------- |

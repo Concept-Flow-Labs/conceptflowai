@@ -37,86 +37,36 @@ managed development services, see [server setup](#server-and-developer-setup).
 
 ## Targeted local verification
 
-`make test-runtime-faults` runs the fixed runtime/IPC/transport/worker selections,
-including real trusted-child deadline and parent-death checks. It then runs the
-existing isolated `database` profile for durable outbox, leases, cancellation,
-unknown delivery outcomes, revocation and recovery. This broader database suite
-also checks related repository behavior.
+`make test-runtime-faults` exercises worker deadlines, cancellation, lost leases
+and recovery of queued work. `make test-security` checks session and tenant
+isolation, graph validation, broker permissions, quotas and provider requests.
+Both run their focused tests first, then start a disposable PostgreSQL/Redis
+environment. Preview each recipe with `make -n` and use the local images listed
+in the [integration harness guide](../infra/testing/README.md).
 
-`make test-security` runs fixed OIDC, graph/document, kernel, connection broker,
-delivery permission and model-context/wire tests. It then runs the same disposable
-PostgreSQL/Redis profile for HTTP authorization, tenant RLS, approval, quota and
-lifecycle boundaries. Neither target certifies arbitrary-code isolation or a
-hosted penetration test. The optional JSON/Python profile needs its separate
-runner, SQL and browser acceptance described below.
-
-Both commands require the existing locked environment and the local images listed
-in [the integration harness guide](../infra/testing/README.md). Their integration
-phase creates only UUID-labelled disposable resources and never uses development
-database cleanup. It does not run providers, send messages or alter existing
-account configuration. Object-store/report/restore journeys remain the separate
-full storage profile. Use `make -n test-security` or `make -n test-runtime-faults`
-to inspect exact recipes without running them. Running only a recipe's first
-pytest command verifies its local selection, not the full target.
-
-`seed-demo` and `test-e2e` are not implemented as success placeholders. The local
-Keycloak realm already defines the public demo account, but seeding account data
-and private workflows requires an explicitly selected disposable browser fixture
-and authenticated application commands. The browser acceptance fixture supports
-that real login and report journey through CUA; it is not a browser test runner.
-A reproducible browser target needs that actual browser driver or a recorded
-manual/CUA acceptance boundary. Frontend unit tests and HTTP OIDC tests do not
-satisfy browser E2E. See [the browser profile](../infra/testing/README.md#separate-browser-acceptance-fixture)
-for the available functional setup and its execution gates.
+To exercise the sign-in and report journey in a browser, start the dedicated
+fixture and sign in through the local development Keycloak realm.
+[Browser fixture setup](../infra/testing/README.md#separate-browser-acceptance-fixture)
 
 ## JSON/Python workflow verification
 
 `make test-unit` includes schema assignability, isolated-broker policy/transport,
 function generation/approval/dispatch and JSON-trigger admission/HTTP contracts.
-`make test-contracts` checks shared workflow fixtures in Python and JavaScript;
+`make test-contracts` checks shared workflow fixtures in Python and JavaScript.
 `make check-web` checks the typed authoring, preflight and trigger controls.
-Mock/fake-engine tests are not proof of real container confinement or SQL RLS.
 
-Run the isolated `database` profile for real trigger permission, replay, timer,
-quota and archive/admission race checks; the normal profile also covers storage
-and existing report journeys. No development database or dotenv file is used by
-those fixtures. For actual Python execution, build the separate runner with
-`make python-sandbox-build`, review the immutable image ID and follow
-[broker setup](#enable-isolated-python-functions). Retain a real-engine
-receipt for readiness, execution, timeout, cancellation, output bounds and owned
-resource cleanup. Neither ordinary API image smoke nor a mocked broker replaces
-that gate. Browser acceptance must exercise the saved schemas, proposal review,
-exact source approval, typed preflight/run and JSON result for the same candidate.
-
-The runner/image policy and privacy boundaries are recorded in
-[ADR-012](adr/0012-json-python-workflows.md). Live provider model quality and hosted
-sandbox review remain separate from deterministic integration coverage.
+Run the isolated `database` profile to test trigger permissions, replay, timers,
+quotas and concurrent archive/admission requests. The `normal` profile also
+covers storage and report execution. To test custom Python on the server,
+build the runner with `make python-sandbox-build`, inspect its immutable image
+ID and configure the broker. [Runner setup](#enable-isolated-python-functions)
 
 ## Interpret planning evaluation scope
 
-Planner instructions use the installed `average` operation name. Prompt
-`report-planner-v4` adds aggregate1.1.0 whole-file totals and explicit Count
-nonempty; the earlier v3 correction replaced the invalid `avg` spelling. The earlier oracle used `avg` in seven expected metric
-fields, including one edit case; that spelling was invalid for the installed
-manifest. Natural user wording remains unchanged and the original recorded runs
-are retained. A corrected oracle does not retroactively relabel those records.
-
-New evaluation reports use `planning_cases.v2.json` and a versioned scope
-annotation for aggregate1.1.0. Whole-file grouping (`group_by: []`) is supported
-for nonempty input. `count_nonempty` skips empty/whitespace strings and counts
-zero; legacy `count` remains strict. The eight previously unavailable global
-targets now have implementation support. Four v2 nonempty-count expectations use
-the explicit approved operation, with blank/zero fixture coverage. All100 cases
-remain in the target denominator; this is not a live-model quality pass.
-
-Historical v1 targets and recorded verdicts stay unchanged. Annotating the legacy
-1.0.0 contract still shows its eight unavailable global targets and strict-count
-policy gap; annotating old count oracles against1.1.0 identifies the oracle-version
-mismatch. The grouped-maximum case08 remains a recorded model-quality issue.
-No version change rewrites original scores, grants a release pass or resets the
-shared daily ledger. Use `--aggregate-version 1.0.0` for a legacy-contract sidecar.
-
-To annotate an existing private checkpoint without model calls or modifying it:
+To interpret a planning evaluation, annotate its checkpoint with the installed
+aggregate contract. The tool reads the checkpoint offline and creates a separate
+private report. Pass `--aggregate-version 1.0.0` when evaluating the legacy
+contract.
 
 ```sh
 uv run --locked python -m conceptflowai.planning.evaluation_scope \
@@ -124,10 +74,10 @@ uv run --locked python -m conceptflowai.planning.evaluation_scope \
   --output .cache/planning-evaluation/scope-RUN_ID.json
 ```
 
-The new mode 0600 sidecar preserves every target verdict, records the original
-checkpoint hash and corpus-version difference, omits provider text/attempts and
-never changes scores or grants a release pass. It refuses existing output files.
-These notes never enter model context and do not expand the trusted runtime.
+The output includes the checkpoint and corpus hashes, aggregate contract version
+and original target verdicts. Choose a new output filename for each evaluation.
+See the [planning evaluation guide](operations/ai-evaluation.md) for running
+the corpus and interpreting results.
 
 ## Server and developer setup
 
@@ -441,9 +391,8 @@ profile; use dedicated connectors for external actions when supported.
 Each function has at most 30 seconds, 256 MiB RAM, 16 processes and one CPU. Source is
 limited to 64 KiB; input/output JSON to 256 KiB each, depth 32 and 10,000 values. The broker
 serializes code containers and checks actual confinement before accepting work.
-See [ADR-012](adr/0012-json-python-workflows.md) for the execution, privacy and
-trigger boundaries, and the [operations runbook](operations/local-operations.md)
-for recovery.
+For failed readiness checks or cleanup errors, follow the
+[isolated runner recovery procedure](operations/local-operations.md#isolated-python-runner-recovery).
 
 **AI providers.** The operator selects exact models and endpoint origins, not the
 browser. Seven tested protocol profiles cover `openai_responses`,
@@ -482,12 +431,10 @@ are rejected. Defaults cap workspace usage at USD 1 / 500,000 tokens per UTC day
 with at most three reserved attempts of USD 0.02 / 40,000 tokens per job, 4,096 output
 tokens and 60 seconds per call. Unknown usage conservatively retains allowance.
 
-`make planning-reconcile` recovers expired leases; `make planning-purge` expires
-private planning content (default seven days, maximum thirty). Contract tests and
-bounded synthetic OpenAI calls do not establish full live model quality. Review
-[ADR-007](adr/0007-bounded-planning.md), the [AI evaluation runbook](operations/ai-evaluation.md)
-and the current local Usage/budget records before additional live calls. Never reset
-the live usage ledger.
+`make planning-reconcile` recovers expired leases. `make planning-purge` expires
+private planning content after the configured retention period (default seven
+days, maximum thirty). Review the workspace's remaining budget in **Usage**
+before sending evaluation requests to a live provider. [AI evaluation guide](operations/ai-evaluation.md)
 
 **Email providers.** `DELIVERY_PROVIDERS` must identify an exact reviewed endpoint,
 account and verified sender. Profiles cover SMTP, Resend, Postmark, SendGrid,
@@ -522,9 +469,7 @@ or a separately bounded standing authorization. Unknown outcomes retain quota an
 are never blindly resent; `make delivery-reconcile` recovers claims without
 resending. Defaults allow 10 possible submissions per actor/day, 20 per workspace/day,
 three explicit attempts and a one-hour approval window within a 24-hour lifetime,
-further bounded by PDF expiry. See [ADR-008](adr/0008-post-run-delivery.md)
-and [uncertain-outcome recovery](operations/local-operations.md#external-or-uncertain-outcomes).
-Contract tests do not prove real sender authorization or inbox delivery.
+further bounded by PDF expiry. [Uncertain-outcome recovery](operations/local-operations.md#external-or-uncertain-outcomes)
 
 **Recurring and mailbox services.** Review the exact published revision,
 collection policy, recurrence and timezone before report-schedule activation;
@@ -532,23 +477,22 @@ each report occurrence needs a fresh file. JSON timers instead reuse their
 explicitly saved values as described in [JSON starts](workflows.md#start-from-a-webhook-or-json-timer). For IMAP, configure `CONNECTION_PROVIDERS` with a
 reviewed TLS endpoint/account/folder policy in API and worker, then grant explicit
 user consent. Existing-message intake and polling each need their own review.
-The adapter never changes/deletes messages. See [ADR-010](adr/0010-recurrence-and-fresh-inputs.md),
-[mailbox setup](workflows.md#connect-a-mailbox) and [worker recovery](operations/local-operations.md#work-does-not-advance).
+The adapter reads messages over TLS. [Mailbox setup](workflows.md#connect-a-mailbox)
+and [worker recovery](operations/local-operations.md#work-does-not-advance)
 
 ### Files, versions and API contracts
 
 CSV is UTF-8 (BOM allowed), comma-delimited, with nonempty unique first-row headers
 and consistent row widths. Current upload ceilings are 25 MiB, 10,000 rows, 200 columns
 and 10,000 characters per field. Previews are bounded and do not replace full
-validation. XLSX uses one selected worksheet/header and bounded ZIP/XML inspection;
-see [ADR-009](adr/0009-bounded-xlsx.md). Parsing occurs outside API handlers.
+validation. XLSX uses one selected worksheet and header row with bounded ZIP/XML
+inspection. The artifact worker parses uploads outside API handlers.
 
 Artifacts expire after seven days by default. Worker cleanup removes eligible
 expired/unreferenced versions; accepted runs temporarily pin exact input snapshots
 through their bounded deadline. Expired links do not regain authorization through
 a run pin. `make artifacts-cleanup` is an explicit one-shot cleanup; preserve
-paired database/bucket state and pause cleanup during recovery. See
-[private artifact design](adr/0003-private-artifacts.md).
+paired database/bucket state and pause cleanup during recovery.
 
 Use the API's generated `/docs` for routes, payloads and current limits. Browser mutations
 require the session, trusted Origin and CSRF token; independent webhook admissions
@@ -558,10 +502,8 @@ asset hashes. Exports are unresolved portable definitions and grant no authority
 The installed runtime is linear, with durable SQL state, bounded retries,
 cancellation and separate private run access. Custom Python is admitted only
 through the separately configured isolated profile, with one attempt per step.
-See [publication](adr/0004-workflow-publication.md), [runtime](adr/0005-durable-runtime.md),
-[filter contract](adr/0011-bounded-table-filter.md),
-[JSON/Python profile](adr/0012-json-python-workflows.md) and the
-[shared schema](../packages/workflow-schema/README.md).
+For supported bindings, filters and contract fixtures, see the
+[shared workflow schema](../packages/workflow-schema/README.md).
 
 ## Checks and contracts
 
@@ -614,13 +556,8 @@ Regenerate frontend HTTP types after backend changes with `pnpm --filter
 
 `make build` builds the nonroot API image with compiled frontend assets in a
 separate Node build stage. Run artifact and runtime workers separately with their
-own credentials. Infrastructure image tags are pinned; release digest pinning
-and hosted deployment remain release work. Native wheel packaging is available
-through `make package`. Dedicated browser-test,
-AI evaluation and local backup/restore checks are documented separately. The
-[synthetic restore drill](operations/local-operations.md#synthetic-restore-drill) checks
-database metadata and versioned objects together in disposable fixtures.
-The [local operations runbook](operations/local-operations.md) covers safe
-triage, worker recovery, uncertain outcomes and the remaining hosted-release gates.
-See the [local release profile](operations/local-release.md) for supported
-versions, feature flags, upgrade limits and packaged third-party notices.
+own credentials. Use the synthetic restore drill to check database metadata and
+versioned objects together in disposable fixtures. [Restore drill](operations/local-operations.md#synthetic-restore-drill)
+
+For supported versions, feature flags, upgrades and packaged third-party
+notices, see the [local release guide](operations/local-release.md).

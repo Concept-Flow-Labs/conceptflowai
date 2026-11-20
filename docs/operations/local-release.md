@@ -1,11 +1,9 @@
 # Local release and support boundary
 
-This document describes the supported self-hosted **local development/test**
-profile and the evidence to retain for a candidate build. It complements the
-[operations runbook](local-operations.md); it does not authorize provisioning,
-migration, external provider calls or deletion. Retain the actual installed revision
-and executed acceptance results in local operator-held release records; a source
-checkout alone does not establish installation status.
+ConceptFlowAI supports a single-owner native installation and a separately
+operated server for local development and testing. This guide covers integration
+settings, runtime limits, upgrades and verification. For troubleshooting and
+recovery procedures, see the [operations runbook](local-operations.md).
 
 ## Native wheel installation
 
@@ -40,8 +38,7 @@ On Debian Linux ARM64, a clean CPython 3.15.2 install completed the CSV-to-PDF
 workflow and loaded the optional database drivers. Linux Python steps require
 a working bubblewrap policy. The test container lacked that facility, so
 Linux Python execution still needs verification on a host that provides it.
-Windows native standalone is unsupported. See [ADR-014](../adr/0014-native-standalone.md)
-for the native isolation and resource limits.
+Windows native standalone is unsupported.
 
 Standalone generates one private home and `config.json`, launches distinct
 restricted workers, and preserves data on stop. Optional AI, mail and IMAP are
@@ -52,10 +49,8 @@ live multi-user/provider certification are not asserted. A future schema or
 PostgreSQL major-version change requires a reviewed migration/backup procedure;
 startup refuses to silently upgrade an existing cluster.
 
-`make package` builds both a complete wheel and a frontend-containing source
-archive; CI installs the wheel outside the checkout and retains artifacts.
-Publishing to PyPI is a separate authorized release step and has not been
-performed. Keep actual test receipts with the installed wheel hash.
+`make package` builds the wheel and a source archive containing the compiled
+frontend. The CI workflow makes both files available as build artifacts.
 
 ### Launcher commands
 
@@ -134,9 +129,11 @@ it when resuming; a backup must cover the stopped database and private object fi
 together. Files and outputs still follow the configured retention periods. This
 single-owner local profile does not provide a verified email address, so reviewed
 email delivery remains unavailable until a verified identity is provided by the
-server profile. Native Python has no network, credential or host-data access, but
-its resource monitors differ from Docker cgroups. See
-[the native architecture and limits](../adr/0014-native-standalone.md).
+server profile. The native Python runner uses `sandbox-exec` on macOS and
+`bwrap` on Linux. Before enabling Python steps, it checks that the operating
+system blocks private-file access, network connections and process creation.
+The parent process monitors memory, thread counts and the execution deadline.
+Run `conceptflowai doctor` to check availability on your computer.
 
 ## Server profile: supported versions and deployment shape
 
@@ -252,11 +249,11 @@ synthetic tests do not establish that a real account, OAuth registration, sender
 mailbox or model quality review is complete. Connector implementations require
 the separately enabled broker, operator policy and active user grant; installed code does not imply a connected account. See the
 [complete capability and setup guide](../connectors.md).
-Function generation proposes source through the existing planning policy and
-ledger; it does not approve code or establish model quality. The separate Docker
-runner is a local trust boundary, not certification for hostile multi-tenant
-hosting. See [ADR-012](../adr/0012-json-python-workflows.md) and the
-[Python setup](../developer-tasks.md#enable-isolated-python-functions).
+Function generation uses the configured planning provider and budget. Users
+review the proposed source before accepting it. In the server profile, Python
+steps execute in the separately configured Docker runner.
+[Python function authoring](../workflows.md#create-a-python-function-workflow) ·
+[Server runner setup](../development.md#enable-isolated-python-functions)
 
 ## License inventory and reproducible browser notices
 
@@ -288,28 +285,22 @@ have no generic fallback. React's official
 and [root MIT license](https://github.com/react/react/blob/main/LICENSE) were checked
 on 19 November 2026; builds use only the pinned installed files, never remote HEAD.
 
-The local host inventory on that date contained 93 Python distributions matching
-their locked versions (95 total lock entries; host lacks `colorama` and `tzdata`)
-and 37 pnpm production entries with MIT/ISC/BSD-3-Clause declarations. This is
-host metadata evidence, not an inventory of the final Linux image. In particular,
-Python `psycopg`/`psycopg-binary` declare LGPL-3.0-only, `certifi` declares MPL-2.0,
-and Pillow declares MIT-CMU. Silo is a separate AGPLv3 service as recorded in
-[ADR-003](../adr/0003-private-artifacts.md). Preserve upstream notices and review
-the actual distribution/source obligations before shipping. This inventory is
-not a legal/compliance certification.
+Check the license metadata and notice files in the distributions you ship.
+The server profile runs Silo as a separate AGPLv3 service. Preserve its upstream
+notices alongside those for the Python and frontend dependencies.
 
 ## Evidence after the final image build
 
-Use the pinned pnpm executable; this checkout provides
-`.tools/pnpm/node_modules/.bin/pnpm`. An ambient pnpm of another version is not
-equivalent. Retain these outputs in a new private evidence directory:
+Use the pnpm version pinned in `package.json` and save the output in a fresh
+private directory.
 
 ```sh
 umask 077
+mkdir -p .cache
 mkdir -m 700 .cache/release-evidence-FINAL
-.tools/pnpm/node_modules/.bin/pnpm --version
-.tools/pnpm/node_modules/.bin/pnpm --filter @conceptflowai/web... licenses list --prod --json > .cache/release-evidence-FINAL/web-licenses.json
-.tools/pnpm/node_modules/.bin/pnpm --filter @conceptflowai/web notices
+pnpm --version
+pnpm --filter @conceptflowai/web... licenses list --prod --json > .cache/release-evidence-FINAL/web-licenses.json
+pnpm --filter @conceptflowai/web notices
 shasum -a 256 uv.lock pnpm-lock.yaml apps/web/dist/assets/THIRD_PARTY_NOTICES.txt
 ```
 
@@ -331,9 +322,8 @@ The final-image helper defaults to an offline plan:
 uv run --locked python infra/testing/image_smoke.py
 ```
 
-After the final theme/source/assets are frozen, prepare its public expected
-fingerprints in a new mode 0700 directory. Build the image, review its exact local
-image ID, then request explicit execution of the bounded smoke:
+Prepare the expected source and asset fingerprints in a new mode-0700 directory.
+Build the image and pass its exact local image ID to the smoke test.
 
 ```sh
 uv run --locked python infra/testing/image_smoke.py --prepare --output /ABSOLUTE/PRIVATE/manifest.json

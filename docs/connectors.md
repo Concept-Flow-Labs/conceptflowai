@@ -467,7 +467,6 @@ a permission error.
 Deterministic contract tests exercise requests, normalization, encryption,
 authorization boundaries and failure behavior using synthetic credentials and
 fake provider transports. They do not establish live provider sign-in, account
-entitlements, cloud delivery or real database-driver interoperability. Verify a
-separately approved test account before relying on a live connector. See
-[the architecture decision](adr/0013-workflow-connectors.md) and the
-[local release profile](operations/local-release.md).
+entitlements, cloud delivery or real database-driver interoperability. Verify
+the operations you need against a test account with the intended permissions.
+For tested platforms and drivers, see the [local release profile](operations/local-release.md#native-wheel-installation).

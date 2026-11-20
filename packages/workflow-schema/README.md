@@ -28,12 +28,12 @@ conservative schema proof and shared fixtures.
 
 ## Versioned table.filter contract
 
-[ADR-011](../../docs/adr/0011-bounded-table-filter.md) defines the bounded
-filter: exact text/decimal predicates, explicit all/any matching and safe failure
-on malformed numeric cells. Date/time predicates remain deferred. Its standalone
-configuration and port schema plus 184 shared vectors live in `docs/contracts`.
-Python contract tests and the JavaScript contract command exercise the same
-vectors, including Unicode and exact-decimal boundaries.
+The filter accepts one to twenty text or exact-decimal predicates. Choose
+`all` or `any` to combine them. An invalid numeric cell produces a row and
+column error. Python and JavaScript exercise the same cases for Unicode and
+exact-decimal boundaries.
+[Filter configuration and ports](../../docs/contracts/table-filter-v1.schema.json) ·
+[Shared test cases](../../docs/contracts/table-filter-v1.cases.json)
 
 `table.filter@1.0.0` has a pure Python interpreter, a scoped artifact handler and
 an installed implementation. The reporting profile admits one filter directly
@@ -48,9 +48,8 @@ exports, duplication/import sanitization and provider processing of an existing
 filtered workflow fail closed until a private portable-parameter contract exists.
 New AI filter proposals use separately versioned request-literal checks and
 require explicit review; no model output activates a publication or schedule.
-See the [local release profile](../../docs/operations/local-release.md) for verification
-requirements. Executed acceptance evidence belongs in local operator-held release records;
-schema validation alone does not establish release acceptance.
+The workflow guide describes how to configure filter conditions on the canvas
+and inspect the result. [Filter report rows](../../docs/workflows.md#filter-report-rows)
 
 ## Typed bindings and defaults
 

@@ -90,12 +90,12 @@ help-dev:
 bootstrap: bootstrap-python bootstrap-node
 
 bootstrap-python:
-	@command -v $(UV) >/dev/null || { printf '%s\n' 'Install uv as documented in docs/developer-tasks.md, then retry make bootstrap.' >&2; exit 1; }
+	@command -v $(UV) >/dev/null || { printf '%s\n' 'Install uv as documented in docs/development.md, then retry make bootstrap.' >&2; exit 1; }
 	$(UV) sync --locked
 
 bootstrap-node:
-	@command -v node >/dev/null || { printf '%s\n' 'Install Node.js 22.15.0 as documented in docs/developer-tasks.md.' >&2; exit 1; }
-	@command -v $(PNPM) >/dev/null || { printf '%s\n' 'Install pnpm 10.11.0 as documented in docs/developer-tasks.md.' >&2; exit 1; }
+	@command -v node >/dev/null || { printf '%s\n' 'Install Node.js 22.15.0 as documented in docs/development.md.' >&2; exit 1; }
+	@command -v $(PNPM) >/dev/null || { printf '%s\n' 'Install pnpm 10.11.0 as documented in docs/development.md.' >&2; exit 1; }
 	$(PNPM) install --frozen-lockfile
 
 env-init:
@@ -151,7 +151,7 @@ python-sandbox-build:
 	$(DOCKER) build -f infra/images/python-function.Dockerfile -t "$(SANDBOX_IMAGE_TAG)" .
 
 python-sandbox-broker:
-	@test -n "$(SANDBOX_IMAGE_ID)" || { printf '%s\n' 'Set SANDBOX_IMAGE_ID to the reviewed sha256 image ID; see docs/developer-tasks.md.' >&2; exit 1; }
+	@test -n "$(SANDBOX_IMAGE_ID)" || { printf '%s\n' 'Set SANDBOX_IMAGE_ID to the reviewed sha256 image ID; see docs/development.md.' >&2; exit 1; }
 	$(UV) run --locked python -c 'from pathlib import Path; import sys; Path(sys.argv[1]).mkdir(mode=0o700, exist_ok=True)' "$(SANDBOX_DIRECTORY)"
 	$(UV) run --locked python -m conceptflowai.sandbox.broker --socket "$(SANDBOX_DIRECTORY)/runner.sock" --image "$(SANDBOX_IMAGE_ID)" --docker-host "$(SANDBOX_DOCKER_HOST)" --docker "$(SANDBOX_DOCKER_BINARY)"
 

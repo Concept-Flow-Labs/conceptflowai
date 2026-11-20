@@ -220,9 +220,14 @@ node_modules/
 /infra/env/*
 !/infra/env/*.env.example
 
-# Local planning and session handoff documents; never publish these files
+# Local agent instructions, project plans, handoffs and design decision records
+AGENTS.md
 /PROGRESS.md
 /PROJECT_SPEC.md
+/docs/adr/
+/.project-notes/
+/.agents/
+/.codex/
 
 # Local credentials and cloud state (public examples belong outside these paths)
 /.aws/

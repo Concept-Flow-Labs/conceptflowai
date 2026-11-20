@@ -126,14 +126,10 @@ Fixture integrity and oracle self-tests establish coverage and arithmetic only;
 they do not establish live model accuracy or completed human review. Updating
 corpus/draft pins in the CLI requires reviewing the changed synthetic inputs.
 
-## Aggregate1.1.0 evaluation inputs
+## Aggregate evaluation inputs
 
-The current default is `planning_cases.v2.json` with prompt `report-planner-v4`.
-The evaluator pins the corpus, legacy1.0.0 edit fixture and new1.1.0 example
-independently before a checkpoint or provider call. The v1 corpus and recorded
-verdicts are retained. Four nonempty-count oracles now name `count_nonempty`, and
-three samples test blanks, whitespace and zero. The100 IDs and release flags
-remain the same. Independent synthetic proposals and arithmetic/PDF tests prove
-implementation support, not live-model quality. Changing these inputs never
-resets the ledger, releases an unknown reservation or permits another call above
-the daily ceiling. No additional live evaluation was performed for this change.
+The evaluator checks the fingerprints of `planning_cases.v2.json`, the
+aggregate 1.0.0 editing fixture and the 1.1.0 example before writing a
+checkpoint or calling a provider. The corpus includes `count_nonempty` cases
+for blank cells, whitespace and zero. The daily ledger and outstanding usage
+reservations apply across corpus versions.
