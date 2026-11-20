@@ -58,8 +58,8 @@ def _home(value: str | None) -> Path:
     return path.absolute().resolve()
 
 
-def _local_command(home: Path, *options: str) -> str:
-    arguments = ["conceptflowai", *options]
+def _local_command(home: Path, command: str, *options: str) -> str:
+    arguments = ["conceptflowai", command, *options]
     if home != Path.home().resolve() / ".conceptflowai":
         arguments.extend(["--home", str(home)])
     return shlex.join(arguments)
@@ -114,10 +114,12 @@ def _starts_application(command: list[str]) -> bool:
             arguments = command[index + 2 :]
     if arguments is None:
         return False
+    # Older supervisors used bare, flags-only, or standalone invocations.
     return (
         not arguments
         or arguments[0]
         in {
+            "start",
             "standalone",
             "--home",
             "--port",
@@ -421,8 +423,8 @@ def _run_locked(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="conceptflowai",
-        usage="conceptflowai [command]",
-        description="Run conceptflowai to open your workflow editor in a browser.",
+        usage="conceptflowai <command>",
+        description="Run conceptflowai start to open your workflow editor in a browser.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(
@@ -430,9 +432,11 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         prog="conceptflowai",
         title="Commands",
-        metavar="{login,status,stop}",
+        metavar="{start,login,status,stop}",
     )
-    start = commands.add_parser("standalone", description="Start the app with custom options.")
+    start = commands.add_parser(
+        "start", help="Start the local app", description="Start the local app."
+    )
     start.add_argument("--home")
     start.add_argument(
         "--port", type=int, default=8000, help="localhost port; 0 selects an available port"
@@ -455,16 +459,18 @@ def main(argv: list[str] | None = None) -> int:
     ):
         commands.add_parser(command, description=description).add_argument("--home")
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if (
-        not arguments
-        or arguments[0].startswith("-")
-        and arguments[0] not in {"-h", "--help", "--version"}
-    ):
-        arguments.insert(0, "standalone")
+    if not arguments:
+        parser.print_help()
+        return 0
+    # Preserve the old explicit launcher and its flags-only form for existing scripts.
+    if arguments[0] == "standalone":
+        arguments[0] = "start"
+    elif arguments[0].startswith("-") and arguments[0] not in {"-h", "--help", "--version"}:
+        arguments.insert(0, "start")
     args = parser.parse_args(arguments)
     try:
         home = _home(args.home)
-        if args.command == "standalone":
+        if args.command == "start":
             return standalone(home, args.port, args.python, not args.no_browser, args.json)
         if args.command == "doctor":
             result: dict[str, Any] = {
@@ -495,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
             except FileNotFoundError:
                 print(
                     "This workspace has not been started yet (STANDALONE_DIRECTORY_INVALID).\n"
-                    "To start it, run " + _local_command(home),
+                    "To start it, run " + _local_command(home, "start"),
                     file=sys.stderr,
                 )
                 return 2
@@ -558,7 +564,8 @@ def main(argv: list[str] | None = None) -> int:
                 retry_options.append("--json")
             print(
                 f"Port {args.port} is already in use ({error.code}).\n"
-                "To start on an available port, run " + _local_command(home, *retry_options),
+                "To start on an available port, run "
+                + _local_command(home, "start", *retry_options),
                 file=sys.stderr,
             )
         else:

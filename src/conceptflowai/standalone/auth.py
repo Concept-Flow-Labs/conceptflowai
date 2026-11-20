@@ -284,7 +284,6 @@ input,button{font:inherit;border-radius:6px;width:100%;padding:9px 10px}
 input{border:1px solid #9bb0b6;margin:6px 0 12px}button{border:0;
 background:#137c74;color:white;font-weight:600;cursor:pointer}
 input:focus-visible,button:focus-visible{outline:3px solid #66c9bb;outline-offset:2px}
-small{display:block;color:#51696f;margin-top:14px}
 </style></head><body><main><h1>Concept<span>Flow</span>AI</h1>
 <p>Sign in as the owner of this local installation.</p>
 <form method="post" action="/api/v1/local-auth/login">
@@ -294,6 +293,4 @@ small{display:block;color:#51696f;margin-top:14px}
 <label>Local password<input name="password" type="password" required
  autocomplete="current-password" maxlength="128"></label>
 <button type="submit">Sign in</button></form>
-<small>The default username is USERNAME. Run conceptflowai login to show this installation's
-password.</small>
 </main></body></html>"""

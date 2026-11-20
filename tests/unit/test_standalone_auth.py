@@ -280,6 +280,8 @@ def test_form_is_private_and_uses_nonce_scoped_style_without_credential_echo(end
     assert response.status_code == 200 and 'type="password"' in response.text
     assert 'name="username"' in response.text and 'autocomplete="username"' in response.text
     assert 'value="admin"' in response.text and 'autocomplete="current-password"' in response.text
+    assert "The default username is" not in response.text
+    assert "conceptflowai login" not in response.text
     assert (
         response.headers["cache-control"] == "no-store"
         and response.headers["referrer-policy"] == "strict-origin"

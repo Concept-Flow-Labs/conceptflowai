@@ -26,7 +26,7 @@ python -m pip install ./conceptflowai-0.1.0-py3-none-any.whl
 Start the app with one command.
 
 ```sh
-conceptflowai
+conceptflowai start
 ```
 
 Your browser opens automatically. Choose **Sign in to your workspace**. On a
@@ -35,7 +35,7 @@ new installation, the username is **`admin`** and the password is **`admin`**.
 The app starts everything it needs to run workflows. Leave the terminal open
 while you work or want scheduled runs to start. Press **Ctrl+C** to stop. Your
 work is saved in `~/.conceptflowai`. To return later, open a terminal in the same
-folder, run `source .venv/bin/activate`, then `conceptflowai`.
+folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 
 ## Build and run your first workflow
 
@@ -73,7 +73,7 @@ credentials only when you choose an integration that needs them.
 
 | If you see this | Try this |
 | --- | --- |
-| The browser didn't open | Open the local URL printed by `conceptflowai`. From another terminal with the environment active, `conceptflowai status` shows the running address. |
+| The browser didn't open | Open the local URL printed by `conceptflowai start`. From another terminal with the environment active, `conceptflowai status` shows the running address. |
 | Sign-in fails on an existing installation | Run `conceptflowai login` to see the username and password saved for that installation. |
 | A workflow won't publish or run | Read **Draft validation**, apply the corrected settings, save the draft and publish it. For a report, select a validated file matching the published reader. |
 | A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |

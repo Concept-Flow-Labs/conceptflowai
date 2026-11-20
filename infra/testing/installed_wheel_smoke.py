@@ -48,6 +48,7 @@ class LocalApp:
         redirect = self.request("GET", "/api/v1/auth/login", 303).headers["location"]
         form = self.request("GET", redirect, 200)
         assert 'name="password"' in form.text
+        assert "The default username is" not in form.text and "conceptflowai login" not in form.text
         font_url = "/app/assets/space-grotesk-latin-wght-normal.woff2"
         assert f'url("{font_url}")' in form.text
         font = self.request("GET", font_url, 200)
@@ -138,7 +139,16 @@ class LocalApp:
 def smoke(directory: Path) -> None:
     launcher = Path(sys.executable).with_name("conceptflowai")
     app_home = directory / "app"
-    command = [str(launcher), "--home", str(app_home), "--port", "0", "--no-browser", "--json"]
+    command = [
+        str(launcher),
+        "start",
+        "--home",
+        str(app_home),
+        "--port",
+        "0",
+        "--no-browser",
+        "--json",
+    ]
     if sys.platform == "darwin":
         command.extend(["--python", "required"])
     process = subprocess.Popen(
@@ -160,6 +170,15 @@ def smoke(directory: Path) -> None:
             raise RuntimeError("Installed application exited before becoming ready")
         ready = json.loads(line)
         assert ready["state"] == "ready" and ready["home"] == str(app_home)
+        status = subprocess.run(
+            [str(launcher), "status", "--home", str(app_home)],
+            cwd=directory,
+            capture_output=True,
+            check=True,
+            timeout=15,
+        )
+        current = json.loads(status.stdout)
+        assert current["state"] == "ready" and current["url"] == ready["url"]
         url = httpx.URL(ready["url"])
         assert url.scheme == "http" and url.host == "localhost" and url.port and url.path == "/app/"
         origin = httpx.URL(f"http://localhost:{url.port}")

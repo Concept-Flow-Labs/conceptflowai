@@ -7,12 +7,12 @@ recovery procedures, see the [operations runbook](local-operations.md).
 
 ## Native wheel installation
 
-The [README standalone instructions](../../README.md#install-and-start) describe the
-single-owner local profile: Python 3.13 or newer, a complete wheel and
-`conceptflowai`. The bare command initializes or resumes the application and its
-workers; `conceptflowai standalone` remains a launch alias. New installations use
-username `admin` and password `admin`. Existing installations keep their saved
-password and use username `admin`; `conceptflowai login` displays both values.
+Install the wheel in a Python 3.13 or newer environment, then run
+`conceptflowai start` to initialize or resume the application and its workers.
+[Installation instructions](../../README.md#install-and-start)
+
+New installations use username `admin` and password `admin`. Existing installations
+keep their saved password. Run `conceptflowai login` to display the username and password.
 Infrastructure passwords and keys remain generated per installation.
 
 To switch Python versions, stop the app, create a new virtual environment with
@@ -55,14 +55,15 @@ frontend. The CI workflow makes both files available as build artifacts.
 ### Launcher commands
 
 ```sh
+conceptflowai start
 conceptflowai status
 conceptflowai login                 # show this installation's username and password
 conceptflowai config                # print the private configuration file path
 conceptflowai stop                  # stop this owned installation from another terminal
 conceptflowai doctor
-conceptflowai --port 8080 --no-browser
-conceptflowai --home "$HOME/my-workflows" --port 0 --no-browser
-conceptflowai --python required     # require native confinement to pass
+conceptflowai start --port 8080 --no-browser
+conceptflowai start --home "$HOME/my-workflows" --port 0 --no-browser
+conceptflowai start --python required  # require native confinement to pass
 ```
 
 When replacing an earlier local wheel with the same version, activate its virtual

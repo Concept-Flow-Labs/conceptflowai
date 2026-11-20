@@ -61,7 +61,7 @@ def process_fixture(monkeypatch: pytest.MonkeyPatch) -> Mock:
     process = Mock(spec=psutil.Process)
     process.uids.return_value = SimpleNamespace(real=os.getuid())
     process.create_time.return_value = 1234.5
-    process.cmdline.return_value = ["/venv/bin/conceptflowai", "standalone", "--no-browser"]
+    process.cmdline.return_value = ["/venv/bin/conceptflowai", "start", "--no-browser"]
     monkeypatch.setattr(psutil, "Process", Mock(return_value=process))
     return process
 
@@ -76,7 +76,7 @@ def test_start_parser_passes_explicit_profile_without_reading_dotenv(
     assert (
         cli.main(
             [
-                "standalone",
+                "start",
                 "--home",
                 str(installation.home),
                 "--port",
@@ -92,44 +92,49 @@ def test_start_parser_passes_explicit_profile_without_reading_dotenv(
     start.assert_called_once_with(installation.home, 0, "required", False, True)
 
 
-@pytest.mark.parametrize("arguments", [["unknown"], ["standalone", "--python", "unsafe"]])
+@pytest.mark.parametrize("arguments", [["unknown"], ["start", "--python", "unsafe"]])
 def test_invalid_command_line_is_rejected_before_startup(arguments: list[str]) -> None:
     with pytest.raises(SystemExit) as result:
         cli.main(arguments)
     assert result.value.code == 2
 
 
-def test_bare_command_starts_the_complete_local_application(
+def test_start_command_launches_the_complete_local_application(
     installation: Installation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     start = Mock(return_value=0)
     home = Mock(return_value=installation.home)
     monkeypatch.setattr(cli, "standalone", start)
     monkeypatch.setattr(cli, "_home", home)
-    assert cli.main([]) == 0
+    assert cli.main(["start"]) == 0
     home.assert_called_once_with(None)
     start.assert_called_once_with(installation.home, 8000, "auto", True, False)
 
 
-def test_console_entrypoint_uses_default_start_when_no_arguments_are_supplied(
-    installation: Installation, monkeypatch: pytest.MonkeyPatch
+def test_console_entrypoint_shows_help_without_touching_a_workspace_when_called_alone(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    start = Mock(return_value=0)
+    home, start = Mock(), Mock()
     monkeypatch.setattr(cli, "standalone", start)
-    monkeypatch.setattr(cli, "_home", Mock(return_value=installation.home))
+    monkeypatch.setattr(cli, "_home", home)
     monkeypatch.setattr(sys, "argv", ["/venv/bin/conceptflowai"])
     assert cli.main() == 0
-    start.assert_called_once_with(installation.home, 8000, "auto", True, False)
+    output = capsys.readouterr()
+    assert "Run conceptflowai start" in output.out and output.err == ""
+    home.assert_not_called()
+    start.assert_not_called()
 
 
-def test_startup_flags_do_not_require_the_standalone_subcommand(
-    installation: Installation, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("prefix", [[], ["standalone"]])
+def test_existing_scripted_start_commands_remain_compatible(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch, prefix: list[str]
 ) -> None:
     start = Mock(return_value=0)
     monkeypatch.setattr(cli, "standalone", start)
     assert (
         cli.main(
             [
+                *prefix,
                 "--home",
                 str(installation.home),
                 "--port",
@@ -154,8 +159,8 @@ def test_help_starts_with_the_default_command_and_lists_everyday_actions(
         cli.main(["--help"])
     assert result.value.code == 0
     output = capsys.readouterr().out
-    assert "Run conceptflowai to open your workflow editor" in output
-    assert all(command in output for command in ("login", "status", "stop"))
+    assert "Run conceptflowai start to open your workflow editor" in output
+    assert all(command in output for command in ("start", "login", "status", "stop"))
     assert all(option not in output for option in ("standalone", "config", "--home", "--python"))
     start.assert_not_called()
 
@@ -164,10 +169,10 @@ def test_explicit_start_help_still_explains_custom_options(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit) as result:
-        cli.main(["standalone", "--help"])
+        cli.main(["start", "--help"])
     assert result.value.code == 0
     output = capsys.readouterr().out
-    assert "usage: conceptflowai standalone" in output
+    assert "usage: conceptflowai start" in output
     assert all(
         option in output for option in ("--home", "--port", "--python", "--no-browser", "--json")
     )
@@ -222,6 +227,7 @@ def test_missing_installation_offers_the_launch_command_without_creating_data(
     assert "has not been started yet" in output.err
     assert shlex.split(output.err.splitlines()[-1].removeprefix("To start it, run ")) == [
         "conceptflowai",
+        "start",
         "--home",
         str(missing),
     ]
@@ -320,6 +326,10 @@ def test_status_is_readable_in_an_interactive_terminal(
 @pytest.mark.parametrize(
     "command",
     [
+        ["/venv/bin/conceptflowai", "start"],
+        ["/venv/bin/python", "/venv/bin/conceptflowai", "start", "--port", "8080"],
+        ["/venv/bin/python", "-m", "conceptflowai.standalone.cli", "start", "--no-browser"],
+        ["/venv/bin/conceptflowai", "standalone", "--json"],
         ["/venv/bin/conceptflowai"],
         ["/venv/bin/conceptflowai", "--port", "8080", "--no-browser"],
         ["/venv/bin/python", "/venv/bin/conceptflowai"],
@@ -327,7 +337,7 @@ def test_status_is_readable_in_an_interactive_terminal(
         ["/venv/bin/python", "-I", "-m", "conceptflowai.standalone.cli", "--port", "8080"],
     ],
 )
-def test_status_and_stop_recognize_the_verified_default_launcher(
+def test_status_and_stop_recognize_current_and_legacy_verified_launchers(
     installation: Installation,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -791,7 +801,7 @@ def test_safe_cli_failure_never_echoes_private_dependency_details(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(cli, "standalone", Mock(side_effect=OSError("synthetic-private-key")))
-    assert cli.main(["standalone", "--home", str(installation.home)]) == 2
+    assert cli.main(["start", "--home", str(installation.home)]) == 2
     output = capsys.readouterr()
     assert "STANDALONE_CONFIGURATION_OR_STARTUP_INVALID" in output.err
     assert "synthetic-private-key" not in output.err + output.out
@@ -818,7 +828,7 @@ def test_duplicate_launch_points_to_the_running_apps_address(
     monkeypatch.setattr(cli, "web_directory", lambda: installation.home)
     monkeypatch.setattr(cli, "postgres_binaries", lambda: installation.home)
     with installation_lock(installation.home):
-        assert cli.main(["--home", str(installation.home)]) == 2
+        assert cli.main(["start", "--home", str(installation.home)]) == 2
     output = capsys.readouterr()
     assert not output.out
     assert "already running" in output.err
@@ -910,14 +920,14 @@ def test_busy_port_recommends_an_available_port_for_the_same_workspace(
     installation, _ = initialize(home)
     _, server, _, _, listener = launcher_fixture(installation, monkeypatch)
     listener.bind.side_effect = OSError(errno.EADDRINUSE, "private-error-detail")
-    args = ["--port", "9876", *flags] + (["--home", str(home)] if custom_home else [])
+    args = ["start", "--port", "9876", *flags] + (["--home", str(home)] if custom_home else [])
     assert cli.main(args) == 2
     output = capsys.readouterr()
     assert "Port 9876 is already in use" in output.err and "private-error-detail" not in output.err
     remedy = shlex.split(
         output.err.splitlines()[-1].removeprefix("To start on an available port, run ")
     )
-    assert remedy == ["conceptflowai", "--port", "0", *args[2:]]
+    assert remedy == ["conceptflowai", "start", "--port", "0", *args[3:]]
     start = Mock(return_value=0)
     monkeypatch.setattr(cli, "standalone", start)
     assert cli.main(remedy[1:]) == 0
@@ -936,7 +946,7 @@ def test_non_conflicting_listener_errors_do_not_suggest_changing_ports(
     _, server, _, _, listener = launcher_fixture(installation, monkeypatch)
     failure = errno.EACCES if failure_point == "bind" else errno.EADDRINUSE
     getattr(listener, failure_point).side_effect = OSError(failure, "private-error-detail")
-    assert cli.main(["--port", "8765", "--home", str(installation.home)]) == 2
+    assert cli.main(["start", "--port", "8765", "--home", str(installation.home)]) == 2
     output = capsys.readouterr()
     assert "already in use" not in output.err and "--port" not in output.err
     assert "private-error-detail" not in output.err

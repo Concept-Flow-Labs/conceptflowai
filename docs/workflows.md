@@ -173,7 +173,8 @@ new schedule, then pause the old one.
 Saved drafts survive reloads. If the workflow uses a file, select it again after
 reloading the editor. A conflicting edit from another tab requires **Reload saved draft** and
 review before replacing local changes. Downloads are private, links are issued
-on demand, and artifacts expire (seven days by default). Leave the terminal running `conceptflowai` open during use.
+on demand, and artifacts expire (seven days by default). Keep the terminal running
+`conceptflowai start` open while using the app.
 
 ## Calculations and data rules
 

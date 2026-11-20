@@ -179,7 +179,7 @@ hosted deployment.
 ### Environment files
 
 These files are for the **server and developer setup** above. The standalone
-`conceptflowai` command uses [one private JSON configuration](operations/local-release.md#configure-an-integration)
+`conceptflowai start` command uses [one private JSON configuration](operations/local-release.md#configure-an-integration)
 and creates its internal worker profiles automatically. Keep existing server
 files when you still use that setup; they are not duplicates of the standalone
 configuration, and the launcher does not import or migrate their credentials.

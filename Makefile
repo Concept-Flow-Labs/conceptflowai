@@ -26,7 +26,7 @@ RESTORE_ARGS ?=
 
 help:
 	@printf '%s\n' \
-	  'Start the installed app: conceptflowai' \
+	  'Start the installed app: conceptflowai start' \
 	  'Keep the terminal open while you use the browser. Press Ctrl+C to stop.' \
 	  'For installation and your first workflow, see README.md.' \
 	  'For build, test and server commands, run make help-dev.'
@@ -268,7 +268,7 @@ package: build-web
 	$(UV) build
 
 standalone:
-	$(UV) run --locked conceptflowai
+	$(UV) run --locked conceptflowai start
 
 compose-check:
 	$(COMPOSE) --profile identity config --quiet
