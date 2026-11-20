@@ -23,6 +23,7 @@ from conceptflowai.planning.domain import (
     compile_candidate,
     model_output_schema,
 )
+from conceptflowai.planning.environment import API_CREDENTIAL_MARKER
 from conceptflowai.planning.functions import (
     FUNCTION_PROMPT_VERSION,
     captured_function,
@@ -42,11 +43,14 @@ ProviderFactory = Callable[[ProviderPolicy], PlanningProvider]
 
 
 def configured_provider(policy: ProviderPolicy) -> PlanningProvider:
+    key = policy.api_key.get_secret_value() if policy.api_key else None
+    if key == API_CREDENTIAL_MARKER:
+        raise ProviderError("PLANNING_PROVIDER_UNAVAILABLE", usage_unknown=False)
     return HttpPlanningProvider(
         policy.profile,
         endpoint=policy.endpoint,
         allowed_origins=policy.allowed_origins,
-        api_key=policy.api_key.get_secret_value() if policy.api_key else None,
+        api_key=key,
         allow_local_http=policy.allow_local_http,
         reasoning_effort=policy.reasoning_effort,
     )

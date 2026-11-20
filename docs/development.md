@@ -179,9 +179,10 @@ hosted deployment.
 
 ### Environment files
 
-These files are for the **server and developer setup** above. The standalone
-`conceptflowai start` command reads its private `config.json` and creates its
-worker profiles automatically. Run `conceptflowai config` to find that file.
+The files below configure the **server and developer setup**. With the standalone
+`conceptflowai start` command, add a provider key to the launch folder’s `.env`
+for AI assistance. The launcher manages the worker profiles automatically.
+Run `conceptflowai config` to find the standalone installation’s private settings.
 [Standalone integration settings](operations/local-release.md#configure-an-integration)
 
 The [root template](../.env.sample) lists every top-level server API setting,
@@ -211,9 +212,10 @@ For the full server setup, run `make env-init` from the repository root after
 | `.env.connectors`  | Connector broker  | Optional external account policies, credentials and vault configuration                 |
 | `.env.operations`  | Erasure operator  | Separately reviewed local deletion/recovery operations                                  |
 
-Each process reads its own file. Worker-only settings, including database
-credentials and polling intervals, belong in the corresponding worker file.
-An environment variable set for a process overrides that process's file.
+Worker-only settings, including database credentials and polling intervals,
+belong in the corresponding worker file. The planning worker can also use
+recognized AI settings from the root `.env`. An exported setting takes
+precedence over the worker’s file, followed by the shared `.env` value.
 
 Optional templates contain disabled features or placeholder credentials. Creating
 a file does not activate a service. Scheduler setup generates its restricted
@@ -281,12 +283,12 @@ ignored. Create private files with restrictive permissions (`umask 077`).
 ### Optional service configuration
 
 The table and `make` commands below apply to the **server profile**. Standalone
-uses [one private JSON configuration](operations/local-release.md#configure-an-integration) and starts
-its configured optional workers automatically.
+starts its configured optional workers automatically.
+[Standalone integration settings](operations/local-release.md#configure-an-integration)
 
 | Service          | API/worker flag              | Separate worker configuration                                                                                      | Worker command                         |
 | ---------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
-| AI planning      | `PLANNING_ENABLED=true`      | [planning.env.example](../infra/env/planning.env.example) → private `.env.planning`                                   | `make planning-worker`                 |
+| AI planning      | A recognized provider key, or `PLANNING_ENABLED=true` with a custom policy | [Planning worker settings](../infra/env/planning.env.example) → private `.env.planning` | `make planning-worker` |
 | Python functions | `PYTHON_NODES_ENABLED=true`  | API/runtime image and socket settings; separate [runner setup](#enable-isolated-python-functions)                  | `make python-sandbox-broker` + runtime |
 | JSON triggers    | `JSON_TRIGGERS_ENABLED=true` | API Python or connector profile; scheduler also enables this flag for timers                                                    | API; timer uses scheduler              |
 | Reviewed email   | `DELIVERY_ENABLED=true`      | [delivery.env.example](../infra/env/delivery.env.example) → private `.env.delivery`                                   | `make delivery-worker`                 |
@@ -302,8 +304,8 @@ make env-init ENV_SERVICES=delivery
 make env-init ENV_SERVICES=connections
 ```
 
-These commands preserve existing files and leave optional features disabled.
-They do not provision accounts, database roles or object-store permissions.
+These commands preserve existing files. They prepare configuration for services
+whose accounts, database roles and object-store permissions you have provisioned.
 For the separately reviewed erasure operator, `ENV_SERVICES=operations` prepares
 its placeholder configuration; it never enables purge. API and worker need
 matching reviewed policies/flags, separately provisioned restricted principals
@@ -400,28 +402,31 @@ For failed readiness checks or cleanup errors, follow the
 
 ### Configure AI providers
 
-On a configured server, enable the built-in OpenAI policy as follows.
+On a configured server, one credential can configure both the API and planning
+worker. The API lists the available models. The worker makes the provider calls.
 
 1. Run `make env-init ENV_SERVICES=planning` from the repository root to
    create the private worker file. Existing settings are preserved.
-2. In the API’s `.env`, set `PLANNING_ENABLED=true` and
-   `OPENAI_API_KEY=worker-only`. The literal value `worker-only` allows the API to
-   list the built-in OpenAI model without holding the credential.
-3. In the worker’s `.env.planning`, set `PLANNING_ENABLED=true` and set
-   `OPENAI_API_KEY` to your real key. Keep the provider policies and usage
-   limits consistent between the two files. Leave `REPORT_NODES_ENABLED=true`
+2. Put your provider key in the root `.env`. For example, set
+   `ANTHROPIC_API_KEY` to your Anthropic key. Azure also requires its endpoint
+   and deployment name. [All provider keys](operations/local-release.md#ai-provider-keys)
+3. If an older `.env` or `.env.planning` sets `PLANNING_ENABLED=false`, remove
+   the line from that file to allow automatic setup. Leave `REPORT_NODES_ENABLED=true`
    to use the workflow planner. [Worker settings](../infra/env/planning.env.example)
-4. Restart the API with its usual command and run `make planning-worker` in
+4. Restart the API with its usual command and start or restart `make planning-worker` in
    a separate terminal. In the workflow library, choose **Describe a workflow**
    to see the available model and review what will be sent.
    [Using AI assistance](workflows.md#use-ai-assistance)
 
-The built-in policy selects `gpt-6-luna` and requires an account with access to
-that model. To choose another model or provider, set `PLANNING_PROVIDERS` to a
-JSON array in both files. Leave `OPENAI_API_KEY` unset to use only the providers
-in that list. Use the same model IDs, endpoints and approved origins in both
-files. For providers that require a key, use `"api_key":"worker-only"`
-in the API policy and the real credential in the worker policy.
+If you keep provider secrets exclusively in worker settings, set the API’s
+provider key to the literal value `worker-only` in `.env` and put its real value
+in `.env.planning`. The API can advertise that provider with the public marker.
+
+To select a custom model or endpoint, set `PLANNING_ENABLED=true` and set
+`PLANNING_PROVIDERS` to a JSON array in both files. Match model IDs, endpoints and approved origins. For
+providers that require a key, use `"api_key":"worker-only"` in the API policy
+and the real credential in the worker policy. A custom policy with the same
+provider ID takes precedence over its preset.
 
 Seven tested protocol profiles cover `openai_responses`,
 `anthropic_messages`, `gemini_interactions`, `azure_openai_v1`,
@@ -445,14 +450,18 @@ have installed. Replace `operator-reviewed-model` with that ID.
 ]
 ```
 
-Optional model pricing fields are `input_microusd_per_million`,
+The OpenAI preset includes price limits. The other presets track tokens. To
+enforce a monetary limit for one of those providers, set prices on its model
+in a custom provider policy. Model pricing fields are `input_microusd_per_million`,
 `output_microusd_per_million`, `cached_input_microusd_per_million` and
 `cache_write_microusd_per_million`. Missing input/output prices mean token-only
 accounting, with unknown monetary cost. Review/pin a new
 `PLANNING_POLICY_VERSION` when changing policy/prices; current-day policy resets
-are rejected. Defaults cap workspace usage at USD 1 / 500,000 tokens per UTC day,
-with at most three reserved attempts of USD 0.02 / 40,000 tokens per job, 4,096 output
-tokens and 60 seconds per call. Unknown usage conservatively retains allowance.
+are rejected. The default workspace cap is 500,000 tokens per UTC day, with
+40,000 tokens reserved per attempt and up to three attempts per job. A priced
+model also uses the daily USD 1 cap and USD 0.02 reservation per attempt.
+Calls allow up to 4,096 output tokens and 60 seconds. Unknown usage
+conservatively retains allowance.
 
 `make planning-reconcile` recovers expired leases. `make planning-purge` expires
 private planning content after the configured retention period (default seven

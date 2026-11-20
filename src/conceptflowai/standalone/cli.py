@@ -571,11 +571,19 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(error.code + ". Review the local profile and its private logs.", file=sys.stderr)
         return 2
-    except (ValidationError, ValueError, OSError, psutil.Error):
-        print(
-            "STANDALONE_CONFIGURATION_OR_STARTUP_INVALID. Review the private logs.",
-            file=sys.stderr,
-        )
+    except (ValueError, OSError, psutil.Error) as error:
+        message = "STANDALONE_CONFIGURATION_OR_STARTUP_INVALID. Review the private logs."
+        if isinstance(error, ValidationError) and any(
+            detail["type"] == "azure_openai_settings_incomplete"
+            for detail in error.errors(
+                include_url=False, include_context=False, include_input=False
+            )
+        ):
+            message = (
+                "For Azure OpenAI, set AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_DEPLOYMENT "
+                "alongside AZURE_OPENAI_API_KEY, then restart."
+            )
+        print(message, file=sys.stderr)
         return 2
 
 

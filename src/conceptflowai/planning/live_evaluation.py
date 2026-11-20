@@ -487,7 +487,12 @@ def _bounded_request(
             repairs=repairs,
         )
         try:
-            request_body(provider.profile, request, reasoning_effort=provider.reasoning_effort)
+            request_body(
+                provider.profile,
+                request,
+                reasoning_effort=provider.reasoning_effort,
+                endpoint=provider.endpoint,
+            )
         except ProviderError:
             if not repairs or not repairs[0]["candidate"]:
                 raise EvaluationError("EVAL_REQUEST_INVALID") from None

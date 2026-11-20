@@ -41,9 +41,9 @@ Linux Python execution still needs verification on a host that provides it.
 Windows native standalone is unsupported.
 
 Standalone generates one private home and `config.json`, launches distinct
-restricted workers, and preserves data on stop. Optional AI, mail and IMAP are
-explicitly configured there; ambient application settings and checkout dotenv
-files are ignored. Its local owner identity has no verified email address, so
+restricted workers, and preserves data on stop. For AI, the launcher recognizes
+provider keys in the launch folder’s `.env` and in its process environment.
+Configure mail and IMAP in `config.json`. Its local owner identity has no verified email address, so
 reviewed email needs the server identity profile. Native workspace erasure and
 live multi-user/provider certification are not asserted. A future schema or
 PostgreSQL major-version change requires a reviewed migration/backup procedure;
@@ -86,13 +86,60 @@ Run it as your ordinary user, without `sudo`.
 Core report processing, private files, scheduling, connector catalog and JSON
 triggers start automatically. Python functions start only when the native
 confinement probe succeeds; `--python disabled` explicitly leaves them unavailable.
-AI, outgoing email and IMAP intake stay disabled until configured. They are not
-activated by discovering an API key elsewhere on your computer.
+AI, outgoing email and IMAP intake require configuration.
 
-Run `conceptflowai config` to find the installation's private configuration file.
-To turn on AI assistance with the built-in OpenAI policy, add a `planning` section
-next to its existing `format` field. Replace the placeholder with your own key
-and preserve any other integrations you have configured.
+#### AI provider keys
+
+Put any of these keys in a private `.env` file in the folder where you run
+`conceptflowai start`, or export the variable to the launcher’s environment.
+Use a regular UTF-8 file up to 1 MiB and enter the key value directly. The
+variable name selects the provider. Restart the app after editing the file.
+
+| Provider | Key | Preset model | Provider guide |
+| --- | --- | --- | --- |
+| OpenAI | `OPENAI_API_KEY` | `gpt-6-luna` | [OpenAI model guide](https://developers.openai.com/api/docs/models/gpt-6-luna) |
+| Anthropic (Claude) | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` | [Claude model guide](https://platform.claude.com/docs/en/models/haiku-5-5/overview) |
+| Google Gemini | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | `gemini-3.8-flash` | [Gemini setup](https://aistudio.google.com/docs/get-started) |
+| Microsoft Azure OpenAI | `AZURE_OPENAI_API_KEY` | Your deployment name | [Azure model requirements](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs) |
+| Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` | `openai.gpt-6-luna` in US East (N. Virginia) | [Bedrock model and region](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html) |
+| Cohere | `COHERE_API_KEY` | `command-a-plus-05-2026` | [Cohere API guide](https://docs.cohere.com/docs/compatibility-api) |
+| DeepSeek | `DEEPSEEK_API_KEY` | `deepseek-flash` | [DeepSeek API guide](https://api-docs.deepseek.com/guides/responses_api/) |
+| Mistral AI | `MISTRAL_API_KEY` | `mistral-small-2603` | [Mistral model guide](https://docs.mistral.ai/models/mistral-small-4-0-26-03) |
+| Groq | `GROQ_API_KEY` | `openai/gpt-oss-20b` | [Groq model guide](https://console.groq.com/docs/model/openai/gpt-oss-20b) |
+| xAI | `XAI_API_KEY` | `grok-4.3` | [xAI model guide](https://docs.x.ai/developers/models/grok-4.3) |
+| OpenRouter | `OPENROUTER_API_KEY` | `openai/gpt-6-luna` | [OpenRouter model guide](https://openrouter.ai/openai/gpt-6-luna) |
+
+For Anthropic, use a workspace-scoped key so the provider can identify the
+workspace from the key alone. [Claude API authentication](https://platform.claude.com/docs/en/manage-claude/authentication)
+
+Use one Gemini variable. When both are set in the same source, `GOOGLE_API_KEY` takes precedence.
+
+Azure keys belong to a specific resource. Set all three values using your
+resource URL and the deployment name from your Azure account.
+
+```dotenv
+AZURE_OPENAI_API_KEY=your-key-here
+AZURE_OPENAI_ENDPOINT=https://YOUR-RESOURCE.openai.azure.com
+AZURE_OPENAI_DEPLOYMENT=your-deployment-name
+```
+
+In the workflow library, choose **Describe a workflow** and check **Model
+provider** and **Model**. Each configured provider offers a default model or,
+for Azure, the deployment you supplied. Your account needs access to that
+model to make a request. Review the context and submit when ready. Each request
+uses the provider you select. The Groq and Bedrock presets deliver the completed
+structured response in one piece.
+
+If you previously copied a template with `PLANNING_ENABLED=false`, remove
+that line to enable discovery or keep it to disable AI. To block external
+model processing, set `PLANNING_EXTERNAL_PROCESSING_ALLOWED=false`.
+
+#### Advanced configuration
+
+Run `conceptflowai config` to find the installation's private `config.json`.
+You can keep provider settings there across launch directories. The example
+below shows a `planning` section alongside the existing `format` field.
+Use your own key and preserve any other sections.
 
 ```json
 {
@@ -104,10 +151,13 @@ and preserve any other integrations you have configured.
 }
 ```
 
-For another provider or model, set `planning_providers` in the same `planning`
-section. Its value is an array of policies. Each identifies a provider protocol,
+For a custom model or a local server such as Ollama, set `planning_enabled`
+to `true` and supply `planning_providers` in the same `planning` section.
+Its value is an array of policies. Each identifies a provider protocol,
 endpoint, permitted origins and models. For a cloud provider, put your real key
-in that policy’s `api_key` field. Use lower-case setting names in this file.
+in that policy’s `api_key` field. Setting this list explicitly keeps provider
+keys from the shell or launch directory from adding other models. Use lower-case
+setting names in this file.
 [Provider profiles and policy example](../development.md#configure-ai-providers)
 
 Set models, endpoints and budgets for your account; contract-tested adapters do not
@@ -123,10 +173,11 @@ Shared file/table limits set in `api` are applied consistently to the scanner,
 runtime and optional IMAP worker.
 The launcher validates the settings, creates separate private worker profiles,
 and supplies real provider credentials only to the matching worker. The API gets
-masked policy metadata. Database passwords, storage keys, paths and broker pins
-are managed automatically and cannot be overridden in this user file. Standalone
-reads neither the checkout's `.env` files nor ambient provider settings. Do not
-edit generated `installation.json`, `profiles/` or database files.
+masked policy metadata. For recognized AI settings, an explicit `config.json`
+value takes precedence over an exported variable, followed by the value in the
+launch folder’s `.env`. The launcher manages database passwords, storage keys,
+paths and broker pins. Keep generated `installation.json`, `profiles/` and
+database files under its control.
 
 The complete installation directory contains credentials and user data. Preserve
 it when resuming; a backup must cover the stopped database and private object files
@@ -178,7 +229,7 @@ its database principal, policy, provider registration or credentials.
 | `JSON_TRIGGERS_ENABLED`               | Python or connector JSON profile, current schema grants, owner-only paused creation and exact activation; timer worker also needs this flag |
 | `CONNECTORS_ENABLED`                  | Schema `0019_connector_catalog`, restricted broker LOGIN/NOLOGIN helper, matching public source pin/socket, reviewed exact account policy and active owned grant; separate encrypted vault/keyring |
 | `SCHEDULES_ENABLED`                   | Restricted scheduler principal; activated report with fresh-input collection or activated JSON timer with explicit fixed inputs             |
-| `PLANNING_ENABLED`                    | Reviewed provider/model/origin/pricing policy, explicit context consent and separate planning worker                                        |
+| Recognized AI key or `PLANNING_ENABLED` | Provider and model policy, explicit context consent and separate planning worker                                                       |
 | `DELIVERY_ENABLED`                    | Verified sender/recipient, reviewed exact payload or scoped standing authorization, separate delivery worker                                |
 | `CONNECTIONS_ENABLED`                 | Reviewed IMAP endpoint/account policy, explicit private grant and separate source worker; recurring cadence is opt-in per grant             |
 | `WORKSPACE_DELETION_REQUESTS_ENABLED` | Owner-only exact plan/ETag request; immediately fences new workspace work                                                                   |
@@ -241,7 +292,7 @@ owners before hosted use; no support SLA is implied by local acceptance.
 | Upload/table    | 25 MiB, 10,000 data rows, 200 columns; selected XLSX header row 1–20; unsupported active content/formulas reject                                                            |
 | Runtime         | 100 nodes / 200 edges, 10 active runs per workspace, 30-minute run deadline, 100 MiB run artifact allowance                                                                 |
 | Fresh inputs    | 20 schedule bindings per workspace, 1,000 pending collection items; one immutable validated source is consumed by one successful parse                                      |
-| AI planning     | 500,000 tokens / USD1 per workspace UTC day; 40,000 tokens / USD0.02 reservation per attempt, at most three attempts / two validation repairs                               |
+| AI planning     | 500,000 tokens per workspace UTC day and 40,000 per attempt. Priced models also use the USD 1 daily cap and USD 0.02 reservation per attempt. Up to three attempts per job. |
 | Report notice   | Link only, verified account owner, 10 actor / 20 workspace possible submissions per UTC day; uncertain submission never automatically retries                               |
 | IMAP intake     | Reviewed read-only TLS account; up to five messages / 25 MiB per import, one active import by default, 5,000 bounded requests per policy/day                                |
 | Retention       | Source/planning content defaults to seven days, bounded by configured ceilings and active pins; signed links retain their short capability lifetime                         |

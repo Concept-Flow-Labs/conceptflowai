@@ -48,6 +48,7 @@ def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[In
     monkeypatch.setattr(profiles, "web_directory", lambda: web)
     # Test configuration provenance independently of a developer's shell.
     monkeypatch.setattr(os, "environ", {"PATH": os.defpath})
+    monkeypatch.chdir(tmp_path)
     yield result
     run = profiles.runtime_directory(result)
     for path in run.iterdir():
@@ -284,21 +285,109 @@ def test_false_string_optional_flags_do_not_launch_disabled_workers(
     assert documents["api"]["settings"][key] is False
 
 
-def test_profiles_ignore_dotenv_and_ambient_provider_configuration(
+def test_profiles_discover_only_planning_settings_and_isolate_provider_credentials(
     installation: Installation, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".env").write_text(
-        "OPENAI_API_KEY=dotenv-private-sentinel\nPLANNING_ENABLED=true\n"
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        "OPENAI_API_KEY=dotenv-openai-secret\n"
+        "ANTHROPIC_API_KEY=dotenv-anthropic-secret\n"
+        "DATABASE_URL=private-url-ignored\nDELIVERY_ENABLED=true\n"
+        "PLANNING_DAILY_TOKENS=499999\n"
     )
+    dotenv.chmod(0o600)
+    monkeypatch.setenv("OPENAI_API_KEY", "environment-openai-secret")
+    documents = build(installation)
+    api = documents["api"]["settings"]
+    worker = documents.pop("planning")["settings"]
+    assert api["planning_enabled"]
+    assert {policy["id"] for policy in api["planning_providers"]} == {"openai", "anthropic"}
+    validated_worker = PlanningWorkerSettings(_env_file=None, **worker)
+    assert api["planning_daily_tokens"] == validated_worker.planning_daily_tokens == 499999
+    assert worker["openai_api_key"] == "environment-openai-secret"
+    assert worker["anthropic_api_key"] == "dotenv-anthropic-secret"
+    assert "dotenv-openai-secret" not in json.dumps(worker)
+    assert "delivery" not in documents
+    public = json.dumps(documents)
+    assert "openai-secret" not in public and "anthropic-secret" not in public
+    assert "private-url-ignored" not in public
+
+
+def test_private_planning_settings_override_discovered_keys_and_limits(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GOOGLE_API_KEY", "environment-gemini-secret")
+    monkeypatch.setenv("PLANNING_DAILY_TOKENS", "499999")
+    configure(
+        installation,
+        planning={"gemini_api_key": "json-gemini-secret", "planning_daily_tokens": 40000},
+    )
+    documents = build(installation)
+    worker = documents.pop("planning")["settings"]
+    assert worker["gemini_api_key"] == "json-gemini-secret"
+    assert (
+        worker["planning_daily_tokens"]
+        == documents["api"]["settings"]["planning_daily_tokens"]
+        == 40000
+    )
+    assert "environment-gemini-secret" not in json.dumps(worker)
+    assert "gemini-secret" not in json.dumps(documents)
+
+
+def test_explicit_native_provider_allowlist_and_disable_override_environment(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "environment-openai-secret")
     monkeypatch.setenv("PLANNING_ENABLED", "true")
-    monkeypatch.setenv("OPENAI_API_KEY", "environment-private-sentinel")
+    configure(installation, planning={"planning_providers": []})
+    documents = build(installation)
+    assert documents["api"]["settings"]["planning_providers"] == []
+    assert "environment-openai-secret" not in json.dumps(documents)
+    configure(installation, planning={"planning_enabled": False})
     documents = build(installation)
     assert "planning" not in documents
-    assert documents["api"]["settings"]["planning_enabled"] is False
-    encoded = json.dumps(documents)
-    assert "dotenv-private-sentinel" not in encoded
-    assert "environment-private-sentinel" not in encoded
+    assert not documents["api"]["settings"]["planning_enabled"]
+    assert not (installation.home / "profiles/planning.json").exists()
+
+
+def test_removing_dotenv_credentials_revokes_discovery_and_removes_generated_worker_profile(
+    installation: Installation, tmp_path: Path
+) -> None:
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("OPENAI_API_KEY=temporary-openai-secret\n")
+    dotenv.chmod(0o600)
+    assert "planning" in build(installation)
+    dotenv.unlink()
+    documents = build(installation)
+    assert not documents["api"]["settings"]["planning_enabled"]
+    assert "planning" not in documents
+    assert not (installation.home / "profiles/planning.json").exists()
+    assert "temporary-openai-secret" not in json.dumps(read_json(installation.home / "config.json"))
+
+
+def test_discovery_preserves_explicit_privacy_controls(installation: Installation) -> None:
+    dotenv = Path(".env")
+    dotenv.write_text(
+        "OPENAI_API_KEY=temporary-openai-secret\nPLANNING_EXTERNAL_PROCESSING_ALLOWED=false\n"
+    )
+    dotenv.chmod(0o600)
+    api = build(installation)["api"]["settings"]
+    assert not api["planning_external_processing_allowed"]
+    assert api["planning_providers"] == []
+    dotenv.write_text("OPENAI_API_KEY=temporary-openai-secret\nPLANNING_ENABLED=false\n")
+    assert "planning" not in build(installation)
+
+
+def test_disabled_planning_preserves_a_file_from_another_installation(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "temporary-openai-secret")
+    previous = build(installation)["planning"] | {"installation_id": str(uuid4())}
+    path = installation.home / "profiles/planning.json"
+    write_private(path, previous)
+    monkeypatch.delenv("OPENAI_API_KEY")
+    assert "planning" not in build(installation)
+    assert read_json(path) == previous
 
 
 @pytest.mark.parametrize("port", [False, 0, 1023, 65536, "8010"])

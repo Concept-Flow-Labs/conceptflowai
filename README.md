@@ -69,24 +69,29 @@ new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workf
 
 ## Configure AI assistance
 
-If you use **`conceptflowai start`**, run `conceptflowai config` to find your
-private `config.json`. To use OpenAI, set `planning_enabled` to `true` and
-`openai_api_key` to your key inside the `planning` section. Restart the app,
-then select a model when requesting a suggestion. Manual runs and schedules
-work with the initial setup. [Copy the JSON settings](docs/operations/local-release.md#configure-an-integration)
-
-If you run the **server API separately**, the root `.env.sample` lists every
-API setting, including `OPENAI_API_KEY`, provider policies and usage limits.
-Copy it from the repository root to create a private `.env`. This command
-preserves an existing file.
+Add your provider’s key to a private file named `.env` in the folder where you
+run `conceptflowai start`. This command creates the file if needed and gives
+only your user access.
 
 ```sh
-(umask 077 && cp -n .env.sample .env)
+touch .env && chmod 600 .env
 ```
 
-In this setup the planning worker makes the AI calls. Put your real key in its
-private `.env.planning` and enable planning on both the API and worker.
-[Server configuration template](.env.sample) · [Server AI setup](docs/development.md#configure-ai-providers)
+Open `.env` in a text editor. For OpenAI, add the following line and replace
+the placeholder with your own key.
+
+```dotenv
+OPENAI_API_KEY=your-key-here
+```
+
+For Claude, use `ANTHROPIC_API_KEY`. For Google Gemini, use `GEMINI_API_KEY`.
+Start or restart the app from that folder. Open **Describe a workflow** in the
+library to see the available providers and models. If you add several keys,
+choose the provider you want for each request. Manual workflows work without
+an AI key. [All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
+
+If you run the server and workers separately, follow the server guide. The
+repository also includes a copyable settings file. [Server AI setup](docs/development.md#configure-ai-providers) · [Configuration template](.env.sample)
 
 ## Troubleshooting
 
@@ -98,6 +103,7 @@ private `.env.planning` and enable planning on both the API and worker.
 | A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
 | A scheduled report doesn't start | Keep the app running, activate the schedule, and enroll a fresh matching file for each occurrence. |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
+| My AI provider does not appear | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false` if you want to enable AI. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
 
 This release supports single-user local workflows with steps connected in a
 line. We tested reports and isolated Python steps on macOS with CPython 3.13,

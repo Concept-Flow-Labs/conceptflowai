@@ -30,6 +30,8 @@ from conceptflowai.planning.provider_types import (
     Usage,
 )
 from conceptflowai.planning.provider_wire import (
+    BEDROCK_LUNA_ENDPOINT,
+    GROQ_CHAT_ENDPOINT,
     RESPONSES_PROFILES,
     decode_wire,
     request_body,
@@ -186,7 +188,10 @@ class HttpPlanningProvider:
 
     @property
     def capabilities(self) -> ProviderCapabilities:
-        return ProviderCapabilities(native_streaming=True)
+        # These endpoints accept strict JSON Schema requests only without streaming.
+        return ProviderCapabilities(
+            native_streaming=self._endpoint not in {GROQ_CHAT_ENDPOINT, BEDROCK_LUNA_ENDPOINT}
+        )
 
     def generate(
         self, request: ModelRequest, *, cancelled: CancelCheck | None = None
@@ -216,6 +221,18 @@ class HttpPlanningProvider:
     ) -> ModelReply:
         if not callable(on_delta):
             raise ProviderError("REQUEST_INVALID", usage_unknown=False)
+        if not self.capabilities.native_streaming:
+            reply = await self.agenerate(request, cancelled=cancelled)
+            try:
+                on_delta(reply.text)
+            except Exception:
+                raise ProviderError(
+                    "CONSUMER_FAILED",
+                    usage=reply.usage,
+                    usage_unknown=not reply.usage.complete,
+                    request_id=reply.request_id,
+                ) from None
+            return reply
         return await self._perform(request, cancelled=cancelled, on_delta=on_delta)
 
     async def _perform(
@@ -230,6 +247,7 @@ class HttpPlanningProvider:
             request,
             stream=on_delta is not None,
             reasoning_effort=self._reasoning_effort,
+            endpoint=self._endpoint,
         )
         if _cancelled(cancelled):
             raise ProviderError("CANCELLED", usage_unknown=False)

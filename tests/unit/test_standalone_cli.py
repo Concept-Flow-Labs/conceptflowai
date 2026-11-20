@@ -20,8 +20,10 @@ from uuid import uuid4
 
 import psutil
 import pytest
+from pydantic import SecretStr, ValidationError
 
 from conceptflowai import __version__
+from conceptflowai.planning.configuration import PlanningConfiguration
 from conceptflowai.sandbox import SandboxError
 from conceptflowai.standalone import cli
 from conceptflowai.standalone import sandbox as native_sandbox
@@ -109,6 +111,19 @@ def test_start_command_launches_the_complete_local_application(
     assert cli.main(["start"]) == 0
     home.assert_called_once_with(None)
     start.assert_called_once_with(installation.home, 8000, "auto", True, False)
+
+
+def test_missing_azure_settings_name_required_fields_and_keep_key_private(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(os, "environ", {})
+    with pytest.raises(ValidationError) as incomplete:
+        PlanningConfiguration(_env_file=None, azure_openai_api_key=SecretStr("private-azure-key"))
+    monkeypatch.setattr(cli, "standalone", Mock(side_effect=incomplete.value))
+    assert cli.main(["start", "--home", str(installation.home)]) == 2
+    output = capsys.readouterr()
+    assert "AZURE_OPENAI_ENDPOINT" in output.err and "AZURE_OPENAI_DEPLOYMENT" in output.err
+    assert "private-azure-key" not in output.out + output.err
 
 
 def test_console_entrypoint_shows_help_without_touching_a_workspace_when_called_alone(

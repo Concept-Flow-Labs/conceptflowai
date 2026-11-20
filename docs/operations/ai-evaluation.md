@@ -50,7 +50,9 @@ Execution requires configured input/output prices. The maximum configured token
 rate, multiplied by the 40,000-token attempt bound, must fit the fixed 20,000
 microUSD reservation. Unpriced or more expensive models stop before dispatch;
 the tool does not invent a zero-dollar price. The current low-cost configured
-OpenAI policy fits this bound. Configure other provider policies explicitly.
+OpenAI policy fits this bound. For presets that only track tokens, supply a
+priced provider policy before running a paid evaluation.
+[Provider policy settings](../development.md#configure-ai-providers)
 
 `cache_write_microusd_per_million` is an optional total write-rate ceiling.
 As of 19 November 2026, GPT-6 Luna lists $0.10 input, $0.01 cached input,

@@ -28,6 +28,15 @@ import { useCommandScope } from "./useCommandScope";
 import { functionGenerationCommand, reviewedSourceHash } from "./functionRuns";
 import { ErrorNotice, Status } from "./ui";
 
+function selectedOrOnly<T extends { id: string }>(
+  options: readonly T[],
+  selected: string,
+) {
+  return options.length === 1
+    ? options[0]
+    : options.find((option) => option.id === selected);
+}
+
 export function PythonFunctionEditor({
   node,
   workflowId,
@@ -66,8 +75,7 @@ export function PythonFunctionEditor({
   const [error, setError] = useState<unknown>(null);
   const [testInputs, setTestInputs] = useState("{}");
   const [prompt, setPrompt] = useState("");
-  const [providerId, setProviderId] = useState("");
-  const [modelId, setModelId] = useState("");
+  const [selection, setSelection] = useState({ provider: "", model: "" });
   const [consent, setConsent] = useState("");
   const [jobId, setJobId] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -83,14 +91,21 @@ export function PythonFunctionEditor({
         )
       ).value,
   });
-  const provider = providers.data?.find((value) => value.id === providerId);
+  const availableProviders =
+    (capabilities.features.ai_planning && providers.data) || [];
+  const provider = selectedOrOnly(availableProviders, selection.provider);
+  const models = provider?.models ?? [];
+  const model = selectedOrOnly(
+    models,
+    selection.provider === provider?.id ? selection.model : "",
+  );
   const contextKey = JSON.stringify([
     workflowId,
     node.id,
     draftToken,
     prompt,
-    providerId,
-    modelId,
+    provider?.id,
+    model?.id,
     input,
     output,
   ]);
@@ -147,7 +162,7 @@ export function PythonFunctionEditor({
   });
   const generate = useMutation({
     mutationFn: async () => {
-      if (!saved || dirty || !provider || !modelId || !prompt.trim())
+      if (!saved || dirty || !provider || !model || !prompt.trim())
         throw new Error(
           "Save this function and choose a model before generation.",
         );
@@ -160,8 +175,8 @@ export function PythonFunctionEditor({
         nodeId: node.id,
         workflowId,
         draftToken,
-        provider: providerId,
-        model: modelId,
+        provider: provider.id,
+        model: model.id,
         prompt,
         allowExternalProcessing:
           provider.external_processing && consent === contextKey,
@@ -425,14 +440,16 @@ export function PythonFunctionEditor({
           Provider
           <select
             disabled={disabled}
-            value={providerId}
+            value={provider?.id ?? ""}
             onChange={(event) => {
-              setProviderId(event.target.value);
-              setModelId("");
+              setSelection({ provider: event.target.value, model: "" });
+              setConsent("");
             }}
           >
-            <option value="">Choose configured provider</option>
-            {providers.data?.map((value) => (
+            {availableProviders.length !== 1 && (
+              <option value="">Choose configured provider</option>
+            )}
+            {availableProviders.map((value) => (
               <option key={value.id} value={value.id}>
                 {value.label}
               </option>
@@ -442,12 +459,19 @@ export function PythonFunctionEditor({
         <label>
           Model
           <select
-            disabled={disabled}
-            value={modelId}
-            onChange={(event) => setModelId(event.target.value)}
+            disabled={disabled || !provider}
+            value={model?.id ?? ""}
+            onChange={(event) => {
+              if (!provider) return;
+              setSelection({
+                provider: provider.id,
+                model: event.target.value,
+              });
+              setConsent("");
+            }}
           >
-            <option value="">Choose model</option>
-            {provider?.models.map((value) => (
+            {models.length !== 1 && <option value="">Choose model</option>}
+            {models.map((value) => (
               <option key={value.id} value={value.id}>
                 {value.label}
               </option>
@@ -481,7 +505,7 @@ export function PythonFunctionEditor({
             !saved ||
             dirty ||
             !provider ||
-            !modelId ||
+            !model ||
             !prompt.trim() ||
             generate.isPending ||
             (!!jobId &&
@@ -495,8 +519,8 @@ export function PythonFunctionEditor({
         </button>
         {!capabilities.features.ai_planning && (
           <p className="field-help">
-            AI generation requires an operator-configured planning provider and
-            worker. You can write and review source directly.
+            Configure an AI provider and restart the app to generate a function.
+            You can also write and review source directly.
           </p>
         )}
         <ErrorNotice

@@ -378,6 +378,7 @@ class PlanningService:
                     timeout_seconds=self.settings.planning_timeout_seconds,
                 ),
                 reasoning_effort=provider.reasoning_effort,
+                endpoint=provider.endpoint,
             )
         except (ProviderError, ValueError):
             raise PlanningServiceError(

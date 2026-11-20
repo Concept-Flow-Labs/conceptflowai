@@ -32,6 +32,8 @@ def owned(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Installation, Path]
     # Keep real AF_UNIX fixtures below Darwin's socket-path length bound.
     with tempfile.TemporaryDirectory(prefix="cfa-recover-", dir="/private/tmp") as temporary:
         root = Path(temporary).resolve()
+        monkeypatch.chdir(root)
+        monkeypatch.setattr(os, "environ", {"PATH": os.defpath})
         monkeypatch.setattr(tempfile, "gettempdir", lambda: str(root))
         installation, _ = initialize(root / "home")
         directory = profiles.runtime_directory(installation)

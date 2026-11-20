@@ -316,7 +316,16 @@ def test_user_configuration_cannot_override_managed_settings(
 
 
 @pytest.mark.parametrize(
-    "key", ["planning_enabled", "openai_api_key", "delivery_providers", "connection_providers"]
+    "key",
+    [
+        "planning_enabled",
+        "openai_api_key",
+        "anthropic_api_key",
+        "gemini_api_key",
+        "azure_openai_endpoint",
+        "delivery_providers",
+        "connection_providers",
+    ],
 )
 def test_provider_settings_belong_to_their_worker_not_api(home: Path, key: str) -> None:
     installation, _ = initialize(home)

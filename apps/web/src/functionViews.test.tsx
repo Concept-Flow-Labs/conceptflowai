@@ -6,6 +6,7 @@ import { FunctionWorkflowPage } from "./FunctionWorkflowPage";
 import { PythonFunctionEditor } from "./PythonFunctionEditor";
 import { applyCanvasOperations, addNodeOperations } from "./graphCommands";
 import { blankWorkflow } from "./graph";
+import type { PlanningProvider } from "./planning";
 
 const context = vi.hoisted(() => ({
   workspace: { id: "workspace", role: "owner" },
@@ -29,7 +30,19 @@ const definition = applyCanvasOperations(
     "main",
   ),
 );
-function render(kind: "workflow" | "inspector", archived = false) {
+const provider: PlanningProvider = {
+  id: "hosted",
+  label: "Configured provider",
+  models: [{ id: "standard", label: "Standard model" }],
+  external_processing: true,
+  structured_output: true,
+  streaming: true,
+};
+function render(
+  kind: "workflow" | "inspector",
+  archived = false,
+  providers: PlanningProvider[] = [],
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -66,6 +79,7 @@ function render(kind: "workflow" | "inspector", archived = false) {
     ],
   });
   client.setQueryData(["function-runs", "workflow"], []);
+  client.setQueryData(["planning-providers", "workspace"], providers);
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -91,6 +105,7 @@ function render(kind: "workflow" | "inspector", archived = false) {
 }
 beforeEach(() => {
   context.capabilities.features.custom_python = true;
+  context.capabilities.features.ai_planning = false;
 });
 describe("function authoring and admission views", () => {
   it("keeps Run disabled without a matching current preflight, even for an installed revision", () => {
@@ -114,10 +129,40 @@ describe("function authoring and admission views", () => {
     expect(html).toContain("Advanced: source and explicit review");
     expect(html).toContain("Source is not approved");
     expect(html).toMatch(/disabled="">Approve reviewed source/);
-    expect(html).toContain(
-      "AI generation requires an operator-configured planning provider",
-    );
+    expect(html).toContain("Configure an AI provider and restart the app");
     expect(html).toContain("Add field");
     expect(html).toContain("Root value type");
+  });
+  it("shows the sole configured provider and model with external consent unchecked", () => {
+    context.capabilities.features.ai_planning = true;
+    const html = render("inspector", false, [provider]);
+    expect(html).toContain('<option value="hosted" selected="">');
+    expect(html).toContain('<option value="standard" selected="">');
+    expect(html).toMatch(/<input type="checkbox"\/>Allow this provider/);
+    expect(html).toMatch(/disabled="">Generate source proposal/);
+  });
+  it("waits for a model choice when a single provider offers several", () => {
+    context.capabilities.features.ai_planning = true;
+    const html = render("inspector", false, [
+      {
+        ...provider,
+        models: [...provider.models, { id: "other", label: "Other" }],
+      },
+    ]);
+    expect(html).toContain('<option value="hosted" selected="">');
+    expect(html).toContain('<option value="" selected="">Choose model');
+    expect(html).not.toContain('<option value="standard" selected="">');
+  });
+  it("requires a provider choice when several are available", () => {
+    context.capabilities.features.ai_planning = true;
+    const html = render("inspector", false, [
+      provider,
+      { ...provider, id: "alternative", label: "Alternative" },
+    ]);
+    expect(html).toContain(
+      '<option value="" selected="">Choose configured provider',
+    );
+    expect(html).not.toContain('<option value="hosted" selected="">');
+    expect(html).not.toContain("Allow this provider");
   });
 });

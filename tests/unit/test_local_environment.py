@@ -79,15 +79,9 @@ def test_openai_api_marker_matches_the_private_worker_policy(
 ) -> None:
     api_sample = (PROJECT / ".env.sample").read_text()
     worker_sample = (PROJECT / "infra/env/planning.env.example").read_text()
-    (tmp_path / ".env").write_text(
-        api_sample.replace("PLANNING_ENABLED=false", "PLANNING_ENABLED=true").replace(
-            "# OPENAI_API_KEY=worker-only", "OPENAI_API_KEY=worker-only"
-        )
-    )
+    (tmp_path / ".env").write_text(api_sample + "\nOPENAI_API_KEY=worker-only\n")
     (tmp_path / ".env.planning").write_text(
-        worker_sample.replace("PLANNING_ENABLED=false", "PLANNING_ENABLED=true").replace(
-            "# OPENAI_API_KEY=", "OPENAI_API_KEY=synthetic-worker-key"
-        )
+        worker_sample + "\nOPENAI_API_KEY=synthetic-worker-key\n"
     )
     monkeypatch.chdir(tmp_path)
     with patch.dict(os.environ, clear=True):

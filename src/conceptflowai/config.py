@@ -6,11 +6,17 @@ from typing import Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import Field, PostgresDsn, RedisDsn, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 from conceptflowai.connections.configuration import ConnectionConfiguration
 from conceptflowai.delivery.configuration import DeliveryConfiguration
 from conceptflowai.planning.configuration import PlanningConfiguration
+from conceptflowai.planning.environment import SharedPlanningDefaults
 from conceptflowai.scheduling.configuration import SchedulingConfiguration
 
 
@@ -478,6 +484,24 @@ class PlanningWorkerSettings(PlanningConfiguration):
     planning_poll_seconds: float = Field(default=1, ge=0.1, le=10)
     planning_lease_seconds: int = Field(default=90, ge=10, le=120)
     planning_heartbeat_seconds: float = Field(default=5, ge=0.1, le=30)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        sources = super().settings_customise_sources(
+            settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings
+        )
+        if isinstance(dotenv_settings, DotEnvSettingsSource) and dotenv_settings.env_file == (
+            ".env.planning"
+        ):
+            return (*sources, SharedPlanningDefaults(settings_cls, {}))
+        return sources
 
     @model_validator(mode="after")
     def validate_planning_worker(self) -> Self:

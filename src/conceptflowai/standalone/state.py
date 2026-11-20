@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from conceptflowai.planning.provider_presets import AZURE_CONFIG_FIELDS, PRESET_KEY_FIELDS
 from conceptflowai.standalone.defaults import DEFAULT_PASSWORD, DEFAULT_USERNAME
 from conceptflowai.standalone.postgres import LOGIN_ROLES
 
@@ -290,7 +291,9 @@ def user_configuration(installation: Installation) -> dict[str, dict[str, Any]]:
         ):
             raise StandaloneError("STANDALONE_MANAGED_SETTING_OVERRIDE")
         if service == "api" and any(
-            key.startswith(("planning_", "delivery_", "connection")) or key == "openai_api_key"
+            key.startswith(("planning_", "delivery_", "connection"))
+            or key in PRESET_KEY_FIELDS
+            or key in AZURE_CONFIG_FIELDS
             for key in selected
         ):
             raise StandaloneError("STANDALONE_SERVICE_SETTING_MISPLACED")

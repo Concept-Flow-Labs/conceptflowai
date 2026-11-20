@@ -29,6 +29,21 @@ from conceptflowai.planning.provider_types import (
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,199}$")
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:\-]{1,200}$")
 _MAX_COUNTER = 2**63 - 1
+BEDROCK_LUNA_ENDPOINT = "https://bedrock-mantle.us-east-1.api.aws/openai/v1/responses"
+COHERE_CHAT_ENDPOINT = "https://api.cohere.ai/compatibility/v1/chat/completions"
+DEEPSEEK_RESPONSES_ENDPOINT = "https://api.deepseek.com/responses"
+GROQ_CHAT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+OPENROUTER_CHAT_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+XAI_RESPONSES_ENDPOINT = "https://api.x.ai/v1/responses"
+_LIMITED_SCHEMA_ENDPOINTS = frozenset(
+    {
+        BEDROCK_LUNA_ENDPOINT,
+        COHERE_CHAT_ENDPOINT,
+        DEEPSEEK_RESPONSES_ENDPOINT,
+        GROQ_CHAT_ENDPOINT,
+        XAI_RESPONSES_ENDPOINT,
+    }
+)
 RESPONSES_PROFILES = frozenset(
     {
         ProviderProfile.OPENAI_RESPONSES,
@@ -137,12 +152,31 @@ def bounded_output(value: Any) -> str:
     return value
 
 
+def _portable_schema(schema: Any) -> Any:
+    # Some structured-output engines reject these bounds. The planning domain still
+    # checks every original constraint before accepting a provider's response.
+    if not isinstance(schema, dict):
+        return schema
+    result = schema.copy()
+    for constraint in ("minLength", "maxLength", "pattern", "minItems", "maxItems"):
+        result.pop(constraint, None)
+    for group in ("properties", "$defs"):
+        if isinstance(result.get(group), dict):
+            result[group] = {name: _portable_schema(item) for name, item in result[group].items()}
+    if isinstance(result.get("anyOf"), list):
+        result["anyOf"] = [_portable_schema(item) for item in result["anyOf"]]
+    if isinstance(result.get("items"), dict):
+        result["items"] = _portable_schema(result["items"])
+    return result
+
+
 def request_body(
     profile: ProviderProfile,
     request: ModelRequest,
     *,
     stream: bool = False,
     reasoning_effort: str | None = None,
+    endpoint: str | None = None,
 ) -> bytes:
     try:
         if (
@@ -169,6 +203,16 @@ def request_body(
             messages.append({"role": message.role, "content": message.content})
         schema = request.output_schema
         _check_tree(schema, request=True)
+        if (
+            profile
+            in {
+                ProviderProfile.ANTHROPIC_MESSAGES,
+                ProviderProfile.GEMINI_INTERACTIONS,
+                ProviderProfile.AZURE_OPENAI_V1,
+            }
+            or endpoint in _LIMITED_SCHEMA_ENDPOINTS
+        ):
+            schema = _portable_schema(schema)
         body: dict[str, Any] = {"model": request.model, "stream": stream}
         if profile in RESPONSES_PROFILES:
             body.update(
@@ -209,17 +253,22 @@ def request_body(
                 store=False,
             )
         elif profile == ProviderProfile.OPENAI_COMPATIBLE_CHAT:
-            body.update(
-                messages=[{"role": "system", "content": request.instructions}, *messages],
-                max_completion_tokens=request.max_output_tokens,
-                response_format={
+            body["messages"] = [{"role": "system", "content": request.instructions}, *messages]
+            if endpoint == COHERE_CHAT_ENDPOINT:
+                body["response_format"] = {"type": "json_object", "schema": schema}
+                body["max_tokens"] = request.max_output_tokens
+            else:
+                body["response_format"] = {
                     "type": "json_schema",
                     "json_schema": {"name": "workflow_plan", "schema": schema, "strict": True},
-                },
-                store=False,
-            )
-            if stream:
-                body["stream_options"] = {"include_usage": True}
+                }
+                body["max_completion_tokens"] = request.max_output_tokens
+                if stream:
+                    body["stream_options"] = {"include_usage": True}
+                if endpoint != GROQ_CHAT_ENDPOINT:
+                    body["store"] = False
+            if endpoint == OPENROUTER_CHAT_ENDPOINT:
+                body["provider"] = {"require_parameters": True, "allow_fallbacks": False}
         elif profile == ProviderProfile.OLLAMA_CHAT:
             body.update(
                 messages=[{"role": "system", "content": request.instructions}, *messages],

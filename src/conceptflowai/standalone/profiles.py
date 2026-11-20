@@ -30,6 +30,8 @@ from conceptflowai.connections.configuration import ConnectionConfiguration
 from conceptflowai.connectors.broker import implementation_digest
 from conceptflowai.db import create_database_engine
 from conceptflowai.delivery.configuration import DeliveryConfiguration
+from conceptflowai.planning.environment import provider_environment
+from conceptflowai.planning.provider_presets import AZURE_CONFIG_FIELDS, PRESET_KEY_FIELDS
 from conceptflowai.scheduling.configuration import SchedulingConfiguration
 from conceptflowai.standalone.postgres import NativePostgres
 from conceptflowai.standalone.state import (
@@ -61,7 +63,7 @@ ROLES = frozenset(
 
 
 class _ExplicitSources:
-    """A native profile is configured only by its private JSON, never shell/.env."""
+    """Worker models accept only settings explicitly supplied by the supervisor."""
 
     @classmethod
     def settings_customise_sources(
@@ -259,6 +261,33 @@ def _bind_local_owner(policies: Any, owner: tuple[UUID, UUID]) -> None:
                 policy[key] = str(identity)
 
 
+def _planning_options(explicit: dict[str, Any]) -> dict[str, Any]:
+    inherited = provider_environment(Path(".env"), environ=os.environ)
+    if "planning_providers" in explicit:
+        # A reviewed list in config.json also governs launches from other directories.
+        for field in (*PRESET_KEY_FIELDS, *AZURE_CONFIG_FIELDS):
+            inherited.pop(field, None)
+    elif "gemini_api_key" in explicit or "google_api_key" in explicit:
+        # Both environment names address the same provider.
+        inherited.pop("gemini_api_key", None)
+        inherited.pop("google_api_key", None)
+    return inherited | explicit
+
+
+def _remove_previous_planning_profile(installation: Installation) -> None:
+    path = installation.home / "profiles" / "planning.json"
+    if not path.exists():
+        return
+    previous = read_json(path)
+    if (
+        previous.get("format") == ROLE_FORMAT
+        and previous.get("installation_id") == str(installation.id)
+        and previous.get("role") == "planning"
+        and previous.get("home") == str(installation.home)
+    ):
+        path.unlink()
+
+
 def build_profiles(
     installation: Installation,
     database: NativePostgres,
@@ -314,11 +343,10 @@ def build_profiles(
     }
     planning = {
         "planning_database_url": db("conceptflowai_planning_worker"),
-        "planning_enabled": False,
         "report_nodes_enabled": True,
         **python,
         **connectors,
-        **user["planning"],
+        **_planning_options(user["planning"]),
     }
     configured_planning = _PlanningSettings(_env_file=None, **planning)
     api.update(
@@ -441,6 +469,8 @@ def build_profiles(
         }
     if configured_planning.planning_enabled:
         selected["planning"] = planning
+    else:
+        _remove_previous_planning_profile(installation)
     if configured_delivery.delivery_enabled:
         selected["delivery"] = delivery
     if configured_connections.connections_enabled:

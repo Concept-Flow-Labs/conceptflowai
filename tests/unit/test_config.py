@@ -171,8 +171,9 @@ def test_report_worker_uses_separate_storage_aliases(monkeypatch: pytest.MonkeyP
     assert "private-password" not in repr(settings)
 
 
-def test_optional_planning_key_is_loaded_without_enabling_or_exposing_it() -> None:
+def test_nonempty_planning_key_enables_the_provider_and_stays_private() -> None:
     settings = configuration(openai_api_key=SecretStr("private-provider-secret"))
+    assert settings.planning_enabled
     assert settings.openai_api_key is not None
     assert settings.openai_api_key.get_secret_value() == "private-provider-secret"
     assert "private-provider-secret" not in repr(settings)

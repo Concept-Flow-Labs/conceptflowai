@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
+from conceptflowai.planning.environment import PreserveGeminiCredential
+from conceptflowai.planning.provider_presets import PRESET_KEY_FIELDS, configured_provider_presets
 from conceptflowai.planning.provider_types import ProviderProfile
 
 
@@ -64,11 +67,26 @@ class ProviderPolicy(BaseModel):
 
 
 class PlanningConfiguration(BaseSettings):
-    planning_enabled: bool = False
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     planning_external_processing_allowed: bool = True
     planning_external_workspace_denylist: tuple[UUID, ...] = ()
     planning_providers: tuple[ProviderPolicy, ...] = ()
-    openai_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = Field(default=None, repr=False)
+    anthropic_api_key: SecretStr | None = Field(default=None, repr=False)
+    gemini_api_key: SecretStr | None = Field(default=None, repr=False)
+    google_api_key: SecretStr | None = Field(default=None, repr=False)
+    azure_openai_api_key: SecretStr | None = Field(default=None, repr=False)
+    azure_openai_endpoint: str | None = Field(default=None, repr=False)
+    azure_openai_deployment: str | None = None
+    aws_bearer_token_bedrock: SecretStr | None = Field(default=None, repr=False)
+    cohere_api_key: SecretStr | None = Field(default=None, repr=False)
+    deepseek_api_key: SecretStr | None = Field(default=None, repr=False)
+    mistral_api_key: SecretStr | None = Field(default=None, repr=False)
+    groq_api_key: SecretStr | None = Field(default=None, repr=False)
+    xai_api_key: SecretStr | None = Field(default=None, repr=False)
+    openrouter_api_key: SecretStr | None = Field(default=None, repr=False)
+    planning_enabled: bool = False
     planning_policy_version: str = Field(default="local-planning-v1", min_length=1, max_length=100)
     planning_daily_tokens: int = Field(default=500_000, ge=1, le=10_000_000)
     planning_daily_cost_microusd: int = Field(default=1_000_000, ge=1, le=100_000_000)
@@ -78,6 +96,41 @@ class PlanningConfiguration(BaseSettings):
     planning_max_output_tokens: int = Field(default=4096, ge=512, le=4096)
     planning_timeout_seconds: int = Field(default=60, ge=1, le=60)
     planning_retention_days: int = Field(default=7, ge=1, le=30)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        guard = PreserveGeminiCredential(settings_cls, {})
+        return (
+            init_settings,
+            guard,
+            env_settings,
+            guard,
+            dotenv_settings,
+            guard,
+            file_secret_settings,
+            guard,
+        )
+
+    @field_validator(*PRESET_KEY_FIELDS)
+    @classmethod
+    def ignore_blank_keys(cls, value: SecretStr | None) -> SecretStr | None:
+        return value if value and value.get_secret_value().strip() else None
+
+    @model_validator(mode="after")
+    def resolve_planning(self) -> Self:
+        if "planning_enabled" not in self.model_fields_set:
+            enabled = any(getattr(self, name) for name in PRESET_KEY_FIELDS)
+            object.__setattr__(self, "planning_enabled", enabled)
+        # Reject invalid provider settings at startup, before a job can be admitted.
+        self.provider_policies()
+        return self
 
     @field_validator("planning_providers")
     @classmethod
@@ -89,31 +142,11 @@ class PlanningConfiguration(BaseSettings):
     def provider_policies(self) -> tuple[ProviderPolicy, ...]:
         if not self.planning_enabled:
             return ()
-        policies = list(self.planning_providers)
-        if self.openai_api_key and not any(policy.id == "openai" for policy in policies):
-            policies.append(
-                ProviderPolicy(
-                    id="openai",
-                    label="OpenAI",
-                    profile=ProviderProfile.OPENAI_RESPONSES,
-                    endpoint="https://api.openai.com/v1/responses",
-                    allowed_origins=("https://api.openai.com",),
-                    api_key=self.openai_api_key,
-                    reasoning_effort="none",
-                    models=(
-                        ModelPolicy(
-                            id="gpt-6-luna",
-                            label="GPT-6 Luna",
-                            input_microusd_per_million=100_000,
-                            output_microusd_per_million=500_000,
-                            cached_input_microusd_per_million=10_000,
-                            cache_write_microusd_per_million=250_000,
-                        ),
-                    ),
-                )
+        if not self.planning_external_processing_allowed:
+            return tuple(
+                policy for policy in self.planning_providers if not policy.external_processing
             )
-        return tuple(
-            policy
-            for policy in policies
-            if self.planning_external_processing_allowed or not policy.external_processing
-        )
+        policies = (*self.planning_providers, *configured_provider_presets(self))
+        if len(policies) > 20:
+            raise ValueError("Use at most 20 distinct provider policy IDs")
+        return policies
