@@ -130,6 +130,10 @@ class Settings(
     dependency_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
     artifacts_enabled: bool = False
     report_nodes_enabled: bool = False
+    python_nodes_enabled: bool = False
+    json_triggers_enabled: bool = False
+    sandbox_socket_path: Path | None = None
+    sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     workspace_deletion_requests_enabled: bool = False
     backup_retention_notice: str = Field(
         default="Backup erasure is not configured. "
@@ -156,8 +160,16 @@ class Settings(
             raise ValueError(
                 "Connection imports require private artifacts and fresh-input collections"
             )
-        if self.schedules_enabled and not self.report_nodes_enabled:
-            raise ValueError("Schedules require installed report nodes")
+        if self.schedules_enabled and not (
+            self.report_nodes_enabled or (self.python_nodes_enabled and self.json_triggers_enabled)
+        ):
+            raise ValueError("Schedules require an installed report or Python/JSON trigger profile")
+        if self.python_nodes_enabled and not (
+            self.sandbox_socket_path and self.sandbox_image_digest
+        ):
+            raise ValueError("Python functions require a pinned image and isolated broker socket")
+        if self.json_triggers_enabled and not self.python_nodes_enabled:
+            raise ValueError("JSON triggers require the isolated Python execution profile")
         if self.report_nodes_enabled and not self.artifacts_enabled:
             raise ValueError("Report nodes require private artifacts")
         if self.artifacts_enabled:
@@ -226,6 +238,9 @@ class RuntimeWorkerSettings(ArtifactConfiguration):
     runtime_database_url: SecretStr
     redis_url: SecretStr
     report_nodes_enabled: bool = False
+    python_nodes_enabled: bool = False
+    sandbox_socket_path: Path | None = None
+    sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     run_artifact_max_bytes: int = Field(default=104_857_600, ge=1, le=104_857_600)
     object_store_access_key: SecretStr | None = Field(
         default=None, validation_alias="OBJECT_STORE_RUNTIME_ACCESS_KEY"
@@ -243,6 +258,10 @@ class RuntimeWorkerSettings(ArtifactConfiguration):
 
     @model_validator(mode="after")
     def validate_runtime_worker(self) -> Self:
+        if self.python_nodes_enabled and not (
+            self.sandbox_socket_path and self.sandbox_image_digest
+        ):
+            raise ValueError("Python functions require a pinned image and isolated broker socket")
         if self.report_nodes_enabled:
             self.require_object_store()
         PostgresDsn(self.runtime_database_url.get_secret_value())
@@ -265,6 +284,9 @@ class SchedulerWorkerSettings(SchedulingConfiguration):
         env_file=".env.scheduler", extra="forbid", hide_input_in_errors=True, frozen=True
     )
     scheduler_database_url: SecretStr
+    python_nodes_enabled: bool = False
+    json_triggers_enabled: bool = False
+    sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     report_nodes_enabled: bool = False
     scheduler_poll_seconds: float = Field(default=1, ge=0.1, le=10)
     scheduler_batch_size: int = Field(default=20, ge=1, le=100)
@@ -282,8 +304,12 @@ class SchedulerWorkerSettings(SchedulingConfiguration):
             "postgresql+psycopg",
         }:
             raise ValueError("Use the PostgreSQL psycopg driver for the scheduler")
-        if self.schedules_enabled and not self.report_nodes_enabled:
-            raise ValueError("Schedules require installed report nodes")
+        if self.schedules_enabled and not (
+            self.report_nodes_enabled or (self.python_nodes_enabled and self.json_triggers_enabled)
+        ):
+            raise ValueError("Schedules require an installed report or Python/JSON trigger profile")
+        if self.python_nodes_enabled and not self.sandbox_image_digest:
+            raise ValueError("Configure the same reviewed Python image pin as the API and runtime")
         return self
 
 
@@ -364,6 +390,9 @@ class PlanningWorkerSettings(PlanningConfiguration):
         frozen=True,
     )
     planning_database_url: SecretStr
+    report_nodes_enabled: bool = True
+    python_nodes_enabled: bool = False
+    sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     planning_poll_seconds: float = Field(default=1, ge=0.1, le=10)
     planning_lease_seconds: int = Field(default=90, ge=10, le=120)
     planning_heartbeat_seconds: float = Field(default=5, ge=0.1, le=30)

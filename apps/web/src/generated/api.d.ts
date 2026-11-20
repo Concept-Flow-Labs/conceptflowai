@@ -459,6 +459,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hooks/{trigger_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hook */
+        post: operations["hook_api_v1_hooks__trigger_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/input-collections/{collection_id}": {
         parameters: {
             query?: never;
@@ -852,6 +869,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/triggers/{trigger_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get */
+        get: operations["get_api_v1_triggers__trigger_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triggers/{trigger_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate */
+        post: operations["activate_api_v1_triggers__trigger_id__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triggers/{trigger_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause */
+        post: operations["pause_api_v1_triggers__trigger_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triggers/{trigger_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview */
+        get: operations["preview_api_v1_triggers__trigger_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triggers/{trigger_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke */
+        post: operations["revoke_api_v1_triggers__trigger_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workflows/{workflow_id}": {
         parameters: {
             query?: never;
@@ -939,6 +1041,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workflows/{workflow_id}/functions/{node_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Function */
+        post: operations["test_function_api_v1_workflows__workflow_id__functions__node_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workflows/{workflow_id}/preflight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preflight */
+        post: operations["preflight_api_v1_workflows__workflow_id__preflight_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workflows/{workflow_id}/publish": {
         parameters: {
             query?: never;
@@ -1002,6 +1138,24 @@ export interface paths {
         put?: never;
         /** Accept */
         post: operations["accept_api_v1_workflows__workflow_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workflows/{workflow_id}/triggers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listing */
+        get: operations["listing_api_v1_workflows__workflow_id__triggers_get"];
+        put?: never;
+        /** Create */
+        post: operations["create_api_v1_workflows__workflow_id__triggers_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1455,6 +1609,21 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** CheckIssue */
+        CheckIssue: {
+            /** Code */
+            code: string;
+            /** Column */
+            column?: number | null;
+            /** Line */
+            line?: number | null;
+            /** Message */
+            message: string;
+            /** Node Id */
+            node_id?: string | null;
+            /** Path */
+            path: string;
+        };
         /** ConnectionFileView */
         ConnectionFileView: {
             /**
@@ -1728,6 +1897,81 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+        };
+        /** CreatedJsonTriggerView */
+        CreatedJsonTriggerView: {
+            /** Authorized At */
+            authorized_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Definition Hash */
+            definition_hash: string;
+            /** Error Code */
+            error_code: string | null;
+            /** Execution Hash */
+            execution_hash: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Input Schema Hash */
+            input_schema_hash: string;
+            /** Inputs */
+            inputs: {
+                [key: string]: unknown;
+            };
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "webhook" | "timer";
+            /** Max Active Runs */
+            max_active_runs: number;
+            /** Max Artifact Bytes */
+            max_artifact_bytes: number;
+            /** Misfire Grace Seconds */
+            misfire_grace_seconds: number;
+            /** Name */
+            name: string;
+            /** Next Due At */
+            next_due_at: string | null;
+            /**
+             * Owner User Id
+             * Format: uuid
+             */
+            owner_user_id: string;
+            recurrence: components["schemas"]["Recurrence"] | null;
+            /** Revision */
+            revision: number;
+            /** Run Timeout Seconds */
+            run_timeout_seconds: number;
+            /** Scope Hash */
+            scope_hash: string;
+            /** State */
+            state: string;
+            /** State Version */
+            state_version: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Webhook Token */
+            webhook_token: string | null;
+            /**
+             * Workflow Id
+             * Format: uuid
+             */
+            workflow_id: string;
             /**
              * Workspace Id
              * Format: uuid
@@ -2031,6 +2275,11 @@ export interface components {
              */
             identity: boolean;
             /**
+             * Json Triggers
+             * @default false
+             */
+            json_triggers: boolean;
+            /**
              * Live Email
              * @default false
              */
@@ -2200,6 +2449,95 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+        };
+        /** JsonTriggerAdmissionView */
+        JsonTriggerAdmissionView: {
+            /** Execution Hash */
+            execution_hash: string;
+            /** Replayed */
+            replayed: boolean;
+            /** Revision */
+            revision: number;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** State */
+            state: string;
+        };
+        /** JsonTriggerView */
+        JsonTriggerView: {
+            /** Authorized At */
+            authorized_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Definition Hash */
+            definition_hash: string;
+            /** Error Code */
+            error_code: string | null;
+            /** Execution Hash */
+            execution_hash: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Input Schema Hash */
+            input_schema_hash: string;
+            /** Inputs */
+            inputs: {
+                [key: string]: unknown;
+            };
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "webhook" | "timer";
+            /** Max Active Runs */
+            max_active_runs: number;
+            /** Max Artifact Bytes */
+            max_artifact_bytes: number;
+            /** Misfire Grace Seconds */
+            misfire_grace_seconds: number;
+            /** Name */
+            name: string;
+            /** Next Due At */
+            next_due_at: string | null;
+            /**
+             * Owner User Id
+             * Format: uuid
+             */
+            owner_user_id: string;
+            recurrence: components["schemas"]["Recurrence"] | null;
+            /** Revision */
+            revision: number;
+            /** Run Timeout Seconds */
+            run_timeout_seconds: number;
+            /** Scope Hash */
+            scope_hash: string;
+            /** State */
+            state: string;
+            /** State Version */
+            state_version: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Workflow Id
+             * Format: uuid
+             */
+            workflow_id: string;
             /**
              * Workspace Id
              * Format: uuid
@@ -2449,6 +2787,27 @@ export interface components {
             response_schema_version: "1.0";
             /** Summary */
             summary: string;
+        };
+        /** PreflightView */
+        PreflightView: {
+            /** Execution Hash */
+            execution_hash?: string | null;
+            /**
+             * Issue Count
+             * @default 0
+             */
+            issue_count: number;
+            /** Issues */
+            issues: components["schemas"]["CheckIssue"][];
+            /**
+             * Issues Truncated
+             * @default false
+             */
+            issues_truncated: boolean;
+            /** Output */
+            output?: unknown;
+            /** Valid */
+            valid: boolean;
         };
         /** PreviewView */
         PreviewView: {
@@ -3002,6 +3361,11 @@ export interface components {
             visibility: "installation";
             /** Warnings */
             warnings: string[];
+        };
+        /** TriggerPreviewView */
+        TriggerPreviewView: {
+            /** Occurrences */
+            occurrences: string[];
         };
         /** UploadView */
         UploadView: {
@@ -4299,6 +4663,46 @@ export interface operations {
             };
         };
     };
+    hook_api_v1_hooks__trigger_id__post: {
+        parameters: {
+            query?: never;
+            header: {
+                Authorization: string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonTriggerAdmissionView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     collection_api_v1_input_collections__collection_id__get: {
         parameters: {
             query?: never;
@@ -5227,6 +5631,185 @@ export interface operations {
             };
         };
     };
+    get_api_v1_triggers__trigger_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonTriggerView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_api_v1_triggers__trigger_id__activate_post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "If-Match": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Scope Hash */
+                    scope_hash: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonTriggerView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_api_v1_triggers__trigger_id__pause_post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "If-Match": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonTriggerView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_v1_triggers__trigger_id__preview_get: {
+        parameters: {
+            query?: {
+                count?: number;
+            };
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerPreviewView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_api_v1_triggers__trigger_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "If-Match": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonTriggerView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     metadata_api_v1_workflows__workflow_id__get: {
         parameters: {
             query?: never;
@@ -5635,6 +6218,97 @@ export interface operations {
             };
         };
     };
+    test_function_api_v1_workflows__workflow_id__functions__node_id__test_post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                workflow_id: string;
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Config */
+                    config: {
+                        [key: string]: unknown;
+                    };
+                    /** Inputs */
+                    inputs: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreflightView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preflight_api_v1_workflows__workflow_id__preflight_post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Inputs */
+                    inputs?: {
+                        [key: string]: unknown;
+                    };
+                    /** Revision */
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreflightView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     publish_api_v1_workflows__workflow_id__publish_post: {
         parameters: {
             query?: never;
@@ -5804,6 +6478,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listing_api_v1_workflows__workflow_id__triggers_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JsonTriggerView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_api_v1_workflows__workflow_id__triggers_post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Execution Hash */
+                    execution_hash: string;
+                    /** Inputs */
+                    inputs?: {
+                        [key: string]: unknown;
+                    };
+                    /**
+                     * Kind
+                     * @enum {string}
+                     */
+                    kind: "webhook" | "timer";
+                    /** Name */
+                    name: string;
+                    recurrence?: ({
+                        /**
+                         * Anchor
+                         * Format: date-time
+                         */
+                        anchor: string;
+                        /** Interval Minutes */
+                        interval_minutes: number;
+                        /**
+                         * Kind
+                         * @constant
+                         */
+                        kind: "interval";
+                        /** Timezone */
+                        timezone: string;
+                    } | {
+                        /**
+                         * Kind
+                         * @constant
+                         */
+                        kind: "daily";
+                        /** Local Time */
+                        local_time: string;
+                        /** Timezone */
+                        timezone: string;
+                    } | {
+                        /**
+                         * Kind
+                         * @constant
+                         */
+                        kind: "weekly";
+                        /** Local Time */
+                        local_time: string;
+                        /** Timezone */
+                        timezone: string;
+                        /** Weekdays */
+                        weekdays: number[];
+                    } | {
+                        /** Day Of Month */
+                        day_of_month: number;
+                        /**
+                         * Kind
+                         * @constant
+                         */
+                        kind: "monthly";
+                        /** Local Time */
+                        local_time: string;
+                        /** Timezone */
+                        timezone: string;
+                    }) | null;
+                    /** Revision */
+                    revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedJsonTriggerView"];
                 };
             };
             /** @description Validation Error */
@@ -6448,10 +7260,18 @@ export interface operations {
                     header_row?: number;
                     /** Model */
                     model: string;
+                    /** Node Id */
+                    node_id?: string | null;
                     /** Prompt */
                     prompt: string;
                     /** Provider */
                     provider: string;
+                    /**
+                     * Purpose
+                     * @default workflow
+                     * @enum {string}
+                     */
+                    purpose?: "workflow" | "python_function";
                     /** Sheet Name */
                     sheet_name?: string | null;
                     /** Workflow Id */

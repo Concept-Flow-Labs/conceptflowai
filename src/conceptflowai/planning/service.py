@@ -6,7 +6,7 @@ import copy
 import json
 import re
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import Field, field_validator
@@ -26,6 +26,14 @@ from conceptflowai.planning.domain import (
     compile_candidate,
     model_output_schema,
     result_hash,
+)
+from conceptflowai.planning.functions import (
+    FUNCTION_PROMPT_VERSION,
+    captured_function,
+    compile_function_candidate,
+    function_prompt_hash,
+    has_python_function,
+    is_function_job,
 )
 from conceptflowai.planning.prompts import catalog_snapshot, prompt_hash, request_for
 from conceptflowai.planning.provider_types import ProviderError
@@ -58,6 +66,12 @@ class PlanningServiceError(ValueError):
 
 
 def _require_supported_filter_context(definition: Any) -> None:
+    if has_python_function(definition):
+        raise PlanningServiceError(
+            "PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED",
+            "Generate a function from its description and schemas; existing source stays private.",
+            409,
+        )
     if has_table_filter(definition):
         raise PlanningServiceError(
             "PLANNING_FILTER_CONTEXT_UNSUPPORTED",
@@ -67,6 +81,8 @@ def _require_supported_filter_context(definition: Any) -> None:
 
 
 class PlanningRequest(StrictModel):
+    purpose: Literal["workflow", "python_function"] = "workflow"
+    node_id: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
     provider: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     model: str = Field(min_length=1, max_length=200)
     prompt: str = Field(min_length=1, max_length=6000)
@@ -108,6 +124,9 @@ def planning_command(request: PlanningRequest) -> dict[str, Any]:
     # New default source-selection fields must not change an old CSV command's
     # idempotency fingerprint after an additive API upgrade.
     command = request.model_dump(mode="json", exclude={"sheet_name", "header_row"})
+    if request.purpose == "workflow" and request.node_id is None:
+        command.pop("purpose", None)
+        command.pop("node_id", None)
     if request.sheet_name is not None or request.header_row != 1:
         command.update(sheet_name=request.sheet_name, header_row=request.header_row)
     return command
@@ -139,7 +158,9 @@ class PlanningService:
         self.workflows, self.artifacts, self.implementations = workflows, artifacts, implementations
 
     def provider(self, provider_id: str, model_id: str) -> tuple[ProviderPolicy, ModelPolicy]:
-        if self.settings.report_nodes_enabled:
+        if self.settings.report_nodes_enabled or getattr(
+            self.settings, "python_nodes_enabled", False
+        ):
             for provider in self.settings.provider_policies():
                 if provider.id == provider_id:
                     for model in provider.models:
@@ -177,6 +198,19 @@ class PlanningService:
                 "Review and allow sending the selected planning context to this provider.",
                 403,
             )
+        if request.purpose == "python_function" and (
+            request.workflow_id is None
+            or request.node_id is None
+            or request.artifact_id is not None
+            or request.sheet_name is not None
+            or request.header_row != 1
+            or not getattr(self.settings, "python_nodes_enabled", False)
+            or ("python.function", "1.0.0") not in self.implementations
+        ):
+            raise PlanningServiceError(
+                "PYTHON_GENERATION_CONTEXT_INVALID",
+                "Save and select an enabled Python function without file context.",
+            )
         workflow_id = request.workflow_id or uuid4()
         definition = None
         if request.workflow_id:
@@ -190,7 +224,8 @@ class PlanningService:
                     "PLANNING_DRAFT_CONFLICT", "Reload the current draft.", 409
                 )
             definition = draft.definition
-            _require_supported_filter_context(definition)
+            if request.purpose != "python_function":
+                _require_supported_filter_context(definition)
         elif request.draft_edit_token is not None:
             raise PlanningServiceError(
                 "PLANNING_CONTEXT_INVALID", "Choose a workflow for this edit."
@@ -277,6 +312,37 @@ class PlanningService:
             "model_policy_hash": policy_hash(provider, model),
             "clarifications": [],
         }
+        if request.purpose == "python_function":
+            node = next(
+                (
+                    item
+                    for item in (definition or {}).get("nodes", [])
+                    if item["id"] == request.node_id and item["type"] == "python.function"
+                ),
+                None,
+            )
+            if node is None:
+                raise PlanningServiceError(
+                    "PYTHON_GENERATION_CONTEXT_INVALID",
+                    "Save and select an enabled Python function before generating source.",
+                )
+            payload["purpose"] = "python_function"
+            payload["function"] = {
+                "node_id": request.node_id,
+                "input_schema": copy.deepcopy(node["config"]["input_schema"]),
+                "output_schema": copy.deepcopy(node["config"]["output_schema"]),
+            }
+            try:
+                captured_function(payload)
+            except ValueError:
+                raise PlanningServiceError(
+                    "PYTHON_GENERATION_CONTEXT_INVALID",
+                    "Review the selected function's declared input and output schemas.",
+                ) from None
+        elif request.node_id is not None:
+            raise PlanningServiceError(
+                "PLANNING_CONTEXT_INVALID", "Select a function generation purpose."
+            )
         return self._submit(
             user_id,
             workspace_id,
@@ -300,7 +366,8 @@ class PlanningService:
         artifact_id: UUID | None,
         parent: PlanningJobRecord | None = None,
     ) -> PlanningJobRecord:
-        _require_supported_filter_context(payload["context"]["definition"])
+        if not is_function_job(payload):
+            _require_supported_filter_context(payload["context"]["definition"])
         try:
             request_body(
                 provider.profile,
@@ -318,6 +385,25 @@ class PlanningService:
                 "Use a shorter request or a smaller current draft.",
             ) from None
         context = payload["context"]
+        consent_scope = {
+            "external_processing": provider.external_processing,
+            "prompt": True,
+            "current_draft": context["definition"] is not None,
+            "csv_columns": bool(context["columns"])
+            and context.get("source_format", "csv") == "csv",
+            "file_columns": bool(context["columns"]),
+            "csv_rows": False,
+            "worksheet_metadata": context.get("source_format") == "xlsx",
+            "file_rows": False,
+        }
+        if is_function_job(payload):
+            consent_scope.update(
+                current_draft=False,
+                csv_columns=False,
+                file_columns=False,
+                worksheet_metadata=False,
+                function_description_and_schemas=True,
+            )
         # A price ceiling is meaningful only with a configured, versioned price.
         priced = model.input_microusd_per_million is not None
         attempt_cost = self.settings.planning_attempt_cost_microusd if priced else None
@@ -344,8 +430,10 @@ class PlanningService:
                 provider=provider.id,
                 model=model.id,
                 policy_version=self.settings.planning_policy_version,
-                prompt_version=PROMPT_VERSION,
-                prompt_hash=prompt_hash(),
+                prompt_version=FUNCTION_PROMPT_VERSION
+                if is_function_job(payload)
+                else PROMPT_VERSION,
+                prompt_hash=function_prompt_hash() if is_function_job(payload) else prompt_hash(),
                 schema_hash=canonical_hash(model_output_schema()),
                 catalog_hash=payload["catalog"]["registry_hash"],
                 context_hash=canonical_hash(context),
@@ -355,17 +443,7 @@ class PlanningService:
                     "artifact_id": str(artifact_id) if artifact_id else None,
                     "model_policy_hash": payload["model_policy_hash"],
                 },
-                consent_scope={
-                    "external_processing": provider.external_processing,
-                    "prompt": True,
-                    "current_draft": context["definition"] is not None,
-                    "csv_columns": bool(context["columns"])
-                    and context.get("source_format", "csv") == "csv",
-                    "file_columns": bool(context["columns"]),
-                    "csv_rows": False,
-                    "worksheet_metadata": context.get("source_format") == "xlsx",
-                    "file_rows": False,
-                },
+                consent_scope=consent_scope,
                 input_payload=payload,
                 target_workflow_id=UUID(context["workflow_id"]) if context["definition"] else None,
                 expected_draft_edit_token=context["draft_edit_token"],
@@ -421,7 +499,25 @@ class PlanningService:
                 "PLANNING_ANSWERS_INVALID", "Answer the displayed questions."
             )
         payload = copy.deepcopy(self.repository.input_payload(user_id, job_id))
-        _require_supported_filter_context(payload["context"]["definition"])
+        if is_function_job(payload):
+            if (
+                not getattr(self.settings, "python_nodes_enabled", False)
+                or parent.prompt_version != FUNCTION_PROMPT_VERSION
+                or parent.prompt_hash != function_prompt_hash()
+                or parent.schema_hash != canonical_hash(model_output_schema())
+                or parent.input_hash != canonical_hash(payload)
+                or parent.context_hash != canonical_hash(payload["context"])
+                or payload["catalog"] != catalog_snapshot(self.implementations)
+                or parent.catalog_hash != payload["catalog"]["registry_hash"]
+            ):
+                raise PlanningServiceError(
+                    "PYTHON_GENERATION_CONTEXT_CHANGED",
+                    "Start a fresh function request with the current schemas.",
+                    409,
+                )
+            captured_function(payload)
+        else:
+            _require_supported_filter_context(payload["context"]["definition"])
         provider, model = self.provider(parent.provider, parent.model)
         if payload["model_policy_hash"] != policy_hash(provider, model):
             raise PlanningServiceError(
@@ -544,7 +640,15 @@ class PlanningService:
                     "PLANNING_RESULT_CONFLICT", "Reload the reviewed proposal.", 409
                 )
             proposal = result.proposal
+            if has_python_function(current) or has_python_function(proposal.definition):
+                job = self.repository.get(user_id, job_id)
+                if job.prompt_version == FUNCTION_PROMPT_VERSION:
+                    return self._prepare_function_proposal(
+                        user_id, job_id, workflow_id, current, result
+                    )
             _require_supported_filter_context(current)
+            if has_python_function(proposal.definition):
+                _require_supported_filter_context(proposal.definition)
             filtered_target = has_table_filter(proposal.definition)
             try:
                 consistent = (
@@ -582,3 +686,81 @@ class PlanningService:
             return admitted
 
         return self.repository.apply_proposal(user_id, job_id, version, expected_hash, prepare)
+
+    def _prepare_function_proposal(
+        self,
+        user_id: UUID,
+        job_id: UUID,
+        workflow_id: UUID,
+        current: dict[str, Any] | None,
+        result: PlanningResultView,
+    ) -> dict[str, Any]:
+        """Recompile one exact source replacement; approval/publication remain separate."""
+        try:
+            job = self.repository.get(user_id, job_id)
+            payload = self.repository.input_payload(user_id, job_id)
+            captured = captured_function(payload)
+            context = payload["context"]
+            catalog = catalog_snapshot(self.implementations)
+            proposal = result.proposal
+            if (
+                not getattr(self.settings, "python_nodes_enabled", False)
+                or ("python.function", "1.0.0") not in self.implementations
+                or proposal is None
+                or current is None
+                or proposal.mode != "patch"
+                or job.prompt_version != FUNCTION_PROMPT_VERSION
+                or job.prompt_hash != function_prompt_hash()
+                or job.schema_hash != canonical_hash(model_output_schema())
+                or job.catalog_hash != catalog["registry_hash"]
+                or payload["catalog"] != catalog
+                or job.input_hash != canonical_hash(payload)
+                or job.context_hash != canonical_hash(context)
+                or job.result_hash != result_hash(result)
+                or job.workflow_id != workflow_id
+                or job.target_workflow_id != workflow_id
+                or context["workflow_id"] != str(workflow_id)
+                or context["draft_edit_token"] != job.expected_draft_edit_token
+                or proposal.draft_edit_token != job.expected_draft_edit_token
+                or canonical_hash(context["definition"]) != canonical_hash(current)
+                or len(proposal.operations) != 1
+            ):
+                raise ValueError
+            operation = proposal.operations[0]
+            if (
+                set(operation) != {"op", "node_id", "changes"}
+                or operation["op"] != "update_node_config"
+                or operation["node_id"] != captured["node_id"]
+                or set(operation["changes"]) != {"source", "approved_source_hash"}
+                or operation["changes"]["approved_source_hash"] != ""
+            ):
+                raise ValueError
+            candidate = {
+                "response_schema_version": result.response_schema_version,
+                "kind": result.kind,
+                "summary": result.summary,
+                "questions": [question.model_dump() for question in result.questions],
+                "blockers": result.blockers,
+                "assumptions": result.assumptions,
+                "capabilities_needed": result.capabilities_needed,
+                "proposed_change": {
+                    "mode": "patch",
+                    "draft_edit_token": proposal.draft_edit_token,
+                    "payload_json": json.dumps({"source": operation["changes"]["source"]}),
+                },
+            }
+            verified = compile_function_candidate(json.dumps(candidate), payload)
+            if (
+                verified.proposal is None
+                or result_hash(verified) != result_hash(result)
+                or canonical_hash(verified.proposal.definition)
+                != canonical_hash(proposal.definition)
+            ):
+                raise ValueError
+            return verified.proposal.definition
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            raise PlanningServiceError(
+                "PYTHON_GENERATION_CONTEXT_CHANGED",
+                "Regenerate and review this function against the current saved schemas.",
+                409,
+            ) from None

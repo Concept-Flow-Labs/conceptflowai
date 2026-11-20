@@ -1,7 +1,7 @@
 # Local operations and recovery
 
-This runbook covers the trusted local CSV/XLSX report profile. It is not a hosted
-service runbook or an arbitrary-code isolation claim. Inspect the installed schema
+This runbook covers local CSV/XLSX reports and the optional isolated JSON/Python
+profile. It is not a hosted service runbook or a sandbox certification. Inspect the installed schema
 and retained local verification records before starting processes; a source checkout
 does not establish which migrations or acceptance checks have run.
 Keep application, migration, scanner, runtime, scheduler, source, delivery and
@@ -19,7 +19,8 @@ Use the private run, input, schedule, connection, notification and usage pages t
 collect logical IDs, state, attempt number, safe error code and timestamps.
 Record installed source/image/schema versions. Do not copy environment files,
 session cookies, presigned URLs, raw model responses, mailbox contents or CSV
-cells into tickets or general logs. Diagnostic exception origins contain only
+cells into tickets or general logs. Also exclude custom source, JSON inputs,
+webhook tokens and broker capability files. Diagnostic exception origins contain only
 code filenames/functions/line numbers.
 
 ## Work does not advance
@@ -37,10 +38,41 @@ code filenames/functions/line numbers.
   collection entries and available capacity. A paused, expired or attention-bound
   grant needs explicit review; changing a draft never changes an activated
   published revision. Do not re-enroll consumed inputs to manufacture retries.
+- JSON trigger: check current owner membership/role, workflow state, exact pinned
+  revision and reviewed activation. A webhook needs its bearer token and unique
+  request key; an uncertain retry uses the same key/body. A JSON timer uses saved
+  values, not a file collection. Inspect its recurrence, next occurrence and safe
+  attention code. Archive pauses starts and restore does not reactivate them.
 - Source import: inspect the exact job and connection grant. Unknown IO preserves
   conservative quota and cursor/receipt state; recurring imports pause for review.
   Reconnect requires the current exact scope. Never reset cursors, receipts or
   quota counters directly in SQL, and never delete or mark source messages.
+
+## Isolated Python runner recovery
+
+Follow the [broker setup](../../README.md#enable-isolated-python-functions) and
+match its immutable image ID in the API/runtime/planning/scheduler profiles that
+participate. Only API/runtime receive the local owner-only socket/capability;
+neither needs Docker authority. Readiness validates actual container confinement
+before source executes. An unavailable or changed runner must fail closed rather
+than fall back to host execution or the trusted report subprocess.
+
+Stop admissions while investigating. Preserve the broker's owner-only `jobs/`
+journal, safe error codes and owned container IDs. An uncertain cleanup blocks
+new jobs; restarting the broker attempts recovery of only its recorded jobs.
+Do not prune unrelated Docker containers, erase the journal to bypass a failure,
+relax network/capability limits or replace the image pin with a tag. Inspect the
+recorded owned resources with the operator's Docker authority and resolve their
+state before restarting. The broker's normal shutdown removes its socket and
+capability; after a crash, investigate ownership and any journaled jobs before
+removing its stale socket/capability. Never delete another process's active files.
+
+Changing an image, runtime source or installed contracts can invalidate old
+publications. Retain the prior image and explicit migration/pin records, review and
+republish the workflow, then create/activate replacement triggers. Do not patch
+stored publication hashes, source approvals or trigger authority. A passing sample
+function test cannot establish every input's behavior; retain output-schema and
+resource failures as normal run evidence. No automatic Python retries occur.
 
 ## External or uncertain outcomes
 

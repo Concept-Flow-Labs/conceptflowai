@@ -156,6 +156,16 @@ def request_for(
     timeout_seconds: float,
     repairs: tuple[dict[str, Any], ...] = (),
 ) -> ModelRequest:
+    if payload.get("purpose") == "python_function":
+        from conceptflowai.planning.functions import function_request
+
+        return function_request(
+            payload,
+            model=model,
+            max_output_tokens=max_output_tokens,
+            timeout_seconds=timeout_seconds,
+            repairs=repairs,
+        )
     context = {
         key: value
         for key, value in payload["context"].items()

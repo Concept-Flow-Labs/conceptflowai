@@ -1,0 +1,910 @@
+[
+  {
+    "name": "single-function-closed-value",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_ed8c11b0f42f48fd9579258d6322d53e",
+      "revision": 0,
+      "name": "Typed transformation",
+      "description": "",
+      "entry_node_id": "transform",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {},
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "transform",
+          "pointer": "/value"
+        }
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      }
+    },
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "selected-nested-output",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_ed8c11b0f42f48fd9579258d6322d53e",
+      "revision": 0,
+      "name": "Typed transformation",
+      "description": "",
+      "entry_node_id": "transform",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {},
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "transform",
+          "pointer": "/value/result"
+        }
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      }
+    },
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "compatible-object-chain",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_ed8c11b0f42f48fd9579258d6322d53e",
+      "revision": 0,
+      "name": "Typed transformation",
+      "description": "",
+      "entry_node_id": "transform",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          }
+        },
+        {
+          "id": "second",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "node",
+              "node_id": "transform",
+              "pointer": "/value"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "transform",
+          "port": "success",
+          "to": "second"
+        }
+      ],
+      "connection_bindings": {},
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "second",
+          "pointer": "/value"
+        }
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      }
+    },
+    "valid": true,
+    "codes": []
+  },
+  {
+    "name": "narrowed-bound-chain",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_ed8c11b0f42f48fd9579258d6322d53e",
+      "revision": 0,
+      "name": "Typed transformation",
+      "description": "",
+      "entry_node_id": "transform",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          }
+        },
+        {
+          "id": "second",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "node",
+              "node_id": "transform",
+              "pointer": "/value"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "transform",
+          "port": "success",
+          "to": "second"
+        }
+      ],
+      "connection_bindings": {},
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "second",
+          "pointer": "/value"
+        }
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      }
+    },
+    "valid": false,
+    "codes": [
+      "BINDING_TYPE_MISMATCH"
+    ]
+  },
+  {
+    "name": "closed-extra-producer-field",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_ed8c11b0f42f48fd9579258d6322d53e",
+      "revision": 0,
+      "name": "Typed transformation",
+      "description": "",
+      "entry_node_id": "transform",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          }
+        },
+        {
+          "id": "second",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "node",
+              "node_id": "transform",
+              "pointer": "/value"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "transform",
+          "port": "success",
+          "to": "second"
+        }
+      ],
+      "connection_bindings": {},
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "second",
+          "pointer": "/value"
+        }
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      }
+    },
+    "valid": false,
+    "codes": [
+      "BINDING_TYPE_MISMATCH"
+    ]
+  },
+  {
+    "name": "unsupported-input_schema",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_ed8c11b0f42f48fd9579258d6322d53e",
+      "revision": 0,
+      "name": "Typed transformation",
+      "description": "",
+      "entry_node_id": "transform",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "string",
+              "pattern": "x"
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {},
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "transform",
+          "pointer": "/value"
+        }
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      }
+    },
+    "valid": false,
+    "codes": [
+      "UNSUPPORTED_INPUT_SCHEMA"
+    ]
+  },
+  {
+    "name": "unsupported-output_schema",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_ed8c11b0f42f48fd9579258d6322d53e",
+      "revision": 0,
+      "name": "Typed transformation",
+      "description": "",
+      "entry_node_id": "transform",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "string",
+              "pattern": "x"
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {},
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "transform",
+          "pointer": "/value"
+        }
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      }
+    },
+    "valid": false,
+    "codes": [
+      "UNSUPPORTED_INPUT_SCHEMA"
+    ]
+  },
+  {
+    "name": "literal-obeys-function-input",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_ed8c11b0f42f48fd9579258d6322d53e",
+      "revision": 0,
+      "name": "Typed transformation",
+      "description": "",
+      "entry_node_id": "transform",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "literal",
+              "value": "wrong-type"
+            }
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {},
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "transform",
+          "pointer": "/value"
+        }
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      }
+    },
+    "valid": false,
+    "codes": [
+      "BINDING_TYPE_MISMATCH"
+    ]
+  },
+  {
+    "name": "unknown-function-output",
+    "document": {
+      "graph_schema_version": "1.0",
+      "workflow_id": "wf_ed8c11b0f42f48fd9579258d6322d53e",
+      "revision": 0,
+      "name": "Typed transformation",
+      "description": "",
+      "entry_node_id": "transform",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "nodes": [
+        {
+          "id": "transform",
+          "type": "python.function",
+          "type_version": "1.0.0",
+          "label": "Transform",
+          "config": {
+            "source": "def main(inputs):\n    return {\"result\": inputs[\"value\"] * 2}\n",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "additionalProperties": false
+            },
+            "approved_source_hash": "50221f3e44409c1c2b01c3a437103cc2836afc245535747302adc5e77616aad9"
+          },
+          "inputs": {
+            "value": {
+              "source": "input",
+              "pointer": ""
+            }
+          }
+        }
+      ],
+      "edges": [],
+      "connection_bindings": {},
+      "outputs": {
+        "result": {
+          "source": "node",
+          "node_id": "transform",
+          "pointer": "/value/missing"
+        }
+      },
+      "policy": {
+        "run_timeout_seconds": 1800,
+        "max_parallel_steps": 1,
+        "max_attempts": 3,
+        "max_ai_tokens": 0,
+        "max_external_actions": 0
+      }
+    },
+    "valid": false,
+    "codes": [
+      "UNRESOLVED_BINDING"
+    ]
+  }
+]

@@ -23,6 +23,7 @@ import {
 import { useWorkspace } from "./App";
 import { ErrorNotice, Loading, PageHeading, shortDate, Status } from "./ui";
 import { stepPollingInterval } from "./queryPolicy";
+import { functionWorkflow } from "./functionSchemas";
 import { RunDelivery } from "./RunDelivery";
 
 export function RunPage() {
@@ -191,8 +192,20 @@ function RunDetails({ runId }: { runId: string }) {
         action={<Status state={record.state} />}
       >
         Started {shortDate(record.created_at)}. This run uses a pinned workflow
-        version and source file.
+        version and{" "}
+        {functionWorkflow(definition)
+          ? "typed input snapshot."
+          : "source file."}
       </PageHeading>
+      {functionWorkflow(definition) &&
+        run.data?.value.state === "SUCCEEDED" && (
+          <section className="panel">
+            <h2>JSON result</h2>
+            <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+              {JSON.stringify(run.data.value.outputs, null, 2)}
+            </pre>
+          </section>
+        )}
       <ErrorNotice
         error={cancel.error || steps.error || revision.error || downloadError}
         onRetry={() => {
@@ -217,7 +230,9 @@ function RunDetails({ runId }: { runId: string }) {
             <div>
               <h2>
                 {record.state === "SUCCEEDED"
-                  ? "Your report is ready"
+                  ? functionWorkflow(definition)
+                    ? "Your JSON result is ready"
+                    : "Your report is ready"
                   : record.state === "FAILED"
                     ? "This run needs attention"
                     : record.state === "CANCELLED"
@@ -226,7 +241,9 @@ function RunDetails({ runId }: { runId: string }) {
                         ? "This run expired"
                         : record.state === "CANCEL_REQUESTED"
                           ? "Stopping the current step"
-                          : "Your report is taking shape"}
+                          : functionWorkflow(definition)
+                            ? "Your functions are running"
+                            : "Your report is taking shape"}
               </h2>
               <p>
                 {record.state === "SUCCEEDED"

@@ -62,11 +62,23 @@ def main(argv: list[str] | None = None) -> int:
     database = create_database_engine(settings.scheduler_database_url.get_secret_value())
     try:
         worker = SchedulerWorker(
-            settings, SchedulerJobs(database), installed_kernel(settings.step_inline_json_max_bytes)
+            settings,
+            SchedulerJobs(database),
+            installed_kernel(
+                settings.step_inline_json_max_bytes,
+                python_image_digest=settings.sandbox_image_digest
+                if settings.python_nodes_enabled
+                else None,
+                include_reports=settings.report_nodes_enabled,
+            ),
         )
         while True:
             try:
                 processed = worker.run_once()
+                if settings.json_triggers_enabled:
+                    from conceptflowai.triggers.worker import process_due_json_triggers
+
+                    processed += process_due_json_triggers(settings, database, worker.kernel)
             except RuntimeRoleError:
                 print("Scheduler requires its restricted database role.", file=sys.stderr)
                 return 2

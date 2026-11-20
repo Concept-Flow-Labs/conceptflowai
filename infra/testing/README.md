@@ -179,7 +179,7 @@ Other engine/deployment profiles fail closed and need separate networking review
 
 Start requires the existing locked local development virtualenv and an
 independently hashed frozen source checkpoint with exactly
-`0017_workflow_lifecycle` as its migration head. It verifies
+`0018_json_triggers` as its migration head. It verifies
 all recorded hashes, rejects unrecorded source files/symlinks and checks the lock
 against this checkout. Built `apps/web/dist` assets are copied into a read-only
 fixture snapshot. Rebuild and create a fresh fixture for a later visual pass.

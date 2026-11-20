@@ -18,7 +18,7 @@ from functools import partial
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from multiprocessing.synchronize import Event
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -45,6 +45,9 @@ from conceptflowai.workflows.documents import canonical_hash, canonical_json
 MAX_CHILD_REQUEST_BYTES = 2_097_152
 MAX_CHILD_REPLY_BYTES = 1_048_576
 _IOResult = TypeVar("_IOResult")
+
+if TYPE_CHECKING:
+    from conceptflowai.runtime.functions import FunctionExecutor
 
 
 def _failure_origin(error: BaseException) -> tuple[str, str, int]:
@@ -397,14 +400,18 @@ class RuntimeWorker:
         *,
         worker_id: str | None = None,
         executor: ProcessExecutor | None = None,
-        artifact_io_factory: Callable[[Claim], ArtifactIO] | None = None,
+        artifact_io_factory: Callable[[Claim], ArtifactIO | None] | None = None,
     ) -> None:
         self.settings, self.jobs = settings, jobs
         self.kernel = kernel or ExecutionKernel(
             max_inline_bytes=settings.step_inline_json_max_bytes
         )
         self.worker_id = worker_id or "runtime-" + uuid4().hex
-        self.executor = executor or ProcessExecutor()
+        self.executor: ProcessExecutor | FunctionExecutor = executor or ProcessExecutor()
+        if executor is None and settings.python_nodes_enabled:
+            from conceptflowai.runtime.functions import FunctionExecutor
+
+            self.executor = FunctionExecutor(settings, self.executor)
         self.artifact_io_factory = artifact_io_factory
 
     def run_once(self) -> bool:

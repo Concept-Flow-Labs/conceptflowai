@@ -1,0 +1,925 @@
+[
+  {
+    "name": "same-string",
+    "source": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string"
+    },
+    "assignable": true
+  },
+  {
+    "name": "same-integer",
+    "source": {
+      "type": "integer"
+    },
+    "target": {
+      "type": "integer"
+    },
+    "assignable": true
+  },
+  {
+    "name": "same-number",
+    "source": {
+      "type": "number"
+    },
+    "target": {
+      "type": "number"
+    },
+    "assignable": true
+  },
+  {
+    "name": "same-boolean",
+    "source": {
+      "type": "boolean"
+    },
+    "target": {
+      "type": "boolean"
+    },
+    "assignable": true
+  },
+  {
+    "name": "same-null",
+    "source": {
+      "type": "null"
+    },
+    "target": {
+      "type": "null"
+    },
+    "assignable": true
+  },
+  {
+    "name": "integer-widens",
+    "source": {
+      "type": "integer"
+    },
+    "target": {
+      "type": "number"
+    },
+    "assignable": true
+  },
+  {
+    "name": "number-cannot-narrow",
+    "source": {
+      "type": "number"
+    },
+    "target": {
+      "type": "integer"
+    },
+    "assignable": false
+  },
+  {
+    "name": "generic-target",
+    "source": {
+      "type": "string"
+    },
+    "target": {},
+    "assignable": true
+  },
+  {
+    "name": "generic-source",
+    "source": {},
+    "target": {
+      "type": "string"
+    },
+    "assignable": false
+  },
+  {
+    "name": "generic-identical",
+    "source": {},
+    "target": {},
+    "assignable": true
+  },
+  {
+    "name": "numeric-wider",
+    "source": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 8
+    },
+    "target": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "assignable": true
+  },
+  {
+    "name": "numeric-narrows",
+    "source": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "target": {
+      "type": "number",
+      "minimum": 1
+    },
+    "assignable": false
+  },
+  {
+    "name": "numeric-unbounded",
+    "source": {
+      "type": "integer"
+    },
+    "target": {
+      "type": "number",
+      "maximum": 10
+    },
+    "assignable": false
+  },
+  {
+    "name": "numeric-upper-narrows",
+    "source": {
+      "type": "integer",
+      "maximum": 11
+    },
+    "target": {
+      "type": "number",
+      "maximum": 10
+    },
+    "assignable": false
+  },
+  {
+    "name": "integer-ceiling",
+    "source": {
+      "type": "integer",
+      "minimum": 0.1
+    },
+    "target": {
+      "type": "number",
+      "minimum": 1
+    },
+    "assignable": true
+  },
+  {
+    "name": "integer-floor",
+    "source": {
+      "type": "integer",
+      "maximum": 3.9
+    },
+    "target": {
+      "type": "number",
+      "maximum": 3
+    },
+    "assignable": true
+  },
+  {
+    "name": "empty-range",
+    "source": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 1
+    },
+    "target": {
+      "type": "number"
+    },
+    "assignable": true
+  },
+  {
+    "name": "string-wider",
+    "source": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 5
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 6
+    },
+    "assignable": true
+  },
+  {
+    "name": "string-lower-narrows",
+    "source": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "assignable": false
+  },
+  {
+    "name": "string-upper-narrows",
+    "source": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string",
+      "maxLength": 4
+    },
+    "assignable": false
+  },
+  {
+    "name": "string-finite-empty",
+    "source": {
+      "type": "string",
+      "maxLength": 0
+    },
+    "target": {
+      "type": "string",
+      "const": ""
+    },
+    "assignable": true
+  },
+  {
+    "name": "enum-subset",
+    "source": {
+      "type": "string",
+      "enum": [
+        "a",
+        "b"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "enum": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    "assignable": true
+  },
+  {
+    "name": "enum-not-subset",
+    "source": {
+      "type": "string",
+      "enum": [
+        "a",
+        "c"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "enum": [
+        "a",
+        "b"
+      ]
+    },
+    "assignable": false
+  },
+  {
+    "name": "const-admitted",
+    "source": {
+      "type": "string",
+      "const": "a"
+    },
+    "target": {
+      "type": "string",
+      "enum": [
+        "a",
+        "b"
+      ]
+    },
+    "assignable": true
+  },
+  {
+    "name": "const-rejected",
+    "source": {
+      "type": "string",
+      "const": "a"
+    },
+    "target": {
+      "type": "string",
+      "minLength": 2
+    },
+    "assignable": false
+  },
+  {
+    "name": "filtered-enum",
+    "source": {
+      "type": "string",
+      "enum": [
+        "a",
+        "long"
+      ],
+      "minLength": 2
+    },
+    "target": {
+      "type": "string",
+      "const": "long"
+    },
+    "assignable": true
+  },
+  {
+    "name": "empty-enum",
+    "source": {
+      "type": "string",
+      "enum": []
+    },
+    "target": {
+      "type": "string"
+    },
+    "assignable": true
+  },
+  {
+    "name": "target-enum-unproved",
+    "source": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string",
+      "enum": [
+        "a"
+      ]
+    },
+    "assignable": false
+  },
+  {
+    "name": "boolean-is-not-integer",
+    "source": {
+      "type": "boolean",
+      "const": true
+    },
+    "target": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "assignable": false
+  },
+  {
+    "name": "boolean-finite-domain",
+    "source": {
+      "type": "boolean"
+    },
+    "target": {
+      "type": "boolean",
+      "const": true
+    },
+    "assignable": false
+  },
+  {
+    "name": "null-finite",
+    "source": {
+      "type": "null"
+    },
+    "target": {
+      "type": "null",
+      "const": null
+    },
+    "assignable": true
+  },
+  {
+    "name": "array-wider",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 4
+    },
+    "target": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 1,
+      "maxItems": 5
+    },
+    "assignable": true
+  },
+  {
+    "name": "array-narrower",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "maxItems": 6
+    },
+    "target": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 5
+    },
+    "assignable": false
+  },
+  {
+    "name": "array-uniqueness-unproved",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "target": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "uniqueItems": true
+    },
+    "assignable": false
+  },
+  {
+    "name": "array-uniqueness-proved",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "uniqueItems": true
+    },
+    "target": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "uniqueItems": true
+    },
+    "assignable": true
+  },
+  {
+    "name": "array-single-unique",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "maxItems": 1
+    },
+    "target": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "uniqueItems": true
+    },
+    "assignable": true
+  },
+  {
+    "name": "array-empty-different-items",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 0
+    },
+    "target": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "assignable": true
+  },
+  {
+    "name": "array-different-items",
+    "source": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "target": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "assignable": false
+  },
+  {
+    "name": "closed-extra-required",
+    "source": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        },
+        "extra": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "extra"
+      ],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "additionalProperties": false
+    },
+    "assignable": false
+  },
+  {
+    "name": "closed-extra-optional",
+    "source": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        },
+        "extra": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "additionalProperties": false
+    },
+    "assignable": false
+  },
+  {
+    "name": "optional-type-mismatch",
+    "source": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "assignable": false
+  },
+  {
+    "name": "optional-constraint-mismatch",
+    "source": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "assignable": false
+  },
+  {
+    "name": "missing-required",
+    "source": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "additionalProperties": false
+    },
+    "assignable": false
+  },
+  {
+    "name": "missing-optional-is-safe",
+    "source": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "assignable": true
+  },
+  {
+    "name": "closed-to-open",
+    "source": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x"
+      ],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object"
+    },
+    "assignable": true
+  },
+  {
+    "name": "open-to-closed",
+    "source": {
+      "type": "object"
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "assignable": false
+  },
+  {
+    "name": "open-optional-constraint",
+    "source": {
+      "type": "object"
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "string"
+        }
+      }
+    },
+    "assignable": false
+  },
+  {
+    "name": "open-generic-property",
+    "source": {
+      "type": "object"
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "x": {}
+      }
+    },
+    "assignable": true
+  },
+  {
+    "name": "nested-optional-mismatch",
+    "source": {
+      "type": "object",
+      "properties": {
+        "nested": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "nested": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "assignable": false
+  },
+  {
+    "name": "own-property-constructor",
+    "source": {
+      "type": "object",
+      "properties": {
+        "constructor": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "constructor"
+      ],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "constructor": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "constructor"
+      ],
+      "additionalProperties": false
+    },
+    "assignable": true
+  },
+  {
+    "name": "own-property-__proto__",
+    "source": {
+      "type": "object",
+      "properties": {
+        "__proto__": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "__proto__"
+      ],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "__proto__": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "__proto__"
+      ],
+      "additionalProperties": false
+    },
+    "assignable": true
+  },
+  {
+    "name": "own-property-a/b~c",
+    "source": {
+      "type": "object",
+      "properties": {
+        "a/b~c": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "a/b~c"
+      ],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "a/b~c": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "a/b~c"
+      ],
+      "additionalProperties": false
+    },
+    "assignable": true
+  },
+  {
+    "name": "unsupported-pattern",
+    "source": {
+      "type": "string",
+      "pattern": "x"
+    },
+    "target": {},
+    "assignable": false
+  },
+  {
+    "name": "unsupported-ref",
+    "source": {
+      "$ref": "https://example.invalid/schema"
+    },
+    "target": {},
+    "assignable": false
+  },
+  {
+    "name": "missing-array-items",
+    "source": {
+      "type": "array"
+    },
+    "target": {},
+    "assignable": false
+  },
+  {
+    "name": "unsupported-union",
+    "source": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target": {},
+    "assignable": false
+  },
+  {
+    "name": "invalid-length",
+    "source": {
+      "type": "string",
+      "minLength": -1
+    },
+    "target": {},
+    "assignable": false
+  },
+  {
+    "name": "unsafe-integer-bound",
+    "source": {
+      "type": "integer",
+      "minimum": 9007199254740992
+    },
+    "target": {},
+    "assignable": false
+  },
+  {
+    "name": "unsafe-integer-const",
+    "source": {
+      "type": "integer",
+      "const": 9007199254740993
+    },
+    "target": {},
+    "assignable": false
+  },
+  {
+    "name": "unsafe-negative-const",
+    "source": {
+      "type": "integer",
+      "const": -9007199254740993
+    },
+    "target": {},
+    "assignable": false
+  },
+  {
+    "name": "largest-safe-integer",
+    "source": {
+      "type": "integer",
+      "const": 9007199254740991
+    },
+    "target": {
+      "type": "number",
+      "minimum": 9007199254740991
+    },
+    "assignable": true
+  }
+]

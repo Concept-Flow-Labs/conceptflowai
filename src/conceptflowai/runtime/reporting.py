@@ -18,12 +18,14 @@ def _close_nothing() -> None:
 @dataclass(frozen=True)
 class RuntimeComponents:
     kernel: ExecutionKernel
-    artifact_io_factory: Callable[[Claim], ArtifactIO] | None = field(default=None, repr=False)
+    artifact_io_factory: Callable[[Claim], ArtifactIO | None] | None = field(
+        default=None, repr=False
+    )
     close: Callable[[], None] = field(default=_close_nothing, repr=False)
 
 
 def configured_runtime(settings: RuntimeWorkerSettings, engine: Engine) -> RuntimeComponents:
-    if not settings.report_nodes_enabled:
+    if not settings.report_nodes_enabled and not settings.python_nodes_enabled:
         return RuntimeComponents(
             ExecutionKernel(max_inline_bytes=settings.step_inline_json_max_bytes)
         )
@@ -32,6 +34,16 @@ def configured_runtime(settings: RuntimeWorkerSettings, engine: Engine) -> Runti
     from conceptflowai.nodes.registry import installed_kernel
     from conceptflowai.runtime.artifact_io import ArtifactBroker
 
+    kernel = installed_kernel(
+        settings.step_inline_json_max_bytes,
+        python_image_digest=settings.sandbox_image_digest
+        if settings.python_nodes_enabled
+        else None,
+        include_reports=settings.report_nodes_enabled,
+    )
+    if not settings.report_nodes_enabled:
+        return RuntimeComponents(kernel)
+
     storage = storage_from_settings(settings)
     generated = GeneratedArtifacts(
         engine,
@@ -39,7 +51,11 @@ def configured_runtime(settings: RuntimeWorkerSettings, engine: Engine) -> Runti
         max_run_bytes=settings.run_artifact_max_bytes,
     )
     return RuntimeComponents(
-        installed_kernel(settings.step_inline_json_max_bytes),
-        lambda claim: ArtifactBroker(claim, generated, storage),
+        kernel,
+        lambda claim: (
+            None
+            if any(node["type"] == "python.function" for node in claim.run.definition["nodes"])
+            else ArtifactBroker(claim, generated, storage)
+        ),
         storage.close,
     )

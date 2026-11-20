@@ -37,16 +37,18 @@ loopback origins and `APP_ENV` accepts only `development` or `test`.
 All optional switches below default to false. Enabling a switch does not create
 its database principal, policy, provider registration or credentials.
 
-| Switch                                | Additional requirement                                                                                                          |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `ARTIFACTS_ENABLED`                   | Private/versioned bucket, separate scanner and API storage permissions                                                          |
-| `REPORT_NODES_ENABLED`                | Artifacts enabled in API; matching flag and installed implementation pins in runtime                                            |
-| `SCHEDULES_ENABLED`                   | Report profile, restricted scheduler principal, explicit pinned activation and fresh-input collection                           |
-| `PLANNING_ENABLED`                    | Reviewed provider/model/origin/pricing policy, explicit context consent and separate planning worker                            |
-| `DELIVERY_ENABLED`                    | Verified sender/recipient, reviewed exact payload or scoped standing authorization, separate delivery worker                    |
-| `CONNECTIONS_ENABLED`                 | Reviewed IMAP endpoint/account policy, explicit private grant and separate source worker; recurring cadence is opt-in per grant |
-| `WORKSPACE_DELETION_REQUESTS_ENABLED` | Owner-only exact plan/ETag request; immediately fences new workspace work                                                       |
-| `OPERATIONS_PURGE_ENABLED`            | Separate restricted operator, independent erasure-journal watermark and reviewed drain attestations                             |
+| Switch                                | Additional requirement                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ARTIFACTS_ENABLED`                   | Private/versioned bucket, separate scanner and API storage permissions                                                                      |
+| `REPORT_NODES_ENABLED`                | Artifacts enabled in API; matching flag and installed implementation pins in runtime                                                        |
+| `PYTHON_NODES_ENABLED`                | Separately operated broker, reviewed immutable runner image, matching API/runtime socket and image pins; no Docker authority in API/runtime |
+| `JSON_TRIGGERS_ENABLED`               | Python profile, schema 0018 grants, owner-only paused creation and exact activation; timer worker also needs this flag                      |
+| `SCHEDULES_ENABLED`                   | Restricted scheduler principal; activated report with fresh-input collection or activated JSON timer with explicit fixed inputs             |
+| `PLANNING_ENABLED`                    | Reviewed provider/model/origin/pricing policy, explicit context consent and separate planning worker                                        |
+| `DELIVERY_ENABLED`                    | Verified sender/recipient, reviewed exact payload or scoped standing authorization, separate delivery worker                                |
+| `CONNECTIONS_ENABLED`                 | Reviewed IMAP endpoint/account policy, explicit private grant and separate source worker; recurring cadence is opt-in per grant             |
+| `WORKSPACE_DELETION_REQUESTS_ENABLED` | Owner-only exact plan/ETag request; immediately fences new workspace work                                                                   |
+| `OPERATIONS_PURGE_ENABLED`            | Separate restricted operator, independent erasure-journal watermark and reviewed drain attestations                                         |
 
 Use the separate ignored environment files documented in the repository. Before
 an upgrade, compare the live revision with the exact candidate migration chain,
@@ -87,16 +89,19 @@ owners before hosted use; no support SLA is implied by local acceptance.
 
 ## Current profile limits
 
-| Area          | Default boundary                                                                                                                                                            |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reports       | Manual/activated linear CSV or selected XLSX worksheet → optional text/decimal filter → exact aggregates → PDF; no arbitrary Python, branches, loops or email workflow node |
-| Upload/table  | 25 MiB, 10,000 data rows, 200 columns; selected XLSX header row 1–20; unsupported active content/formulas reject                                                            |
-| Runtime       | 100 nodes / 200 edges, 10 active runs per workspace, 30-minute run deadline, 100 MiB run artifact allowance                                                                 |
-| Fresh inputs  | 20 schedule bindings per workspace, 1,000 pending collection items; one immutable validated source is consumed by one successful parse                                      |
-| AI planning   | 500,000 tokens / USD1 per workspace UTC day; 40,000 tokens / USD0.02 reservation per attempt, at most three attempts / two validation repairs                               |
-| Report notice | Link only, verified account owner, 10 actor / 20 workspace possible submissions per UTC day; uncertain submission never automatically retries                               |
-| IMAP intake   | Reviewed read-only TLS account; up to five messages / 25 MiB per import, one active import by default, 5,000 bounded requests per policy/day                                |
-| Retention     | Source/planning content defaults to seven days, bounded by configured ceilings and active pins; signed links retain their short capability lifetime                         |
+| Area            | Default boundary                                                                                                                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reports         | Manual/activated linear CSV or selected XLSX worksheet → optional text/decimal filter → exact aggregates → PDF; no arbitrary Python, branches, loops or email workflow node |
+| JSON/Python     | Separate linear typed-input/function/result profile; no report mixing; reviewed source/image pins, no host mounts/credentials/network; no automatic retry                   |
+| Function bounds | 64 KiB source,256 KiB input/output each, depth 32 and 10,000 values; 30 seconds,256 MiB memory,16 PIDs, one CPU; one code container at a time                               |
+| JSON starts     | Authenticated manual inputs or owner-activated bearer webhook/fixed-input timer; exact revision, schema, implementation and authorization rechecks                          |
+| Upload/table    | 25 MiB, 10,000 data rows, 200 columns; selected XLSX header row 1–20; unsupported active content/formulas reject                                                            |
+| Runtime         | 100 nodes / 200 edges, 10 active runs per workspace, 30-minute run deadline, 100 MiB run artifact allowance                                                                 |
+| Fresh inputs    | 20 schedule bindings per workspace, 1,000 pending collection items; one immutable validated source is consumed by one successful parse                                      |
+| AI planning     | 500,000 tokens / USD1 per workspace UTC day; 40,000 tokens / USD0.02 reservation per attempt, at most three attempts / two validation repairs                               |
+| Report notice   | Link only, verified account owner, 10 actor / 20 workspace possible submissions per UTC day; uncertain submission never automatically retries                               |
+| IMAP intake     | Reviewed read-only TLS account; up to five messages / 25 MiB per import, one active import by default, 5,000 bounded requests per policy/day                                |
+| Retention       | Source/planning content defaults to seven days, bounded by configured ceilings and active pins; signed links retain their short capability lifetime                         |
 
 Configuration can lower these limits; selected ceilings and immutable policy
 snapshots remain authoritative. XLSX uses bounded stored values and explicit
@@ -104,6 +109,11 @@ worksheet/header selection rather than formula calculation. Provider adapters an
 synthetic tests do not establish that a real account, OAuth registration, sender,
 mailbox or model quality review is complete. General Drive/Sheets/Slack/Teams/
 Notion connector workflows remain outside the current installed execution profile.
+Function generation proposes source through the existing planning policy and
+ledger; it does not approve code or establish model quality. The separate Docker
+runner is a local trust boundary, not certification for hostile multi-tenant
+hosting. See [ADR-012](../adr/0012-json-python-workflows.md) and the
+[Python setup](../../README.md#enable-isolated-python-functions).
 
 ## License inventory and reproducible browser notices
 
@@ -179,7 +189,7 @@ uv run --locked python infra/testing/image_smoke.py
 ```
 
 After the final theme/source/assets are frozen, prepare its public expected
-fingerprints in a new mode0700 directory. Build the image, review its exact local
+fingerprints in a new mode 0700 directory. Build the image, review its exact local
 image ID, then request explicit execution of the bounded smoke:
 
 ```sh
@@ -188,7 +198,7 @@ uv run --locked python infra/testing/image_smoke.py --execute --image-id sha256:
 ```
 
 The helper creates one fresh owned container using the existing fixture lifecycle:
-UID10001, network none, read-only root, dropped capabilities, no-new-privileges,
+UID 10001, network none, read-only root, dropped capabilities, no-new-privileges,
 bounded private tmpfs/resources, no host ports/mounts/environment files. It verifies
 installed source/contracts/migrations/kernel pins and package/license metadata,
 then starts Uvicorn only on its internal loopback for HTTP/static/security checks.

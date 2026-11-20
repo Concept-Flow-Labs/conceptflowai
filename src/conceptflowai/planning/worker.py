@@ -7,7 +7,7 @@ import signal
 import threading
 import time
 from collections.abc import Callable
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -22,6 +22,14 @@ from conceptflowai.planning.domain import (
     captured_request_texts,
     compile_candidate,
     model_output_schema,
+)
+from conceptflowai.planning.functions import (
+    FUNCTION_PROMPT_VERSION,
+    captured_function,
+    compile_function_candidate,
+    function_prompt_hash,
+    has_python_function,
+    is_function_job,
 )
 from conceptflowai.planning.prompts import catalog_snapshot, prompt_hash, request_for
 from conceptflowai.planning.provider_types import PlanningProvider, ProviderError, Usage
@@ -104,7 +112,12 @@ class PlanningWorker:
         self.settings, self.jobs, self.provider_factory = settings, jobs, provider_factory
         self.stopping = stopping or threading.Event()
         self.worker_id = "planning-" + uuid4().hex
-        self.implementations = installed_kernel().installed_implementations()
+        self.implementations = installed_kernel(
+            python_image_digest=getattr(settings, "sandbox_image_digest", None)
+            if getattr(settings, "python_nodes_enabled", False)
+            else None,
+            include_reports=getattr(settings, "report_nodes_enabled", True),
+        ).installed_implementations()
 
     def _policy(self, claim: PlanningClaim) -> tuple[ProviderPolicy, ModelPolicy]:
         for provider in self.settings.provider_policies():
@@ -127,8 +140,18 @@ class PlanningWorker:
         model: ModelPolicy | None = None
         try:
             payload = claim.input_payload
-            if has_table_filter(payload["context"]["definition"]):
+            function_job = is_function_job(payload)
+            if not function_job and has_python_function(payload["context"]["definition"]):
+                raise PlanningCompileError("PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED")
+            if not function_job and has_table_filter(payload["context"]["definition"]):
                 raise PlanningCompileError("PLANNING_FILTER_CONTEXT_UNSUPPORTED")
+            if function_job:
+                if (
+                    not self.settings.python_nodes_enabled
+                    or ("python.function", "1.0.0") not in self.implementations
+                ):
+                    raise PlanningCompileError("PYTHON_GENERATION_CONTEXT_INVALID")
+                captured_function(payload)
             provider_policy, model = self._policy(claim)
             if (
                 provider_policy.external_processing
@@ -136,11 +159,20 @@ class PlanningWorker:
             ):
                 raise PlanningCompileError("PLANNING_EXTERNAL_PROCESSING_DISABLED")
             if (
-                claim.job.prompt_version != PROMPT_VERSION
-                or claim.job.prompt_hash != prompt_hash()
+                claim.job.prompt_version
+                != (FUNCTION_PROMPT_VERSION if function_job else PROMPT_VERSION)
+                or claim.job.prompt_hash
+                != (function_prompt_hash() if function_job else prompt_hash())
                 or claim.job.schema_hash != canonical_hash(model_output_schema())
                 or claim.job.catalog_hash != catalog_snapshot(self.implementations)["registry_hash"]
                 or claim.job.context_hash != canonical_hash(payload["context"])
+                or function_job
+                and (
+                    claim.job.input_hash != canonical_hash(payload)
+                    or payload["catalog"] != catalog_snapshot(self.implementations)
+                    or claim.job.workflow_id != UUID(payload["context"]["workflow_id"])
+                    or claim.job.expected_draft_edit_token != payload["context"]["draft_edit_token"]
+                )
             ):
                 raise PlanningCompileError("PLANNING_CONTEXT_CHANGED")
             context_data = payload["context"]
@@ -188,11 +220,15 @@ class PlanningWorker:
                 reply.usage, model, request_id=reply.request_id, resolved_model=reply.model
             )
             try:
-                result = compile_candidate(
-                    reply.text,
-                    context,
-                    self.implementations,
-                    request_texts=captured_request_texts(payload),
+                result = (
+                    compile_function_candidate(reply.text, payload)
+                    if function_job
+                    else compile_candidate(
+                        reply.text,
+                        context,
+                        self.implementations,
+                        request_texts=captured_request_texts(payload),
+                    )
                 )
             except PlanningCompileError as error:
                 issues = [

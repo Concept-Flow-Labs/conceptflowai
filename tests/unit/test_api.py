@@ -93,11 +93,12 @@ def test_workflow_and_run_mutations_require_login() -> None:
     [
         ("GET", "/api/v1/templates"),
         ("POST", "/api/v1/templates/00000000-0000-4000-8000-000000000001/instantiate"),
+        ("GET", "/api/v1/triggers/00000000-0000-4000-8000-000000000001"),
+        ("GET", "/api/v1/triggers/00000000-0000-4000-8000-000000000001/preview"),
+        ("POST", "/api/v1/hooks/00000000-0000-4000-8000-000000000001"),
     ],
 )
-def test_template_reads_and_creations_require_login_and_never_cache_errors(
-    method: str, path: str
-) -> None:
+def test_private_template_and_trigger_routes_never_cache_errors(method: str, path: str) -> None:
     probe = Probe()
     with TestClient(create_app(settings(), probe)) as client:
         response = client.request(method, path)

@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
-import {validateWorkflow} from './validate.mjs';
+import {isSchemaAssignable, validateWorkflow} from './validate.mjs';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/sales-report.valid.json', import.meta.url), 'utf8'));
+const compatibilityCases = JSON.parse(await readFile(new URL('./fixtures/schema-compatibility.v1.cases.json', import.meta.url), 'utf8'));
+for (const {name, source, target, assignable} of compatibilityCases) {
+  test(`shared schema assignability: ${name}`, () => assert.equal(isSchemaAssignable(source, target), assignable));
+}
+const functionCases = JSON.parse(await readFile(new URL('./fixtures/python-function.v1.cases.json', import.meta.url), 'utf8'));
+for (const {name, document, valid, codes} of functionCases) {
+  test(`shared Python function schemas: ${name}`, () => {
+    const result = validateWorkflow(document);
+    assert.equal(result.valid, valid, JSON.stringify(result.issues));
+    const actual = new Set(result.issues.map(value => value.code));
+    for (const code of codes) assert.ok(actual.has(code), `Expected ${code}; received ${[...actual]}`);
+  });
+}
 const rejectionCases = JSON.parse(await readFile(new URL('./fixtures/rejection-cases.json', import.meta.url), 'utf8'));
 test('shared golden report document satisfies the authoritative schema', () => {
   assert.equal(validateWorkflow(fixture).valid, true);

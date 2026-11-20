@@ -236,6 +236,7 @@ node_modules/
 /id_rsa
 /id_ecdsa
 /id_ed25519
+*.capability
 
 # Operating-system files and editor-local state; shared editor settings stay public
 .DS_Store

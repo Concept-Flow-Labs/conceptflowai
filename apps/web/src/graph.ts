@@ -1,6 +1,13 @@
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import manifests from "../../../packages/node-manifests/manifests.json";
 import type { Patch } from "./api";
+import {
+  emptyObjectSchema,
+  schemaValid,
+  schemaAtPointer,
+  schemasCompatible,
+  type JsonSchema,
+} from "./functionSchemas";
 
 export type GraphOperation = Patch["operations"][number];
 export type WorkflowNode = WorkflowDefinition["nodes"][number];
@@ -13,7 +20,11 @@ export const INSTALLED_NODE_TYPES = [
   "report.render_pdf",
   "artifact.output",
 ] as const;
-export type InstalledNodeType = (typeof INSTALLED_NODE_TYPES)[number];
+export const AUTHORABLE_NODE_TYPES = [
+  ...INSTALLED_NODE_TYPES,
+  "python.function",
+] as const;
+export type InstalledNodeType = (typeof AUTHORABLE_NODE_TYPES)[number];
 export interface FilterPredicate {
   column: string;
   type: "text" | "decimal";
@@ -27,7 +38,8 @@ export interface FilterConfig {
 export interface GraphPort {
   id: string;
   name: string;
-  kind: "artifact" | "table" | "metrics";
+  kind: "artifact" | "table" | "metrics" | "json";
+  schema?: JsonSchema;
 }
 export interface GraphIssue {
   code: string;
@@ -211,7 +223,7 @@ function validId(value: string): void {
     fail("INVALID_ID", "Use a step ID starting with a letter.");
 }
 function installed(type: string): type is InstalledNodeType {
-  return INSTALLED_NODE_TYPES.some((candidate) => candidate === type);
+  return AUTHORABLE_NODE_TYPES.some((candidate) => candidate === type);
 }
 function installedVersion(type: string, version: unknown): boolean {
   return (
@@ -359,6 +371,19 @@ function connectionPorts(
 ) {
   const from = node(definition, source),
     to = node(definition, target);
+  if (from.type === "python.function" && to.type === "python.function") {
+    if (!schemasCompatible(from.config.output_schema, to.config.input_schema))
+      fail(
+        "INCOMPATIBLE_PORTS",
+        "The function output does not prove compatibility with the next input schema.",
+      );
+    return {
+      source: "python.function" as const,
+      target: "python.function" as const,
+      output: "value",
+      input: "value",
+    };
+  }
   const pair = connections.find(
     (item) => item.source === from.type && item.target === to.type,
   );
@@ -479,15 +504,24 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
     },
     "report.render_pdf": { template_id: "sales_digest_v1" },
     "artifact.output": {},
+    "python.function": {
+      source: "def main(inputs):\n    return inputs\n",
+      input_schema: structuredClone(emptyObjectSchema),
+      output_schema: structuredClone(emptyObjectSchema),
+      approved_source_hash: "",
+    },
   };
   return {
     id,
     type,
     type_version: manifest.type_version,
     label: manifest.label,
-    inputs: ["file.read_csv", "file.read_xlsx"].includes(type)
-      ? { artifact_id: { source: "input", pointer: "/sales_file" } }
-      : {},
+    inputs:
+      type === "python.function"
+        ? { value: { source: "input", pointer: "" } }
+        : ["file.read_csv", "file.read_xlsx"].includes(type)
+          ? { artifact_id: { source: "input", pointer: "/sales_file" } }
+          : {},
     config: configs[type],
   };
 }
@@ -513,6 +547,29 @@ export function nodePorts(value: WorkflowNode): {
   inputs: GraphPort[];
   outputs: GraphPort[];
 } {
+  if (value.type === "python.function")
+    return {
+      inputs: [
+        {
+          id: "value",
+          name: "value",
+          kind: "json",
+          schema: schemaValid(value.config.input_schema)
+            ? value.config.input_schema
+            : undefined,
+        },
+      ],
+      outputs: [
+        {
+          id: "value",
+          name: "value",
+          kind: "json",
+          schema: schemaValid(value.config.output_schema)
+            ? value.config.output_schema
+            : undefined,
+        },
+      ],
+    };
   const port = (name: string): GraphPort => ({
     id: name,
     name,
@@ -844,6 +901,63 @@ export function diffGraph(
 
 export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
   const issues: GraphIssue[] = [];
+  const functions = definition.nodes.filter(
+    (item) => item.type === "python.function",
+  );
+  if (functions.length) {
+    if (functions.length !== definition.nodes.length)
+      issues.push({
+        code: "PYTHON_PROFILE_UNSUPPORTED",
+        message: "Keep Python functions in a separate linear JSON workflow.",
+      });
+    if (definition.policy.max_attempts !== 1)
+      issues.push({
+        code: "PYTHON_RETRY_UNSUPPORTED",
+        message:
+          "Python function workflows run each step once; set maximum attempts to one.",
+      });
+    for (const item of functions) {
+      if (
+        !schemaValid(item.config.input_schema) ||
+        !schemaValid(item.config.output_schema)
+      )
+        issues.push({
+          code: "PYTHON_SCHEMA_INVALID",
+          nodeId: item.id,
+          message:
+            "Declare supported input and output schemas for this function.",
+        });
+      if (!item.config.approved_source_hash)
+        issues.push({
+          code: "PYTHON_SOURCE_UNAPPROVED",
+          nodeId: item.id,
+          message:
+            "Review and approve this exact function source before publishing.",
+        });
+      const binding = item.inputs.value;
+      const source =
+        binding?.source === "input"
+          ? schemaAtPointer(definition.input_schema, binding.pointer)
+          : binding?.source === "node"
+            ? (() => {
+                const producer = definition.nodes.find(
+                  (node) => node.id === binding.node_id,
+                );
+                return producer?.type === "python.function" &&
+                  binding.pointer === "/value"
+                  ? producer.config.output_schema
+                  : null;
+              })()
+            : null;
+      if (binding && !schemasCompatible(source, item.config.input_schema))
+        issues.push({
+          code: "PYTHON_BINDING_SCHEMA_MISMATCH",
+          nodeId: item.id,
+          message:
+            "Connect a guaranteed value matching this function's declared input schema.",
+        });
+    }
+  }
   const filters = definition.nodes.filter(
     (item) => item.type === "table.filter",
   );
@@ -900,7 +1014,7 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
   if (!Object.keys(definition.outputs).length)
     issues.push({
       code: "MISSING_OUTPUT",
-      message: "Select the workflow's report output.",
+      message: "Select the workflow result output.",
     });
   const check = (binding: Binding, nodeId?: string) => {
     if (binding.source === "node" && !ids.has(binding.node_id))

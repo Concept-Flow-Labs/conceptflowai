@@ -49,6 +49,7 @@ from conceptflowai.scheduling.models import (  # noqa: F401
     ScheduleOccurrence,
 )
 from conceptflowai.tenancy.models import Base
+from conceptflowai.triggers.models import JsonTrigger, JsonTriggerCommand  # noqa: F401
 from conceptflowai.workflows.models import Workflow, WorkflowDraft, WorkflowRevision  # noqa: F401
 
 

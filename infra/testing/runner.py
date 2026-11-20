@@ -56,6 +56,7 @@ DATABASE_TEST_FILES = [
     "tests/integration/test_delivery_repository.py",
     "tests/integration/test_scheduling_repository.py",
     "tests/integration/test_scheduling_migration.py",
+    "tests/integration/test_json_triggers.py",
     "tests/integration/test_connection_repository.py",
     "tests/integration/test_connection_link_scope.py",
     "tests/integration/test_notifications.py",

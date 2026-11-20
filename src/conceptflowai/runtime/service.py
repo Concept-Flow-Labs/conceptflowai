@@ -41,6 +41,14 @@ def prepare_run(
         revision.pinned_dependencies,
     )
     inputs = kernel.validate_inputs(revision.definition, requested_inputs)
+    if any(node["type"] == "python.function" for node in revision.definition["nodes"]):
+        from conceptflowai.sandbox import SandboxError
+        from conceptflowai.sandbox.contract import MAX_INPUT_BYTES, encode_json
+
+        try:
+            encode_json(inputs, MAX_INPUT_BYTES, "PYTHON_INPUT_INVALID")
+        except SandboxError:
+            raise KernelError("PYTHON_INPUT_INVALID") from None
     artifact_ids: set[UUID] = set()
     # Only statically resolvable external artifact inputs are admitted.
     # Producer references refer to results within this same run.
@@ -77,7 +85,9 @@ def prepare_run(
         inputs=inputs,
         ordered_node_ids=list(order),
         timeout_seconds=timeout,
-        max_attempts=revision.definition["policy"]["max_attempts"],
+        max_attempts=1
+        if any(node["type"] == "python.function" for node in revision.definition["nodes"])
+        else revision.definition["policy"]["max_attempts"],
         artifact_ids=sorted(artifact_ids, key=str),
         step_timeout_seconds={
             node["id"]: min(
@@ -99,6 +109,10 @@ class RunService:
 
     def accept(self, user_id: UUID, workflow_id: UUID, request: RunRequest, key: str) -> RunRecord:
         def prepare(session: Session, revision: RevisionRecord) -> PreparedRun:
+            if any(node["type"] == "python.function" for node in revision.definition["nodes"]):
+                from conceptflowai.runtime.python_policy import require_python_runner
+
+                require_python_runner(self.settings)
             return prepare_run(
                 revision,
                 request.inputs,

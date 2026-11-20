@@ -275,15 +275,15 @@ class BrowserSafetyTests(unittest.TestCase):
             for path in (root / "snapshot/assets", root / "snapshot"):
                 path.chmod(0o700)
 
-    def test_source_requires_independent_checkpoint_hashes_and_exact_head17(self):
-        self.assertEqual(fixture.HEAD, "0017_workflow_lifecycle")
+    def test_source_requires_independent_checkpoint_hashes_and_exact_head18(self):
+        self.assertEqual(fixture.HEAD, "0018_json_triggers")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             (root / "migrations/versions").mkdir(parents=True)
             (root / "src").mkdir()
             (root / "packages").mkdir()
             (root / "uv.lock").write_bytes((fixture.ROOT / "uv.lock").read_bytes())
-            migration = root / "migrations/versions/0017_workflow_lifecycle.py"
+            migration = root / "migrations/versions/0018_json_triggers.py"
             migration.write_text(
                 f"revision: str = '{fixture.HEAD}'\ndown_revision: str | None = None\n"
             )

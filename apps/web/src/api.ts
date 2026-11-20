@@ -24,6 +24,8 @@ export interface Issue {
   code: string;
   message: string;
   path?: string;
+  line?: number;
+  column?: number;
 }
 export interface Validation {
   valid: boolean;
@@ -45,6 +47,67 @@ export interface Versioned<T> {
 }
 
 const fallbackMessages: Record<string, string> = {
+  EXPORT_PRIVATE_CODE_UNSUPPORTED:
+    "Custom function source stays private. Portable export, import and saved-draft duplication are unavailable for this workflow.",
+  PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED:
+    "Existing function source stays outside workflow-planning context. Generate source from the selected function's description and saved schemas in the builder.",
+  PYTHON_SYNTAX_INVALID:
+    "Correct the Python syntax at the reported line and column, then validate again.",
+  PYTHON_SIGNATURE_INVALID:
+    "Define one synchronous main(inputs) function accepting the declared JSON value.",
+  SANDBOX_UNAVAILABLE:
+    "The isolated runner is unavailable. Ask the operator to check its configured broker and image.",
+  SANDBOX_POLICY_INVALID:
+    "The isolated runner policy or image no longer matches this deployment. Ask the operator to review its configuration.",
+  SANDBOX_TIMEOUT:
+    "The function exceeded its execution time limit. Reduce the work or correct the function before a new test or run.",
+  SANDBOX_OUTPUT_LIMIT:
+    "The function returned too much JSON. Return a smaller result within the configured limit.",
+  SANDBOX_OUTPUT_INVALID:
+    "The function must return finite JSON matching the declared output schema. Large exact integers must be represented as strings.",
+  SANDBOX_INPUT_INVALID:
+    "Provide bounded JSON matching the declared input schema, using strings for large exact integers.",
+  SANDBOX_EXECUTION_FAILED:
+    "The isolated function could not complete. Review and test its source with the intended inputs.",
+  SANDBOX_SOURCE_INVALID:
+    "The function source could not be validated. Review its syntax and main(inputs) signature.",
+  SANDBOX_CANCELLED:
+    "The isolated function was cancelled. No further result will be accepted for that attempt.",
+  SANDBOX_CLEANUP_UNCERTAIN:
+    "The runner could not confirm cleanup. Ask the operator to review this attempt before starting more work.",
+  JSON_TRIGGERS_DISABLED:
+    "JSON triggers are disabled for this deployment. Manual runs remain separate.",
+  JSON_TIMERS_DISABLED:
+    "Timer admission is disabled. Ask the operator to enable its reviewed scheduler profile.",
+  JSON_TRIGGER_CONFLICT:
+    "This trigger changed. Refresh and review its current state before trying again.",
+  JSON_TRIGGER_SCOPE_CHANGED:
+    "The trigger authority changed. Review its exact pinned version, inputs and recurrence before activation.",
+  JSON_TRIGGER_PINS_CHANGED:
+    "This trigger's implementation pins are unavailable. Review and publish a supported version, then create a new binding.",
+  JSON_TRIGGER_INPUT_INVALID:
+    "Provide typed JSON inputs satisfying the trigger's pinned workflow schema.",
+  JSON_TRIGGER_PROFILE_UNSUPPORTED:
+    "JSON triggers require a supported Python function workflow. File-based reports use fresh-input schedules.",
+  JSON_TRIGGER_CAPACITY:
+    "The workspace or workflow has reached its run concurrency limit. Wait for active work to finish.",
+  JSON_TRIGGER_UNAUTHORIZED:
+    "The webhook token is unavailable or invalid. Review the trigger's private credential.",
+  PYTHON_SANDBOX_UNAVAILABLE:
+    "An operator must configure the isolated Python runner before testing or running functions. Draft authoring remains available.",
+  PYTHON_SOURCE_UNAPPROVED:
+    "Review and approve the exact source in the function inspector, apply its settings, and save the draft.",
+  PYTHON_SOURCE_INVALID:
+    "Review the function source and its reported line and column before publication.",
+  PYTHON_PROFILE_UNSUPPORTED:
+    "Use a separate linear workflow containing only Python functions.",
+  PLANNING_PYTHON_CONTEXT_UNSUPPORTED:
+    "Generate code from the selected function's inspector using its saved schemas.",
+  EXPORT_PYTHON_UNSUPPORTED:
+    "Custom function source is private. Portable export and duplication are unavailable for this workflow.",
+  JSON_TRIGGER_DISABLED:
+    "JSON triggers are disabled for this deployment. Manual runs remain separate.",
+
   WORKFLOW_ARCHIVED:
     "This workflow is archived. Restore it before changing it or starting new work. Existing runs can continue.",
   WORKFLOW_LIFECYCLE_CONFLICT:
@@ -468,21 +531,31 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 export function readIssues(value: unknown): Issue[] {
   if (!Array.isArray(value)) return [];
-  return value
-    .flatMap((issue): Issue[] => {
-      if (!isObject(issue) || typeof issue.code !== "string") return [];
-      return [
-        {
-          code: issue.code,
-          message:
-            typeof issue.message === "string"
-              ? issue.message
-              : "Review this setting.",
-          path: typeof issue.path === "string" ? issue.path : undefined,
-        },
-      ];
-    })
-    .slice(0, 100);
+  return value.flatMap((issue): Issue[] => {
+    if (!isObject(issue) || typeof issue.code !== "string") return [];
+    return [
+      {
+        code: issue.code,
+        message:
+          typeof issue.message === "string"
+            ? issue.message
+            : "Review this setting.",
+        path: typeof issue.path === "string" ? issue.path : undefined,
+        line:
+          typeof issue.line === "number" &&
+          Number.isSafeInteger(issue.line) &&
+          issue.line > 0
+            ? issue.line
+            : undefined,
+        column:
+          typeof issue.column === "number" &&
+          Number.isSafeInteger(issue.column) &&
+          issue.column > 0
+            ? issue.column
+            : undefined,
+      },
+    ];
+  });
 }
 
 export async function request<T>(

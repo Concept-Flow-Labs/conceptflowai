@@ -37,6 +37,7 @@ import { useCommandScope } from "./useCommandScope";
 import { PublishedExecutionNotice, ReportSettings } from "./ReportSettings";
 import { planningAvailable } from "./planning";
 import { orderedNodes, workflowHasFilter } from "./graph";
+import { FunctionWorkflowPage } from "./FunctionWorkflowPage";
 import { useTabularPreview } from "./useTabularPreview";
 import { WorkbookSelector } from "./WorkbookSelector";
 import { TABULAR_ACCEPT } from "./spreadsheets";
@@ -104,7 +105,41 @@ function editor(draft: Draft, etag: string | null): Editor {
 
 export function WorkflowPage() {
   const { workflowId = "" } = useParams();
-  return <WorkflowEditor key={workflowId} workflowId={workflowId} />;
+  return <WorkflowProfile key={workflowId} workflowId={workflowId} />;
+}
+function WorkflowProfile({ workflowId }: { workflowId: string }) {
+  const draft = useQuery({
+    queryKey: ["draft", workflowId],
+    queryFn: () => request<Draft>(`/api/v1/workflows/${workflowId}/draft`),
+  });
+  const metadata = useQuery({
+    queryKey: ["workflow", workflowId],
+    queryFn: async () =>
+      (await request<WorkflowState>(`/api/v1/workflows/${workflowId}`)).value,
+  });
+  const published = useQuery({
+    queryKey: ["revision", workflowId, metadata.data?.published_revision],
+    enabled: !!metadata.data?.published_revision,
+    queryFn: async () =>
+      (
+        await request<Revision>(
+          `/api/v1/workflows/${workflowId}/revisions/${metadata.data?.published_revision}`,
+        )
+      ).value,
+  });
+  if (draft.error || metadata.error)
+    return <ErrorNotice error={draft.error || metadata.error} />;
+  if (!draft.data) return <Loading label="Opening workflow…" />;
+  if (
+    (draft.data.value.definition as WorkflowDefinition).nodes.some(
+      (node) => node.type === "python.function",
+    ) ||
+    (published.data?.definition as WorkflowDefinition | undefined)?.nodes.some(
+      (node) => node.type === "python.function",
+    )
+  )
+    return <FunctionWorkflowPage workflowId={workflowId} />;
+  return <WorkflowEditor workflowId={workflowId} />;
 }
 
 function WorkflowEditor({ workflowId }: { workflowId: string }) {

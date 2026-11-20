@@ -19,6 +19,7 @@ from jsonschema import Draft202012Validator
 
 from conceptflowai.workflows.conditions import condition_issues, literal_schema
 from conceptflowai.workflows.control import ControlGraph, analyze_control
+from conceptflowai.workflows.schema_compatibility import is_schema_assignable
 
 JsonObject = dict[str, Any]
 MAX_DOCUMENT_BYTES = 1_048_576
@@ -183,7 +184,32 @@ def _structural_schema(schema: JsonObject) -> JsonObject:
     return result
 
 
-def _effective_schemas(node: JsonObject, manifest: JsonObject) -> tuple[JsonObject, JsonObject]:
+def effective_node_schemas(node: JsonObject, manifest: JsonObject) -> tuple[JsonObject, JsonObject]:
+    """Resolve the same declared node ports for static validation and execution."""
+    if node["type"] == "python.function":
+        selected_input = node["config"].get("input_schema")
+        selected_output = node["config"].get("output_schema")
+        if (
+            not isinstance(selected_input, dict)
+            or not isinstance(selected_output, dict)
+            or _input_schema_issues(selected_input)
+            or _input_schema_issues(selected_output)
+        ):
+            return manifest["input_schema"], manifest["output_schema"]
+        return (
+            {
+                "type": "object",
+                "properties": {"value": selected_input},
+                "required": ["value"],
+                "additionalProperties": False,
+            },
+            {
+                "type": "object",
+                "properties": {"value": selected_output},
+                "required": ["value"],
+                "additionalProperties": False,
+            },
+        )
     if node["type"] != "logic.merge":
         return manifest["input_schema"], manifest["output_schema"]
     selected = node["config"].get("value_schema")
@@ -205,21 +231,12 @@ def _effective_schemas(node: JsonObject, manifest: JsonObject) -> tuple[JsonObje
     )
 
 
+def _effective_schemas(node: JsonObject, manifest: JsonObject) -> tuple[JsonObject, JsonObject]:
+    return effective_node_schemas(node, manifest)
+
+
 def _compatible_types(source: JsonObject, target: JsonObject) -> bool:
-    source_type = source.get("type")
-    target_type = target.get("type")
-    if source_type != target_type:
-        return source_type == "integer" and target_type == "number"
-    if source_type == "array":
-        return _compatible_types(source.get("items", {}), target.get("items", {}))
-    if source_type == "object":
-        for name in target.get("required", []):
-            if name not in source.get("required", []) or not _compatible_types(
-                source.get("properties", {}).get(name, {}),
-                target.get("properties", {}).get(name, {}),
-            ):
-                return False
-    return True
+    return is_schema_assignable(source, target)
 
 
 def _binding_schema(
@@ -257,7 +274,7 @@ def _binding_schema(
                 path,
                 "Scheduled occurrence values are unavailable in the manual profile.",
             )
-        schema = {"type": "string"}
+        schema = {"type": "string", "minLength": 36, "maxLength": 36}
     elif source == "node":
         producer = binding["node_id"]
         if producer not in graph.nodes:
@@ -390,6 +407,18 @@ def validate_workflow(document: Any) -> ValidationResult:
                     "The configuration does not satisfy the node contract.",
                 )
             )
+        if node["type"] == "python.function" and not config_errors:
+            from conceptflowai.sandbox import source_issues
+
+            for source_issue in source_issues(node["config"]["source"]):
+                location = path + "/config/source"
+                if source_issue.get("line"):
+                    location += "/line/" + str(source_issue["line"])
+                if source_issue.get("column"):
+                    location += "/column/" + str(source_issue["column"])
+                issues.append(
+                    ValidationIssue(source_issue["code"], location, source_issue["message"])
+                )
         if node["type"] == "table.aggregate" and not config_errors:
             output_names = [metric["output"] for metric in node["config"]["metrics"]]
             if len(output_names) != len(set(output_names)) or set(output_names).intersection(
@@ -406,6 +435,16 @@ def validate_workflow(document: Any) -> ValidationResult:
             issues.extend(
                 _input_schema_issues(node["config"]["value_schema"], f"{path}/config/value_schema")
             )
+        if node["type"] == "python.function" and not config_errors:
+            for field in ("input_schema", "output_schema"):
+                schema = node["config"].get(field)
+                at = f"{path}/config/{field}"
+                if not isinstance(schema, dict):
+                    issues.append(
+                        ValidationIssue("INVALID_INPUT_SCHEMA", at, "Declare a supported schema.")
+                    )
+                else:
+                    issues.extend(_input_schema_issues(schema, at))
         input_schema, _ = _effective_schemas(node, manifest)
         if set(node["inputs"]) != set(input_schema["required"]):
             issues.append(

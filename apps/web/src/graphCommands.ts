@@ -1,5 +1,10 @@
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import {
+  emptyObjectSchema,
+  schemaValid,
+  schemasCompatible,
+} from "./functionSchemas";
+import {
   applyGraphOperation,
   blankWorkflow,
   createNode,
@@ -10,6 +15,7 @@ import {
   rawSourceColumns,
   type GraphOperation,
   type InstalledNodeType,
+  connectionOperations,
 } from "./graph";
 
 function exactTableBinding(
@@ -121,6 +127,61 @@ export function removeNodeOperations(
 ): GraphOperation[] {
   const selected = definition.nodes.find((node) => node.id === id);
   const removal: GraphOperation[] = [{ op: "remove_node", node_id: id }];
+  if (selected?.type === "python.function") {
+    const previous = definition.nodes.find((node) =>
+      definition.edges.some((edge) => edge.from === node.id && edge.to === id),
+    );
+    const next = definition.nodes.find((node) =>
+      definition.edges.some((edge) => edge.from === id && edge.to === node.id),
+    );
+    if (next && definition.entry_node_id === id) {
+      removal.push({ op: "set_entry_node", node_id: next.id });
+      if (selected.inputs.value?.source === "input")
+        removal.push({
+          op: "set_binding",
+          node_id: next.id,
+          input_name: "value",
+          binding: selected.inputs.value,
+        });
+    }
+    if (
+      previous &&
+      next &&
+      schemasCompatible(previous.config.output_schema, next.config.input_schema)
+    ) {
+      removal.push(
+        {
+          op: "set_binding",
+          node_id: next.id,
+          input_name: "value",
+          binding: { source: "node", node_id: previous.id, pointer: "/value" },
+        },
+        {
+          op: "connect_control",
+          from_node_id: previous.id,
+          to_node_id: next.id,
+          port: "success",
+        },
+      );
+    }
+    if (
+      definition.outputs.result?.source === "node" &&
+      definition.outputs.result.node_id === id
+    )
+      removal.push({
+        op: "set_outputs",
+        outputs: previous
+          ? {
+              result: {
+                source: "node",
+                node_id: previous.id,
+                pointer: "/value",
+              },
+            }
+          : {},
+      });
+    return removal;
+  }
   if (selected?.type !== "table.filter") return removal;
   const incoming = definition.edges.filter((edge) => edge.to === id);
   const outgoing = definition.edges.filter((edge) => edge.from === id);
@@ -253,9 +314,60 @@ export function addNodeOperations(
 ): GraphOperation[] {
   if (type === "table.filter")
     return insertFilterOperations(definition, id, position);
+  if (
+    (type === "python.function" &&
+      definition.nodes.some((node) => node.type !== "python.function")) ||
+    (type !== "python.function" &&
+      definition.nodes.some((node) => node.type === "python.function"))
+  )
+    throw new GraphError(
+      "PYTHON_PROFILE_UNSUPPORTED",
+      "Use separate workflows for Python functions and reporting steps.",
+    );
   const operations: GraphOperation[] = [
     { op: "add_node", node: createNode(type, id) },
   ];
+  if (type === "python.function") {
+    const added = operations[0];
+    if (added.op === "add_node") {
+      const previous = orderedNodes(definition).at(-1);
+      added.node.inputs = {
+        value: previous
+          ? { source: "node", node_id: previous.id, pointer: "/value" }
+          : { source: "input", pointer: "" },
+      };
+      const defaultReportInput =
+        JSON.stringify(definition.input_schema) ===
+        JSON.stringify(blankWorkflow("draft", "Draft").input_schema);
+      const schema =
+        previous?.config.output_schema ??
+        (!defaultReportInput && schemaValid(definition.input_schema)
+          ? definition.input_schema
+          : emptyObjectSchema);
+      added.node.config = {
+        ...(added.node.config as object),
+        input_schema: structuredClone(schema),
+        output_schema: structuredClone(schema),
+      };
+      if (!definition.nodes.length)
+        operations.unshift({
+          op: "set_input_schema",
+          schema: structuredClone(schema) as Record<string, unknown>,
+        });
+      operations.push({
+        op: "set_policy",
+        policy: { ...definition.policy, max_attempts: 1 },
+      });
+      if (previous) {
+        const intermediate = applyCanvasOperations(definition, operations);
+        operations.push(...connectionOperations(intermediate, previous.id, id));
+      }
+      operations.push({
+        op: "set_outputs",
+        outputs: { result: { source: "node", node_id: id, pointer: "/value" } },
+      });
+    }
+  }
   if (type === "file.read_csv") {
     const value = definition.input_schema.properties;
     const properties =

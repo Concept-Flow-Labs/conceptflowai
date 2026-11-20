@@ -25,7 +25,11 @@ from conceptflowai.workflows.documents import (
     publication_snapshot,
 )
 from conceptflowai.workflows.profiles import linear_execution_issues
-from conceptflowai.workflows.validation import node_manifests, validate_workflow
+from conceptflowai.workflows.validation import (
+    effective_node_schemas,
+    node_manifests,
+    validate_workflow,
+)
 
 JsonObject = dict[str, Any]
 MAX_INLINE_BYTES = 262_144
@@ -206,7 +210,9 @@ class ExecutionKernel:
                 raise KernelError("WORKFLOW_SNAPSHOT_MISMATCH")
         for node in definition["nodes"]:
             manifest = self._manifests[node["type"], node["type_version"]]
-            if manifest.get("side_effect_class") != "none" or not manifest.get("deterministic"):
+            if manifest.get("side_effect_class") != "none" or (
+                not manifest.get("deterministic") and node["type"] != "python.function"
+            ):
                 raise KernelError("NODE_PROFILE_UNSUPPORTED")
         return order
 
@@ -262,7 +268,8 @@ class ExecutionKernel:
             for name, binding in node["inputs"].items()
         }
         manifest = self._manifests[node["type"], node["type_version"]]
-        return self._object(resolved, "NODE_INPUT_INVALID", manifest["input_schema"])
+        input_schema, _ = effective_node_schemas(node, manifest)
+        return self._object(resolved, "NODE_INPUT_INVALID", input_schema)
 
     def execute_node(
         self,
@@ -279,9 +286,10 @@ class ExecutionKernel:
         if entry is None:
             raise KernelError("NODE_IMPLEMENTATION_UNAVAILABLE")
         manifest = self._manifests[key]
+        input_schema, output_schema = effective_node_schemas(node, manifest)
         if manifest.get("side_effect_class") != "none" or not manifest.get("deterministic"):
             raise KernelError("NODE_PROFILE_UNSUPPORTED")
-        checked = self._object(resolved_inputs, "NODE_INPUT_INVALID", manifest["input_schema"])
+        checked = self._object(resolved_inputs, "NODE_INPUT_INVALID", input_schema)
         config = self._object(node["config"], "NODE_CONFIG_INVALID", manifest["config_schema"])
         context.checkpoint()
         try:
@@ -291,7 +299,14 @@ class ExecutionKernel:
         except Exception:
             raise KernelError("NODE_EXECUTION_FAILED") from None
         context.checkpoint()
-        return self._object(result, "NODE_OUTPUT_INVALID", manifest["output_schema"])
+        return self._object(result, "NODE_OUTPUT_INVALID", output_schema)
+
+    def validate_node_output(self, definition: JsonObject, node_id: str, result: Any) -> JsonObject:
+        node = self._node(definition, node_id)
+        _, schema = effective_node_schemas(
+            node, self._manifests[node["type"], node["type_version"]]
+        )
+        return self._object(result, "NODE_OUTPUT_INVALID", schema)
 
     def resolve_outputs(
         self,

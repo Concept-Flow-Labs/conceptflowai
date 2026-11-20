@@ -50,6 +50,16 @@ def linear_execution_issues(document: dict[str, Any]) -> tuple[ValidationIssue, 
         )
     else:
         issues.extend(_table_filter_issues(document, nodes, ordered))
+        if any(node["type"] == "python.function" for node in nodes) and any(
+            node["type"] != "python.function" for node in nodes
+        ):
+            issues.append(
+                ValidationIssue(
+                    "EXECUTION_PROFILE_UNSUPPORTED",
+                    "/nodes",
+                    "Use a JSON function chain or a file report; their capabilities are separate.",
+                )
+            )
     for index, node in enumerate(nodes):
         if node["type"] in {"logic.if", "logic.merge"}:
             issues.append(

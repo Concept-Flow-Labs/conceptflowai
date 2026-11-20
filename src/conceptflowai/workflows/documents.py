@@ -485,6 +485,17 @@ def publication_issues(
     for index, node in enumerate(document["nodes"]):
         implementation = installed.get((node["type"], node["type_version"]))
         path = f"/nodes/{index}"
+        if node["type"] == "python.function":
+            from conceptflowai.sandbox import source_hash
+
+            if node["config"].get("approved_source_hash") != source_hash(node["config"]["source"]):
+                issues.append(
+                    ValidationIssue(
+                        "PYTHON_REVIEW_REQUIRED",
+                        path + "/config/approved_source_hash",
+                        "Review and approve this exact source before publishing.",
+                    )
+                )
         if implementation is None or not _DIGEST.fullmatch(implementation.implementation_digest):
             issues.append(
                 ValidationIssue(
@@ -638,6 +649,15 @@ def export_package(definition: JsonObject) -> JsonObject:
     condition operands, plus every optional fallback, become required form inputs
     rather than exported samples. Unsupported private-value types fail closed.
     """
+    if any(
+        node.get("type") == "python.function"
+        for node in definition.get("nodes", [])
+        if isinstance(node, dict)
+    ):
+        raise WorkflowDocumentError(
+            "EXPORT_PRIVATE_CODE_UNSUPPORTED",
+            "Python source requires a separately reviewed portable-code format before sharing.",
+        )
     if has_table_filter(definition):
         raise WorkflowDocumentError(
             "EXPORT_FILTER_UNSUPPORTED",

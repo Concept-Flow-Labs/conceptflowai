@@ -41,17 +41,42 @@ def test_scheduler_settings_reject_unbounded_values(
         )
 
 
-def test_scheduler_enablement_requires_installed_report_runtime() -> None:
-    with pytest.raises(ValidationError, match="installed report nodes"):
+def test_scheduler_enablement_requires_an_installed_execution_profile() -> None:
+    with pytest.raises(ValidationError, match="installed report or Python/JSON trigger profile"):
         SchedulerWorkerSettings(
             _env_file=None,
             scheduler_database_url="postgresql://fixture:fixture@localhost/fixture",
             schedules_enabled=True,
         )
-    with pytest.raises(ValidationError, match="installed report nodes"):
+    with pytest.raises(ValidationError, match="installed report or Python/JSON trigger profile"):
         Settings(
             _env_file=None,
             database_url="postgresql://fixture:fixture@localhost/fixture",
             redis_url="redis://localhost:6379/0",
             schedules_enabled=True,
         )
+
+
+def test_json_only_scheduling_configuration_needs_no_artifact_credentials() -> None:
+    image = "sha256:" + "a" * 64
+    api = Settings(
+        _env_file=None,
+        database_url="postgresql://fixture:fixture@localhost/fixture",
+        redis_url="redis://localhost:6379/0",
+        schedules_enabled=True,
+        python_nodes_enabled=True,
+        json_triggers_enabled=True,
+        sandbox_image_digest=image,
+        sandbox_socket_path=Path("/fixture/runner.sock"),
+    )
+    worker = SchedulerWorkerSettings(
+        _env_file=None,
+        scheduler_database_url="postgresql://fixture:fixture@localhost/fixture",
+        schedules_enabled=True,
+        python_nodes_enabled=True,
+        json_triggers_enabled=True,
+        sandbox_image_digest=image,
+    )
+    assert api.artifacts_enabled is False and api.report_nodes_enabled is False
+    assert worker.report_nodes_enabled is False
+    assert "sandbox_socket_path" not in SchedulerWorkerSettings.model_fields

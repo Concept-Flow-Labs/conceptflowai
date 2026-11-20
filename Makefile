@@ -3,6 +3,10 @@ PNPM ?= pnpm
 DOCKER ?= docker
 API_PORT ?= 8000
 ENV_SERVICES ?= api migrations artifacts runtime
+SANDBOX_IMAGE_TAG ?= conceptflowai-python:local-v1
+SANDBOX_DIRECTORY ?= /tmp/cfa-python-$(shell id -u)
+SANDBOX_DOCKER_HOST ?= unix:///var/run/docker.sock
+SANDBOX_DOCKER_BINARY ?= $(shell command -v $(DOCKER))
 COMPOSE = $(DOCKER) compose -f infra/compose/development.yml
 UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
 UV_PYTHON_INSTALL_DIR ?= $(CURDIR)/.cache/uv/python
@@ -10,6 +14,7 @@ export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 
 .PHONY: connection-worker connection-once help bootstrap bootstrap-python bootstrap-node env-init dev-up identity-up objectstore-up dev-down db-roles migrate dev-api dev-web check-web build-web artifact-worker artifact-scan-once artifacts-cleanup runtime-worker runtime-once runtime-reconcile runtime-dispatch planning-worker planning-once planning-reconcile planning-purge delivery-worker delivery-once delivery-reconcile lint format typecheck test test-unit test-contracts test-js-contracts test-integration test-oidc generate-contracts check-contract-drift check build compose-check
 .PHONY: scheduler-setup scheduler-worker scheduler-once
+.PHONY: python-sandbox-build python-sandbox-broker
 .PHONY: plan-integration-isolated test-integration-isolated test-integration-harness
 .PHONY: operations-help
 .PHONY: eval-ai-fixtures eval-ai-live backup-check restore-drill
@@ -38,8 +43,10 @@ help:
 	  'runtime-once     Process one eligible runtime step' \
 	  'runtime-reconcile Recover expired leases, cancellations and missed wakeups' \
 	  'runtime-dispatch Dispatch pending identifier-only outbox wakeups' \
+	  'python-sandbox-build Build the separately reviewed local Python runner image' \
+	  'python-sandbox-broker Start the isolated runner; requires immutable SANDBOX_IMAGE_ID' \
 	  'scheduler-setup Generate private credentials for the two restricted local scheduler roles' \
-	  'scheduler-worker Admit recurring reports with explicit fresh-input collections' \
+	  'scheduler-worker Admit activated fresh-file reports and opt-in fixed-JSON timers' \
 	  'scheduler-once  Process one bounded due-binding batch' \
 	  'connection-worker/connection-once Import reviewed read-only mailbox sources' \
 	  'operations-help  Inspect the explicit local erasure operator commands' \
@@ -127,6 +134,14 @@ artifacts-cleanup:
 
 runtime-worker:
 	$(UV) run --locked python -m conceptflowai.runtime.worker
+
+python-sandbox-build:
+	$(DOCKER) build -f infra/images/python-function.Dockerfile -t "$(SANDBOX_IMAGE_TAG)" .
+
+python-sandbox-broker:
+	@test -n "$(SANDBOX_IMAGE_ID)" || { printf '%s\n' 'Set SANDBOX_IMAGE_ID to the reviewed sha256 image ID; see README.md.' >&2; exit 1; }
+	$(UV) run --locked python -c 'from pathlib import Path; import sys; Path(sys.argv[1]).mkdir(mode=0o700, exist_ok=True)' "$(SANDBOX_DIRECTORY)"
+	$(UV) run --locked python -m conceptflowai.sandbox.broker --socket "$(SANDBOX_DIRECTORY)/runner.sock" --image "$(SANDBOX_IMAGE_ID)" --docker-host "$(SANDBOX_DOCKER_HOST)" --docker "$(SANDBOX_DOCKER_BINARY)"
 
 scheduler-worker:
 	$(UV) run --locked python -m conceptflowai.scheduling.worker

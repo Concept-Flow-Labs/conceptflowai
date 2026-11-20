@@ -2,40 +2,48 @@
 
 Design reusable workflows on a visual canvas. Add and connect installed steps,
 configure their inputs, save drafts, publish reviewed versions and inspect each
-execution. Optional AI assistance can propose a workflow for you to review.
+execution. Optional AI assistance can propose a workflow or generate a Python
+function for you to review.
 
 **Current release: tested local development/test candidate.** Run it on your own
 computer with the setup below. Hosted production deployment is not available yet.
-The currently installed execution steps handle CSV/XLSX tables, text/decimal
-filtering, exact calculations and private PDF output. AI planning, reviewed email,
-recurring admission and read-only IMAP intake are optional services.
+The installed profiles handle CSV/XLSX reports and, when enabled, typed JSON inputs
+through reviewed Python functions. AI assistance, authenticated webhooks, timers,
+reviewed email and read-only IMAP intake are optional services.
 
 Start here:
 
 - [Install and start the app](#local-setup) · [Sign in](#local-sign-in)
 - [Create a workflow](#create-a-workflow-graphically) · [Save, publish and run](#save-publish-and-run)
+- [Python functions and typed inputs](#create-a-python-function-workflow) · [Validation](#validate-before-running)
 - [Data and calculations](#calculations-and-data-rules) · [Library and reuse](#reuse-a-workflow)
 - [AI assistance](#use-ai-assistance) · [Email](#send-a-report-by-email)
 - [Recurring execution](#set-up-recurring-reports) · [Mailbox inputs](#connect-a-mailbox)
+- [Webhooks and JSON timers](#start-from-a-webhook-or-json-timer)
 - [Troubleshooting](#troubleshooting) · [Operator configuration](#operator-and-developer-reference)
 - [Release profile](docs/operations/local-release.md) · [Architecture](docs/adr/0001-foundation.md)
 
 ### What can you use today?
 
-| Capability          | Current scope                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------- |
-| Visual editor       | Add, configure and connect installed steps; keyboard alternatives and compact mobile views        |
-| Versioned workflows | Persistent drafts, validation, immutable publication and private run inspection                   |
-| Table processing    | CSV or one XLSX worksheet; text/decimal row filters and exact calculations                        |
-| Results             | Private PDF downloads with bounded retention                                                      |
-| Library             | State filters, versioned templates and archive/restore; portable reuse for unfiltered definitions |
-| AI assistance       | Operator-configured provider/model policies and reviewed proposals                                |
-| Email               | Reviewed, link-only notices to your own verified address                                          |
-| Recurring execution | A fresh eligible input file for each activated schedule occurrence                                |
-| Mailbox inputs      | Read-only IMAP attachments from an approved account/folder                                        |
+| Capability          | Current scope                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| Visual editor       | Add, configure and connect installed steps; keyboard alternatives and compact mobile views  |
+| Versioned workflows | Persistent drafts, validation, immutable publication and private run inspection             |
+| Table processing    | CSV or one XLSX worksheet; text/decimal row filters and exact calculations                  |
+| Results             | Private PDF downloads with bounded retention, or JSON results for function workflows        |
+| Python functions    | Separate linear JSON workflow, declared schemas, source review and isolated execution       |
+| Typed inputs        | Manual form fields from your workflow schema; no uploaded file required                     |
+| Validation          | Graph/configuration/schema checks, explicit function tests and published-input preflight    |
+| Library             | State filters, versioned templates and archive/restore; portable reuse for eligible reports |
+| AI assistance       | Operator-configured provider/model policies and reviewed proposals                          |
+| Email               | Reviewed, link-only notices to your own verified address                                    |
+| Recurring execution | A fresh eligible input file for each activated schedule occurrence                          |
+| Webhooks and timers | Authenticated incoming JSON or an activated recurrence with explicitly saved JSON inputs    |
+| Mailbox inputs      | Read-only IMAP attachments from an approved account/folder                                  |
 
-Branches, loops, arbitrary code, date/time filtering and general Drive/Slack/Teams/
-Notion/webhook connectors remain future work. Optional adapters have contract tests;
+Branches, loops, mixing Python with file-report nodes, date/time table filtering,
+and general Drive/Slack/Teams/Notion connectors remain future work. Python functions
+have no network, host-file or credential access. Optional adapters have contract tests;
 each real provider account/model still needs verification. Current acceptance
 limits and remaining gates are described in the [local release profile](docs/operations/local-release.md).
 
@@ -55,7 +63,7 @@ limits and remaining gates are described in the [local release profile](docs/ope
 ## Create a workflow graphically
 
 [Start the app and sign in](#local-setup) first. Choose **Start blank workflow** in the library, name it, then add steps from the
-palette. The installed steps currently support this linear execution path:
+palette. For a file report, the installed steps support this linear execution path:
 
 | Step                          | Settings to review                                                                    |
 | ----------------------------- | ------------------------------------------------------------------------------------- |
@@ -90,7 +98,92 @@ Keyboard users can use the step list, connection selectors and move buttons.
 On smaller screens, switch between **Canvas**, **Step list** and **Step settings**.
 On desktop, the settings panel scrolls independently.
 
-### Keep only the rows you need
+## Create a Python function workflow
+
+Ask your operator to [enable the isolated Python profile](#enable-isolated-python-functions).
+Start a blank workflow and add **Python function** from the palette. This starts a
+JSON workflow; file-reader/report steps belong to the separate report profile.
+Add more Python functions to build a linear chain. The editor wires the chain;
+each function receives one JSON value and returns one JSON value.
+
+1. In **Start and inputs**, define the **Manual workflow input schema**. Add field
+   names and types, mark required fields, then choose **Apply workflow input schema**.
+   Workflow inputs are an object. Function inputs/outputs may also be arrays,
+   strings, numbers, integers, booleans or null. Use **Advanced JSON Schema** for nested
+   schemas and additional supported constraints.
+2. Select a function. Define **Function input schema** and **Function output schema**.
+   The first function can receive the whole workflow input object or a selected
+   required field; later functions receive their predecessor's output. The
+   producer's schema must fit the consumer's schema. Required fields, types,
+   declared fields and bounds are checked before publication.
+3. Write `main(inputs)` under **Advanced: source and explicit review**, or save
+   the function and use [natural-language generation](#generate-a-function-with-ai).
+   The function must return a JSON-compatible value satisfying its output schema.
+   Standard-library Python is available; packages depend on the operator's reviewed
+   runner image. Neither network access nor application secrets are supplied.
+4. Choose **Apply function settings** and **Save draft**, enter **Test input (JSON
+   value)** and choose **Test function**.
+   This explicitly executes the current source in isolation and checks its input
+   and output. Test representative and failure cases. A test does not publish or
+   create a workflow run, and a passing test applies only to those inputs.
+5. Read the exact source, check its calculations and schemas, select the review
+   checkbox, then choose **Approve reviewed source**, **Apply function settings**
+   and **Save draft**. Source edits and applying generated code clear approval.
+6. Review **Draft validation**, choose the **JSON result** function and publish
+   the valid saved draft. Open its workflow page, fill the typed manual inputs,
+   choose **Validate before Run**, then **Run validated version**. Inspect step states and
+   the JSON result on the run page.
+
+No input file is needed for this profile. Missing optional fields, null, false,
+zero and empty text are distinct values. Numbers use JSON numeric semantics;
+transport integers must stay within ±9,007,199,254,740,991. Use strings when exact
+large integers or decimal representations are required, and handle them explicitly
+inside the function. Nonfinite numbers and non-JSON return values are rejected.
+
+The supported schema dialect uses explicit types, closed object properties and
+required fields, array item schemas, enums/constants and numeric/length/item
+bounds. References, regular expressions and schema combinators are not supported.
+An unprovable connection is rejected; widen the consumer schema or make the
+producer contract more precise. Runtime checks still validate actual values.
+Custom-source workflows currently block portable export, import and duplication.
+
+### Generate a function with AI
+
+Configure [AI assistance](#optional-service-configuration) as well as the Python
+profile. Apply and save the function's schemas first. Under **Describe this
+function**, explain its intended behavior, choose an approved **Provider** and
+**Model**, review the displayed processing context and consent when required.
+Choose **Generate source proposal**, wait for the job and review the proposed
+source before applying it. Apply saves a proposal; it never approves, publishes
+or runs code. Reopen the function, test it and approve the reviewed source yourself.
+
+Generation sends the description, saved input/output schemas and any explicitly
+approved clarification answers. It does not send existing source, surrounding
+nodes or run inputs. Schema enum/constant values are part of the reviewed context;
+avoid secrets in descriptions and schemas. Existing report-planner suggestions
+cannot use custom-source workflows as context. Provider errors and quotas retain
+the same durable accounting as report planning; there is no implicit fallback.
+
+## Validate before running
+
+Draft validation checks the graph, bindings, node settings, input/output schemas,
+Python syntax/signature and reviewed-source hashes. It reports node/field paths
+and source locations where available. Incomplete drafts can still be saved;
+publication requires valid contracts and explicit source review.
+
+On a published JSON workflow, **Validate before Run** checks that exact revision
+and the supplied values, your current permission, workflow state, installed code
+and isolated-runner readiness. Changing inputs or revision invalidates the result.
+Run admission repeats the authoritative checks; a successful preflight reserves
+no quota and cannot guarantee that later admission will succeed.
+
+Static validation cannot prove that every Python path satisfies its contract or
+that a calculation matches your intent. **Test function** executes an explicit
+case; every real step checks its actual input and output again. Invalid output,
+timeouts and cancellation fail safely with bounded diagnostics. Python nodes do
+not retry automatically.
+
+## Filter report rows
 
 With the reader already connected to the first calculation, choose **Filter rows**
 to insert a single filter between them. Choose **All conditions** (every condition
@@ -195,7 +288,8 @@ setup draft** to preserve its settings for repair. A copy never installs code or
 catalog changes. This is an operator-curated catalog; user publishing and a
 marketplace are not available.
 
-For unfiltered definitions, export a workflow as portable JSON, use **Import
+For supported report definitions without private filter constants or custom code,
+export a workflow as portable JSON, use **Import
 workflow** to preview it, enter a new name and choose **Import as draft**.
 **Duplicate saved draft** uses that same reviewed process. Copies preserve supported
 settings and node versions, but omit private files, account permissions, layout,
@@ -203,8 +297,8 @@ publications, runs and schedules. Select fresh inputs, review and publish yourse
 Unsaved edits are not copied. After an uncertain response, **Retry draft import**
 reuses the captured request; check the library before creating another copy.
 Review authored names/descriptions/column labels before sharing an export.
-Filtered definitions currently block portable export, duplication and import to
-protect their private literal values.
+Filtered and custom-source definitions currently block portable export,
+duplication and import to protect their private values and code.
 
 Choose **Archive workflow**, review its effects and confirm. Archiving makes it
 read-only, blocks new runs and pauses all its schedules, including those owned by
@@ -267,8 +361,54 @@ published report, then:
 A successful source parse consumes its file even if a later calculation fails.
 Empty queues and overlapping runs do not reuse the last file. Editing/publishing
 a workflow does not redirect an existing schedule to the new revision. Archiving
-pauses all its schedules; restoring leaves them paused. Scheduled reports do not
+pauses all its schedules and JSON triggers; restoring leaves them paused. Scheduled reports do not
 automatically email their output. See [scheduler setup](#optional-service-configuration).
+
+## Start from a webhook or JSON timer
+
+This requires a published [Python function workflow](#create-a-python-function-workflow)
+and operator-enabled JSON triggers. Open its workflow page and find **Webhook and
+scheduled starts**. Each trigger belongs to its creator and pins an exact published
+version; editing or republishing does not redirect it.
+
+For an incoming request, name the trigger, choose **Authenticated webhook** and
+**Create paused trigger**. Copy its one-time token into the calling application's
+secret storage before dismissing it. Review the pinned version/input scope, select
+the review checkbox, then choose **Activate reviewed trigger**. Creation alone
+does not permit execution.
+
+In this local release the caller must be able to reach your local API; public
+hosting and webhook ingress are not configured. The caller sends a POST to the
+displayed `/api/v1/hooks/{trigger_id}` endpoint:
+
+| Part              | Required value                                                              |
+| ----------------- | --------------------------------------------------------------------------- |
+| `Authorization`   | `Bearer` followed by the private webhook token                              |
+| `Content-Type`    | `application/json`                                                          |
+| `Idempotency-Key` | A new unique key for each intended run                                      |
+| Body              | The workflow's typed input object, without a `revision` or `inputs` wrapper |
+
+Retry an uncertain response with the **same key and identical body**; changing the
+body with that key conflicts. A successful response admits a run, whose execution
+still requires the runtime worker. A browser session does not substitute for the
+bearer token. Never place the token in a URL, source repository or logs. It cannot
+be retrieved later; if lost, use **Revoke… → Revoke permanently** and create a new
+trigger. **Pause** stops admissions while preserving the token for a later review.
+
+For recurrence, choose **Schedule with fixed JSON inputs**, configure its interval
+or daily/weekly/monthly rule and IANA timezone, and enter the values under **Saved
+inputs for every occurrence**. **Use current manual inputs** copies the values
+currently entered above. Choose **Create paused trigger**, inspect **Preview next
+occurrences**, review its saved inputs and activate it separately. These values are
+reused deliberately for every occurrence; file-report schedules continue to require
+a fresh enrolled file. Both API and scheduler worker must enable JSON timers.
+
+Inspect the trigger's next occurrence and safe attention code. Missed occurrences
+beyond the allowed grace period and occurrences overlapping an active workflow
+run are skipped rather than replayed as an unbounded backlog.
+Archive pauses triggers and blocks new admissions; accepted runs can finish.
+Restore leaves triggers paused. Revocation is permanent; to change a revision,
+schema, timer inputs or recurrence, create and review a replacement trigger.
 
 ## Connect a mailbox
 
@@ -310,6 +450,10 @@ the [workspace-erasure runbook](docs/operations/workspace-erasure.md).
 | File is rejected                        | Check UTF-8 CSV headers/row widths or XLSX worksheet/header and stored values; inspect the safe validation error                            |
 | Run report is unavailable               | Save and publish a valid draft, select a validated matching file, and check that the workflow is active and its installed code is available |
 | Run stays queued                        | Keep `make runtime-worker` running and inspect its terminal; accepted work survives a worker restart                                        |
+| Python test/preflight cannot run        | Start the separate broker; match its immutable image/socket in API and runtime, and inspect its safe startup error                          |
+| Function cannot publish                 | Fix schema/binding/source issues, approve the exact source, apply settings and save; generation never grants approval                       |
+| Python output is rejected               | Return only bounded JSON matching the declared output schema; use strings for exact large integers and decimals                             |
+| Webhook is unauthorized or paused       | Use its bearer token, activate the reviewed trigger, and check owner/workflow state; a session cookie does not authorize a hook             |
 | Wrong sheet or missing column           | Choose the exact XLSX worksheet/header and case-sensitive column names, then save/publish the changed draft                                 |
 | Filter returns no report                | Check predicates and source values; zero matches lead to `TABLE_EMPTY`, so no PDF is created                                                |
 | Decimal calculation fails               | Remove currency symbols/separators/exponents; fix blank/malformed metric cells and review exact-average limits                              |
@@ -502,12 +646,14 @@ ignored. Create private files with restrictive permissions (`umask 077`).
 
 ### Optional service configuration
 
-| Service        | API/worker flag            | Separate worker configuration                                                                                      | Worker command           |
-| -------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------ |
-| AI planning    | `PLANNING_ENABLED=true`    | [planning.env.example](infra/env/planning.env.example) → private `.env.planning`                                   | `make planning-worker`   |
-| Reviewed email | `DELIVERY_ENABLED=true`    | [delivery.env.example](infra/env/delivery.env.example) → private `.env.delivery`                                   | `make delivery-worker`   |
-| Schedules      | `SCHEDULES_ENABLED=true`   | [scheduler.env.example](infra/env/scheduler.env.example); initial setup utility generates private `.env.scheduler` | `make scheduler-worker`  |
-| IMAP inputs    | `CONNECTIONS_ENABLED=true` | [connections.env.example](infra/env/connections.env.example) → private `.env.connections`                          | `make connection-worker` |
+| Service          | API/worker flag              | Separate worker configuration                                                                                      | Worker command                         |
+| ---------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| AI planning      | `PLANNING_ENABLED=true`      | [planning.env.example](infra/env/planning.env.example) → private `.env.planning`                                   | `make planning-worker`                 |
+| Python functions | `PYTHON_NODES_ENABLED=true`  | API/runtime image and socket settings; separate [runner setup](#enable-isolated-python-functions)                  | `make python-sandbox-broker` + runtime |
+| JSON triggers    | `JSON_TRIGGERS_ENABLED=true` | API Python profile; scheduler also enables this flag for timers                                                    | API; timer uses scheduler              |
+| Reviewed email   | `DELIVERY_ENABLED=true`      | [delivery.env.example](infra/env/delivery.env.example) → private `.env.delivery`                                   | `make delivery-worker`                 |
+| Schedules        | `SCHEDULES_ENABLED=true`     | [scheduler.env.example](infra/env/scheduler.env.example); initial setup utility generates private `.env.scheduler` | `make scheduler-worker`                |
+| IMAP inputs      | `CONNECTIONS_ENABLED=true`   | [connections.env.example](infra/env/connections.env.example) → private `.env.connections`                          | `make connection-worker`               |
 
 Create optional private files only for services you intend to configure:
 
@@ -526,6 +672,90 @@ and current migrations. For initial local scheduler credentials, use
 `make scheduler-setup`; do not pre-create `.env.scheduler` or use the utility to
 replace an existing configuration. Do not rerun broad `make db-roles` on an
 existing installation. No real sender or mailbox is preconfigured.
+
+### Enable isolated Python functions
+
+This optional profile runs general Python in disposable restricted containers,
+through a separately operated broker. It is intended for local development/test;
+Docker and the broker are trusted infrastructure. It does not certify safe
+multi-tenant hosting of hostile code. The API and runtime process need no Docker
+socket access; only the broker holds engine authority. The local socket uses an
+owner-only capability file. Processes sharing that OS user are not isolated from
+one another.
+
+First review/apply the current migration chain in an isolated fixture, then the
+intended local database using its migration principal. JSON triggers require
+schema `0018_json_triggers`, existing restricted scheduler and operations helper
+roles, and the new grants. This migration adds no new LOGIN credential. Preserve
+existing role passwords and use the normal [upgrade review](docs/operations/local-release.md#upgrade-rollback-and-support).
+
+Build the runner separately from the application image and inspect its immutable ID:
+
+```sh
+make python-sandbox-build
+docker image inspect conceptflowai-python:local-v1 --format '{{.Id}}'
+id -u
+docker context inspect --format '{{.Endpoints.docker.Host}}'
+```
+
+Use that exact `sha256:…` ID, your numeric user ID and the reviewed Unix Docker
+endpoint below. Linux commonly uses `unix:///var/run/docker.sock`; Docker Desktop
+uses its context's local Unix endpoint. In a separate terminal:
+
+```sh
+make python-sandbox-broker \
+  SANDBOX_IMAGE_ID=sha256:REPLACE_WITH_REVIEWED_IMAGE_ID \
+  SANDBOX_DIRECTORY=/tmp/cfa-python-REPLACE_WITH_UID \
+  SANDBOX_DOCKER_HOST=unix:///REPLACE_WITH_LOCAL_DOCKER_SOCKET
+```
+
+`make python-sandbox-broker` creates a missing directory with mode 0700, preserves existing
+permissions, and starts no API/worker. The broker refuses an unsafe directory,
+existing socket/capability file, mutable image tag or ineffective confinement.
+Use a short absolute socket path because Unix socket names have platform limits.
+The Docker executable is resolved from `DOCKER`; an explicit absolute path can be
+supplied with `SANDBOX_DOCKER_BINARY`. The broker does not load application
+environment files and clears ambient credentials before invoking Docker.
+
+Add matching settings to the existing private `.env` and `.env.runtime`, preserving
+their different credentials:
+
+```dotenv
+PYTHON_NODES_ENABLED=true
+SANDBOX_IMAGE_DIGEST=sha256:REPLACE_WITH_REVIEWED_IMAGE_ID
+SANDBOX_SOCKET_PATH=/tmp/cfa-python-REPLACE_WITH_UID/runner.sock
+```
+
+Restart the API/runtime processes after reviewing configuration. To generate
+functions, also enable Python and the same image ID in `.env.planning`, keep its
+`REPORT_NODES_ENABLED` flag aligned with the API, configure the same planning policy
+and start the planning worker. It needs no sandbox socket. Function tests and
+preflight require a running broker; saving/reviewing drafts does not execute code.
+
+For webhooks add `JSON_TRIGGERS_ENABLED=true` to `.env`. For JSON timers also set
+`SCHEDULES_ENABLED=true` in `.env`; in `.env.scheduler` enable
+`SCHEDULES_ENABLED`, `PYTHON_NODES_ENABLED` and `JSON_TRIGGERS_ENABLED`, set the same
+`SANDBOX_IMAGE_DIGEST`, and align `REPORT_NODES_ENABLED` with the API. Start
+`make scheduler-worker` with its own restricted credentials. It admits work and
+gets no broker capability, object-store credentials or provider keys. These flags
+do not create or activate any trigger. Keep the broker and runtime worker running
+for manual, webhook and timer execution.
+
+The default runner image contains Python's standard library. An operator may
+build a reviewed dependency image while preserving the required bootstrap,
+entrypoint, nonroot user and permitted environment. No per-run package install or
+image pull is allowed; network remains disabled. Approve and pin the new immutable
+ID in every participating process, review and republish workflows, then recreate
+and activate their triggers. Do not embed credentials in an image. Unrestricted
+network, arbitrary host files and runtime dependency installation are outside this
+profile; use dedicated connectors for external actions when supported.
+
+Each function has at most 30 seconds, 256 MiB RAM, 16 processes and one CPU. Source is
+limited to 64 KiB; input/output JSON to 256 KiB each, depth 32 and 10,000 values. The broker
+serializes code containers and checks actual confinement before accepting work.
+See [ADR-012](docs/adr/0012-json-python-workflows.md) for the execution, privacy and
+trigger boundaries, and the [operations runbook](docs/operations/local-operations.md)
+for recovery.
 
 **AI providers.** The operator selects exact models and endpoint origins, not the
 browser. Seven tested protocol profiles cover `openai_responses`,
@@ -609,8 +839,9 @@ and [uncertain-outcome recovery](docs/operations/local-operations.md#external-or
 Contract tests do not prove real sender authorization or inbox delivery.
 
 **Recurring and mailbox services.** Review the exact published revision,
-collection policy, recurrence and timezone before schedule activation; each
-occurrence needs a fresh file. For IMAP, configure `CONNECTION_PROVIDERS` with a
+collection policy, recurrence and timezone before report-schedule activation;
+each report occurrence needs a fresh file. JSON timers instead reuse their
+explicitly saved values as described in [JSON starts](#start-from-a-webhook-or-json-timer). For IMAP, configure `CONNECTION_PROVIDERS` with a
 reviewed TLS endpoint/account/folder policy in API and worker, then grant explicit
 user consent. Existing-message intake and polling each need their own review.
 The adapter never changes/deletes messages. See [ADR-010](docs/adr/0010-recurrence-and-fresh-inputs.md),
@@ -631,14 +862,17 @@ a run pin. `make artifacts-cleanup` is an explicit one-shot cleanup; preserve
 paired database/bucket state and pause cleanup during recovery. See
 [private artifact design](docs/adr/0003-private-artifacts.md).
 
-Use the API's generated `/docs` for routes, payloads and current limits. Mutations
-require the session, trusted Origin and CSRF token; drafts/publication use exact
+Use the API's generated `/docs` for routes, payloads and current limits. Browser mutations
+require the session, trusted Origin and CSRF token; independent webhook admissions
+require their bearer token instead; drafts/publication use exact
 ETags and idempotency keys. Published revisions pin installed implementation and
 asset hashes. Exports are unresolved portable definitions and grant no authority.
 The installed runtime is linear, with durable SQL state, bounded retries,
-cancellation and separate private run access. It does not execute arbitrary code.
+cancellation and separate private run access. Custom Python is admitted only
+through the separately configured isolated profile, with one attempt per step.
 See [publication](docs/adr/0004-workflow-publication.md), [runtime](docs/adr/0005-durable-runtime.md),
-[filter contract](docs/adr/0011-bounded-table-filter.md) and the
+[filter contract](docs/adr/0011-bounded-table-filter.md),
+[JSON/Python profile](docs/adr/0012-json-python-workflows.md) and the
 [shared schema](packages/workflow-schema/README.md).
 
 ## Checks and contracts

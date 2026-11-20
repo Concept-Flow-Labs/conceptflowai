@@ -17,6 +17,7 @@
 **/.envrc
 PROGRESS.md
 PROJECT_SPEC.md
+**/*.capability
 node_modules
 **/node_modules
 dist

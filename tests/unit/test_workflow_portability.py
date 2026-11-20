@@ -373,20 +373,20 @@ def test_report_editor_accepts_chained_aggregates(document: dict[str, Any]) -> N
 
 
 @pytest.mark.parametrize(
-    "constraints,expected",
+    "constraints,expected,contract_valid",
     [
-        ({"minLength": 1000, "maxLength": 2000}, False),
-        ({"maxLength": 35}, False),
-        ({"minLength": 36, "maxLength": 36}, True),
-        ({"const": "00000000-0000-4000-8000-000000000001"}, False),
-        ({"enum": ["00000000-0000-4000-8000-000000000001"]}, False),
+        ({"minLength": 1000, "maxLength": 2000}, False, False),
+        ({"maxLength": 35}, False, True),
+        ({"minLength": 36, "maxLength": 36}, True, True),
+        ({"const": "00000000-0000-4000-8000-000000000001"}, False, True),
+        ({"enum": ["00000000-0000-4000-8000-000000000001"]}, False, True),
     ],
 )
 def test_report_editor_requires_schema_to_accept_fresh_uploaded_artifact_ids(
-    document: dict[str, Any], constraints: dict[str, Any], expected: bool
+    document: dict[str, Any], constraints: dict[str, Any], expected: bool, contract_valid: bool
 ) -> None:
     document["input_schema"]["properties"]["sales_file"].update(constraints)
-    assert validate_workflow(document).valid
+    assert validate_workflow(document).valid is contract_valid
     assert report_editor_ready(document) is expected
 
 

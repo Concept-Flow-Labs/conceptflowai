@@ -48,7 +48,7 @@ dev = [
 packages = ["src/conceptflowai"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/PROGRESS.md", "/PROJECT_SPEC.md", "**/.env", "**/.env.*", "**/.envrc"]
+exclude = ["/PROGRESS.md", "/PROJECT_SPEC.md", "**/.env", "**/.env.*", "**/.envrc", "**/*.capability"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "packages/workflow-schema/workflow.schema.json" = "conceptflowai/_contracts/workflow.schema.json"

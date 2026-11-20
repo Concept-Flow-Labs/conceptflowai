@@ -2,6 +2,7 @@
 
 import hashlib
 import platform
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 
@@ -35,6 +36,7 @@ _SOURCE_MODULES = (
     "runtime/worker.py",
     "workflows/documents.py",
     "workflows/validation.py",
+    "workflows/schema_compatibility.py",
     "workflows/profiles.py",
     "workflows/control.py",
     "workflows/conditions.py",
@@ -86,16 +88,77 @@ def _installed_entries() -> dict[tuple[str, str], ExecutableNode]:
     }
 
 
-def verify_current_installation(kernel: ExecutionKernel) -> None:
-    current = {key: entry.implementation for key, entry in _installed_entries().items()}
+def _python_handler(*_args: object) -> dict[str, object]:
+    from conceptflowai.runtime.kernel import KernelError
+
+    raise KernelError("PYTHON_SANDBOX_REQUIRED")
+
+
+def _configured_entries(
+    python_image_digest: str | None, include_reports: bool
+) -> dict[tuple[str, str], ExecutableNode]:
+    entries = _installed_entries() if include_reports else {}
+    if python_image_digest is not None:
+        import re
+
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", python_image_digest):
+            raise ValueError("Configure an immutable sandbox image ID")
+        root = Path(__file__).resolve().parents[1]
+        sources = {
+            str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for name in ("sandbox", "workflows/schema_compatibility.py", "runtime/functions.py")
+            for path in ([root / name] if (root / name).is_file() else (root / name).glob("*.py"))
+        }
+        sources.update(
+            {
+                name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+                for name in _SOURCE_MODULES
+            }
+        )
+        sources["runtime/python_policy.py"] = hashlib.sha256(
+            (root / "runtime/python_policy.py").read_bytes()
+        ).hexdigest()
+        assets = {"sandbox:image": python_image_digest.removeprefix("sha256:")}
+        entries["python.function", "1.0.0"] = ExecutableNode(
+            InstalledImplementation(
+                canonical_hash(
+                    {
+                        "profile": "isolated-json-python-v1",
+                        "sources": sources,
+                        "image": python_image_digest,
+                    }
+                ),
+                assets,
+            ),
+            _python_handler,
+        )
+    return entries
+
+
+def verify_current_installation(
+    kernel: ExecutionKernel, python_image_digest: str | None = None, include_reports: bool = True
+) -> None:
+    current = {
+        key: entry.implementation
+        for key, entry in _configured_entries(python_image_digest, include_reports).items()
+    }
     cached = kernel.installed_implementations()
     if current != cached:
         raise KernelError("NODE_IMPLEMENTATION_CHANGED")
 
 
-def installed_kernel(max_inline_bytes: int = 262_144) -> ExecutionKernel:
+def installed_kernel(
+    max_inline_bytes: int = 262_144,
+    *,
+    python_image_digest: str | None = None,
+    include_reports: bool = True,
+) -> ExecutionKernel:
     return ExecutionKernel(
-        _installed_entries(),
+        _configured_entries(python_image_digest, include_reports),
         max_inline_bytes=max_inline_bytes,
-        registry_verifier=verify_current_installation,
+        registry_verifier=partial(
+            verify_current_installation,
+            python_image_digest=python_image_digest,
+            include_reports=include_reports,
+        ),
     )

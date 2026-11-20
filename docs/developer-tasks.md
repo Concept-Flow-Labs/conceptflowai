@@ -10,7 +10,8 @@ also checks related repository behavior.
 delivery permission and model-context/wire tests. It then runs the same disposable
 PostgreSQL/Redis profile for HTTP authorization, tenant RLS, approval, quota and
 lifecycle boundaries. Neither target certifies arbitrary-code isolation or a
-hosted penetration test. Arbitrary Python remains unavailable.
+hosted penetration test. The optional JSON/Python profile needs its separate
+runner, SQL and browser acceptance described below.
 
 Both commands require the existing locked environment and the local images listed
 in [the integration harness guide](../infra/testing/README.md). Their integration
@@ -30,6 +31,29 @@ A reproducible browser target needs that actual browser driver or a recorded
 manual/CUA acceptance boundary. Frontend unit tests and HTTP OIDC tests do not
 satisfy browser E2E. See [the browser profile](../infra/testing/README.md#separate-browser-acceptance-fixture)
 for the available functional setup and its execution gates.
+
+## JSON/Python workflow verification
+
+`make test-unit` includes schema assignability, isolated-broker policy/transport,
+function generation/approval/dispatch and JSON-trigger admission/HTTP contracts.
+`make test-contracts` checks shared workflow fixtures in Python and JavaScript;
+`make check-web` checks the typed authoring, preflight and trigger controls.
+Mock/fake-engine tests are not proof of real container confinement or SQL RLS.
+
+Run the isolated `database` profile for real trigger permission, replay, timer,
+quota and archive/admission race checks; the normal profile also covers storage
+and existing report journeys. No development database or dotenv file is used by
+those fixtures. For actual Python execution, build the separate runner with
+`make python-sandbox-build`, review the immutable image ID and follow
+[broker setup](../README.md#enable-isolated-python-functions). Retain a real-engine
+receipt for readiness, execution, timeout, cancellation, output bounds and owned
+resource cleanup. Neither ordinary API image smoke nor a mocked broker replaces
+that gate. Browser acceptance must exercise the saved schemas, proposal review,
+exact source approval, typed preflight/run and JSON result for the same candidate.
+
+The runner/image policy and privacy boundaries are recorded in
+[ADR-012](adr/0012-json-python-workflows.md). Live provider model quality and hosted
+sandbox review remain separate from deterministic integration coverage.
 
 ## Interpret planning evaluation scope
 
@@ -63,7 +87,7 @@ uv run --locked python -m conceptflowai.planning.evaluation_scope \
   --output .cache/planning-evaluation/scope-RUN_ID.json
 ```
 
-The new mode0600 sidecar preserves every target verdict, records the original
+The new mode 0600 sidecar preserves every target verdict, records the original
 checkpoint hash and corpus-version difference, omits provider text/attempts and
 never changes scores or grants a release pass. It refuses existing output files.
 These notes never enter model context and do not expand the trusted runtime.

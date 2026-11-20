@@ -16558,7 +16558,8 @@
           },
           "constructor": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": [
@@ -16725,7 +16726,8 @@
           },
           "__proto__": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": [
@@ -16892,7 +16894,8 @@
           },
           "toString": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": [
@@ -17059,7 +17062,8 @@
           },
           "a/b~c": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": [
@@ -17226,7 +17230,8 @@
           },
           "~1": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": [

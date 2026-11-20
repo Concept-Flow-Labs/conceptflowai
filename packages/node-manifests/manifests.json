@@ -1077,6 +1077,73 @@
       "default_timeout_seconds": 60,
       "test_behavior": "pure_only",
       "implementation_digest_source": "server_registry"
+    },
+    {
+      "type": "python.function",
+      "type_version": "1.0.0",
+      "label": "Python function",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "isolated_python",
+      "side_effect_class": "none",
+      "deterministic": false,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {}
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "value": {}
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "input_schema": {
+            "type": "object"
+          },
+          "output_schema": {
+            "type": "object"
+          },
+          "approved_source_hash": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{64})?$"
+          }
+        },
+        "required": [
+          "source",
+          "input_schema",
+          "output_schema",
+          "approved_source_hash"
+        ],
+        "additionalProperties": false
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [
+        "sandbox.python"
+      ],
+      "retry_class": "no_automatic_retry",
+      "default_timeout_seconds": 30,
+      "test_behavior": "isolated_only",
+      "implementation_digest_source": "server_registry"
     }
   ]
 }

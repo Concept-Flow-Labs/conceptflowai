@@ -38,7 +38,7 @@ SCRIPT = Path(__file__).resolve()
 STATE_ROOT = Path("/tmp").resolve()
 LABEL = "io.conceptflowai.browser-fixture"
 ROLE_LABEL = LABEL + ".role"
-HEAD = "0017_workflow_lifecycle"
+HEAD = "0018_json_triggers"
 ORIGIN = "http://localhost:8000"
 ROLES = {
     "DATABASE_URL": "conceptflowai_app",

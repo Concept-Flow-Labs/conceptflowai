@@ -1,0 +1,463 @@
+"""Purpose-separated code proposals retain consent, provenance and manual approval."""
+
+from __future__ import annotations
+
+import copy
+import json
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import MagicMock
+from uuid import uuid4
+
+import pytest
+
+from conceptflowai.config import PlanningWorkerSettings
+from conceptflowai.nodes.registry import installed_kernel
+from conceptflowai.planning.domain import PlanningCompileError, model_output_schema, result_hash
+from conceptflowai.planning.functions import (
+    FUNCTION_PROMPT_VERSION,
+    compile_function_candidate,
+    function_prompt_hash,
+)
+from conceptflowai.planning.prompts import request_for
+from conceptflowai.planning.provider_types import ModelReply, Usage
+from conceptflowai.planning.repository import PlanningClaim, PlanningJobRecord, PlanningJobs
+from conceptflowai.planning.service import ClarificationRequest, PlanningServiceError
+from conceptflowai.planning.worker import PlanningWorker
+from conceptflowai.workflows.documents import admit_draft, canonical_hash
+from tests.unit.test_filter_planning import envelope
+from tests.unit.test_planning_domain import definition
+from tests.unit.test_planning_xlsx_service import draft, harness, request, submit
+
+IMAGE = "sha256:" + "a" * 64
+SOURCE = "def main(inputs):\n    return {'x': inputs['x'] + 1}\n"
+SCHEMA = {
+    "type": "object",
+    "properties": {"x": {"type": "integer"}},
+    "required": ["x"],
+    "additionalProperties": False,
+}
+
+
+def state_with_function() -> Any:
+    state: Any = harness()
+    state.service.settings.python_nodes_enabled = True
+    state.service.settings.sandbox_image_digest = IMAGE
+    state.service.implementations = installed_kernel(
+        python_image_digest=IMAGE
+    ).installed_implementations()
+    state.workflow_id, state.token, _ = draft(state, xlsx=False)
+    graph = definition()
+    graph["description"] = "PRIVATE_SURROUNDING_DESCRIPTION"
+    graph["input_schema"] = {
+        "type": "object",
+        "properties": {"payload": SCHEMA},
+        "required": ["payload"],
+        "additionalProperties": False,
+    }
+    graph["nodes"] = [
+        {
+            "id": "code",
+            "type": "python.function",
+            "type_version": "1.0.0",
+            "label": "PRIVATE_NODE_LABEL",
+            "config": {
+                "source": "# PRIVATE_EXISTING_SOURCE\ndef main(inputs): return inputs",
+                "input_schema": copy.deepcopy(SCHEMA),
+                "output_schema": copy.deepcopy(SCHEMA),
+                "approved_source_hash": "f" * 64,
+            },
+            "inputs": {"value": {"source": "input", "pointer": "/payload"}},
+        }
+    ]
+    graph["entry_node_id"], graph["edges"] = "code", []
+    graph["outputs"] = {"result": {"source": "node", "node_id": "code", "pointer": "/value"}}
+    graph["ui"] = {"positions": {"code": {"x": 23, "y": 42}}}
+    state.current = admit_draft(graph, state.workflow_id)
+    state.workflows.get.return_value[1].definition = state.current
+    state.value = request(
+        state,
+        purpose="python_function",
+        node_id="code",
+        workflow_id=state.workflow_id,
+        draft_edit_token=state.token,
+        artifact_id=None,
+        sheet_name=None,
+        header_row=1,
+        prompt="Increment the declared integer field.",
+    )
+    return state
+
+
+def proposed(state: Any) -> tuple[dict[str, Any], Any]:
+    submission = submit(state, state.value)
+    payload = submission.input_payload
+    result = compile_function_candidate(
+        json.dumps(envelope({"source": SOURCE}, mode="patch", token=state.token)), payload
+    )
+    return payload, result
+
+
+def application() -> Any:
+    state = state_with_function()
+    state.payload, state.result = proposed(state)
+    state.stored = state.result.model_dump()
+    state.expected_hash = result_hash(state.result)
+    state.job_id = uuid4()
+    state.job = SimpleNamespace(
+        workflow_id=state.workflow_id,
+        target_workflow_id=state.workflow_id,
+        prompt_version=FUNCTION_PROMPT_VERSION,
+        prompt_hash=function_prompt_hash(),
+        schema_hash=canonical_hash(model_output_schema()),
+        catalog_hash=state.payload["catalog"]["registry_hash"],
+        context_hash=canonical_hash(state.payload["context"]),
+        input_hash=canonical_hash(state.payload),
+        expected_draft_edit_token=state.token,
+        result_hash=state.expected_hash,
+    )
+    state.repository.get.return_value = state.job
+    state.repository.input_payload.return_value = state.payload
+    state.writes = []
+
+    def apply(_user: Any, _job: Any, _version: Any, _hash: Any, prepare: Any) -> Any:
+        value = prepare(state.workflow_id, state.current, state.stored)
+        state.writes.append(value)
+        return value
+
+    state.repository.apply_proposal.side_effect = apply
+    return state
+
+
+def test_generation_wire_contains_only_approved_description_schemas_and_token() -> None:
+    state = state_with_function()
+    payload, _ = proposed(state)
+    payload["clarifications"] = [
+        {
+            "questions": [{"label": "PRIVATE_OLD_QUESTION"}],
+            "answers": {"behavior": "Increment once"},
+        }
+    ]
+    outgoing = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    packet = json.loads(outgoing.messages[0].content)
+    assert set(packet) == {
+        "description",
+        "input_schema",
+        "output_schema",
+        "draft_edit_token",
+        "clarifications",
+    }
+    assert packet["clarifications"] == [{"behavior": "Increment once"}]
+    assert packet["input_schema"] == SCHEMA
+    assert "PRIVATE_" not in str(outgoing)
+    assert "node_id" not in packet and "definition" not in packet
+    state.artifacts.get.assert_not_called()
+    submission = state.repository.accept.call_args.args[4]
+    assert submission.prompt_version == FUNCTION_PROMPT_VERSION
+    assert submission.prompt_hash == function_prompt_hash()
+    assert submission.consent_scope["function_description_and_schemas"] is True
+    assert submission.consent_scope["current_draft"] is False
+    assert submission.consent_scope["file_rows"] is False
+
+
+def test_generation_applies_only_source_and_clears_approval_without_publication() -> None:
+    state = application()
+    actual = state.service.apply(state.user_id, state.job_id, 1, state.expected_hash)
+    expected = copy.deepcopy(state.current)
+    expected["nodes"][0]["config"].update(source=SOURCE, approved_source_hash="")
+    expected = admit_draft(expected, state.workflow_id)
+    assert actual == expected
+    assert len(state.writes) == 1
+    assert state.current["nodes"][0]["config"]["source"] != SOURCE
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "prompt_version",
+        "prompt_hash",
+        "schema_hash",
+        "catalog_hash",
+        "context_hash",
+        "input_hash",
+        "workflow_id",
+        "target_workflow_id",
+        "expected_draft_edit_token",
+        "result_hash",
+    ],
+)
+def test_apply_revalidates_every_function_job_pin(field: str) -> None:
+    state = application()
+    # Keep function dispatch visible when testing the dedicated version verifier.
+    if field == "prompt_version":
+        state.job.prompt_version = "wrong-purpose"
+    else:
+        setattr(state.job, field, uuid4() if field.endswith("workflow_id") else "stale")
+    with pytest.raises(PlanningServiceError):
+        state.service.apply(state.user_id, state.job_id, 1, state.expected_hash)
+    assert not state.writes
+
+
+@pytest.mark.parametrize(
+    "change", ["other_node", "extra_operation", "approval", "schema", "layout", "binding", "token"]
+)
+def test_apply_rejects_tampered_review_or_unrelated_changes(change: str) -> None:
+    state = application()
+    proposal = state.stored["proposal"]
+    if change == "other_node":
+        proposal["operations"][0]["node_id"] = "other"
+    elif change == "extra_operation":
+        proposal["operations"].append({"op": "rename_workflow", "name": "unreviewed"})
+    elif change == "approval":
+        proposal["operations"][0]["changes"]["approved_source_hash"] = "a" * 64
+    elif change == "schema":
+        proposal["operations"][0]["changes"]["output_schema"] = {"type": "string"}
+    elif change == "layout":
+        proposal["definition"]["ui"] = {}
+    elif change == "binding":
+        proposal["definition"]["nodes"][0]["inputs"]["value"] = {
+            "source": "literal",
+            "value": {"x": 8},
+        }
+    else:
+        proposal["draft_edit_token"] = "stale"
+    from conceptflowai.planning.domain import PlanningResultView
+
+    state.expected_hash = result_hash(PlanningResultView.model_validate(state.stored))
+    state.job.result_hash = state.expected_hash
+    with pytest.raises(PlanningServiceError):
+        state.service.apply(state.user_id, state.job_id, 1, state.expected_hash)
+    assert not state.writes
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"workflow_id": None},
+        {"node_id": None},
+        {"node_id": "wrong"},
+        {"sheet_name": "Private worksheet"},
+        {"header_row": 2},
+        {"artifact_id": uuid4()},
+    ],
+)
+def test_generation_rejects_wrong_scope_before_file_capture_or_budget(
+    change: dict[str, Any],
+) -> None:
+    state = state_with_function()
+    value = state.value.model_copy(update=change)
+    with pytest.raises(PlanningServiceError):
+        submit(state, value)
+    state.artifacts.get.assert_not_called()
+    state.repository.accept.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        {"source": "def main(: PRIVATE"},
+        {"source": SOURCE, "approved_source_hash": "a" * 64},
+        [{"op": "remove_node", "node_id": "code"}],
+        {"source": "async def main(inputs): pass"},
+    ],
+)
+def test_compiler_rejects_non_source_contract_or_bad_signature(candidate: Any) -> None:
+    state = state_with_function()
+    submission = submit(state, state.value)
+    with pytest.raises(PlanningCompileError):
+        compile_function_candidate(
+            json.dumps(envelope(candidate, mode="patch", token=state.token)),
+            submission.input_payload,
+        )
+
+
+def test_unsafe_model_questions_are_not_offered_to_user() -> None:
+    state = state_with_function()
+    submission = submit(state, state.value)
+    candidate = envelope(None, mode="patch", token=state.token)
+    candidate.update(
+        kind="clarification",
+        proposed_change=None,
+        questions=[{"id": "key", "label": "Enter your API key", "choices": [], "required": True}],
+    )
+    with pytest.raises(PlanningCompileError) as failure:
+        compile_function_candidate(json.dumps(candidate), submission.input_payload)
+    assert failure.value.code == "PLANNING_UNSAFE_QUESTION"
+
+
+def test_report_planning_rejects_private_code_before_context_or_budget() -> None:
+    state = state_with_function()
+    value = state.value.model_copy(update={"purpose": "workflow", "node_id": None})
+    with pytest.raises(PlanningServiceError) as failure:
+        submit(state, value)
+    assert failure.value.code == "PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED"
+    state.repository.accept.assert_not_called()
+    state.artifacts.get.assert_not_called()
+
+
+def test_worker_generates_function_without_sending_saved_source_or_other_graph_data() -> None:
+    state = state_with_function()
+    submission = submit(state, state.value)
+    settings = PlanningWorkerSettings(
+        _env_file=None,
+        planning_database_url="postgresql://fixture:fixture@localhost/fixture",
+        planning_providers=state.service.settings.planning_providers,
+        planning_enabled=True,
+        openai_api_key=None,
+        python_nodes_enabled=True,
+        sandbox_image_digest=IMAGE,
+    )
+    job = SimpleNamespace(
+        **vars(submission),
+        id=uuid4(),
+        workspace_id=state.workspace_id,
+        workflow_id=state.workflow_id,
+        input_hash=canonical_hash(submission.input_payload),
+    )
+    claim = PlanningClaim(
+        cast(PlanningJobRecord, job), uuid4(), uuid4(), 1, submission.input_payload
+    )
+    jobs = MagicMock(spec=PlanningJobs)
+    jobs.claim.return_value = claim
+    jobs.heartbeat.return_value = jobs.mark_dispatched.return_value = jobs.complete.return_value = (
+        True
+    )
+    provider = MagicMock()
+    provider.generate.return_value = ModelReply(
+        json.dumps(envelope({"source": SOURCE}, mode="patch", token=state.token)),
+        Usage(10, 10, 20),
+        "synthetic",
+        "exact-synthetic-model",
+    )
+    worker = PlanningWorker(settings, jobs, provider_factory=lambda _: provider)
+    assert worker.once()
+    jobs.complete.assert_called_once()
+    assert jobs.complete.call_args.args[2] == "PROPOSAL"
+    assert "PRIVATE_" not in str(provider.generate.call_args.args[0])
+    assert (
+        jobs.complete.call_args.args[3]["proposal"]["operations"][0]["changes"][
+            "approved_source_hash"
+        ]
+        == ""
+    )
+
+
+@pytest.mark.parametrize(
+    "checkpoint", [None, {"repairs": [{"candidate": "PRIVATE_REPAIR", "issues": []}]}]
+)
+def test_report_worker_blocks_private_code_before_policy_or_repairs(checkpoint: Any) -> None:
+    state = state_with_function()
+    payload = {"context": {"definition": state.current}}
+    jobs = MagicMock(spec=PlanningJobs)
+    job = cast(PlanningJobRecord, SimpleNamespace(id=uuid4()))
+    claim = PlanningClaim(job, uuid4(), uuid4(), 1, payload, checkpoint)
+    jobs.claim.return_value = claim
+    factory = MagicMock(side_effect=AssertionError("Must not create provider"))
+    worker = PlanningWorker(
+        cast(PlanningWorkerSettings, SimpleNamespace(planning_lease_seconds=90)),
+        jobs,
+        provider_factory=factory,
+    )
+    assert worker.once()
+    assert jobs.fail.call_args.args[2] == "PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED"
+    factory.assert_not_called()
+    jobs.mark_dispatched.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "field", [None, "prompt_hash", "input_hash", "context_hash", "catalog_hash"]
+)
+def test_function_clarification_keeps_purpose_and_exact_captured_schema_pins(
+    field: str | None,
+) -> None:
+    state = application()
+    state.job.id, state.job.workspace_id = state.job_id, state.workspace_id
+    state.job.state, state.job.result_kind = "SUCCEEDED", "CLARIFICATION"
+    state.job.result = {
+        "questions": [
+            {"id": "behavior", "label": "How should x change?", "choices": [], "required": True}
+        ]
+    }
+    state.job.provider, state.job.model = "openai", "exact-synthetic-model"
+    value = ClarificationRequest.model_validate(
+        {"answers": [{"question_id": "behavior", "value": "Increment x once."}]}
+    )
+    if field:
+        setattr(state.job, field, "stale")
+        with pytest.raises(PlanningServiceError) as failure:
+            state.service.clarify(state.user_id, state.job_id, value, "followup")
+        assert failure.value.code == "PYTHON_GENERATION_CONTEXT_CHANGED"
+    else:
+        state.service.clarify(state.user_id, state.job_id, value, "followup")
+        submission = state.repository.accept.call_args.args[4]
+        assert submission.prompt_version == FUNCTION_PROMPT_VERSION
+        outgoing = request_for(
+            submission.input_payload,
+            model=state.job.model,
+            max_output_tokens=1000,
+            timeout_seconds=10,
+        )
+        assert "Increment x once." in outgoing.messages[0].content
+        assert "PRIVATE_" not in str(outgoing)
+
+
+@pytest.mark.parametrize(
+    "field", ["input_hash", "prompt_version", "prompt_hash", "catalog_hash", "context_hash"]
+)
+def test_function_worker_rejects_changed_durable_context_before_dispatch(field: str) -> None:
+    state = state_with_function()
+    submission = submit(state, state.value)
+    job = SimpleNamespace(
+        **vars(submission),
+        id=uuid4(),
+        workspace_id=state.workspace_id,
+        workflow_id=state.workflow_id,
+        input_hash=canonical_hash(submission.input_payload),
+    )
+    setattr(job, field, "stale")
+    claim = PlanningClaim(
+        cast(PlanningJobRecord, job), uuid4(), uuid4(), 1, submission.input_payload
+    )
+    jobs = MagicMock(spec=PlanningJobs)
+    jobs.claim.return_value = claim
+    settings = SimpleNamespace(
+        **vars(state.service.settings), planning_lease_seconds=90, planning_heartbeat_seconds=5
+    )
+    factory = MagicMock(side_effect=AssertionError("No provider should be constructed"))
+    worker = PlanningWorker(cast(PlanningWorkerSettings, settings), jobs, provider_factory=factory)
+    assert worker.once()
+    assert jobs.fail.call_args.args[2] == "PLANNING_CONTEXT_CHANGED"
+    factory.assert_not_called()
+    jobs.mark_dispatched.assert_not_called()
+
+
+def test_function_schemas_with_remote_refs_or_examples_never_reach_provider() -> None:
+    state = state_with_function()
+    state.current["nodes"][0]["config"]["input_schema"] = {
+        "$ref": "https://private.example/schema",
+        "examples": ["PRIVATE_EXAMPLE"],
+    }
+    with pytest.raises(PlanningServiceError) as failure:
+        submit(state, state.value)
+    assert failure.value.code == "PYTHON_GENERATION_CONTEXT_INVALID"
+    state.repository.accept.assert_not_called()
+
+
+def test_report_submission_boundary_rejects_private_code_before_wire_construction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = state_with_function()
+    submission = submit(state, state.value)
+    payload = copy.deepcopy(submission.input_payload)
+    payload.pop("purpose")
+    from conceptflowai.planning import service as service_module
+
+    build = MagicMock(side_effect=AssertionError("No report provider packet may be built"))
+    monkeypatch.setattr(service_module, "request_for", build)
+    provider, model = state.service.provider("openai", "exact-synthetic-model")
+    with pytest.raises(PlanningServiceError) as failure:
+        state.service._submit(
+            state.user_id, state.workspace_id, "blocked", {}, provider, model, payload, None
+        )
+    assert failure.value.code == "PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED"
+    build.assert_not_called()

@@ -29,7 +29,7 @@ def manifest():
         "format": smoke.FORMAT,
         "application_version": "0.1.0",
         "python_version": "3.13.18",
-        "schema_revision": "0017_workflow_lifecycle",
+        "schema_revision": "0018_json_triggers",
         "source": {"__init__.py": checksum},
         "migrations": {"env.py": checksum},
         "static": {"index.html": checksum},

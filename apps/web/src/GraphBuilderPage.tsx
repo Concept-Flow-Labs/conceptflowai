@@ -44,7 +44,7 @@ import {
 } from "./workflowLifecycle";
 import { ArchivedWorkflowNotice } from "./WorkflowLifecycleViews";
 import {
-  INSTALLED_NODE_TYPES,
+  AUTHORABLE_NODE_TYPES,
   connectionOperations,
   diffGraph,
   editorProjection,
@@ -56,6 +56,9 @@ import {
   type WorkflowNode,
 } from "./graph";
 import { NodeConfigEditor } from "./NodeConfigEditor";
+import { PythonFunctionEditor } from "./PythonFunctionEditor";
+import { WorkflowInputEditor } from "./WorkflowInputEditor";
+import { functionWorkflow, isObject } from "./functionSchemas";
 import {
   addNodeOperations,
   applyCanvasOperations,
@@ -76,6 +79,11 @@ const palette: Record<
   InstalledNodeType,
   { name: string; detail: string; icon: string }
 > = {
+  "python.function": {
+    name: "Python function",
+    detail: "Describe, review and test typed JSON transformations",
+    icon: "PY",
+  },
   "file.read_xlsx": {
     name: "Read XLSX",
     detail: "Selected worksheet → typed table",
@@ -138,14 +146,20 @@ function StepNode({ data, isConnectable }: NodeProps<CanvasNode>) {
                 isConnectable={isConnectable}
                 style={{ top: "50%" }}
               />
-              <span>{port.name.replaceAll("_", " ")}</span>
+              <span>
+                {port.name.replaceAll("_", " ")}
+                {port.schema ? ` · ${String(port.schema.type)}` : ""}
+              </span>
             </div>
           ))}
         </div>
         <div>
           {data.outputs.map((port) => (
             <div className="graph-port" key={port.id}>
-              <span>{port.name.replaceAll("_", " ")}</span>
+              <span>
+                {port.name.replaceAll("_", " ")}
+                {port.schema ? ` · ${String(port.schema.type)}` : ""}
+              </span>
               <Handle
                 type="source"
                 id={port.id}
@@ -348,12 +362,17 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     );
     commit([{ op: "set_layout", ui: { ...editing.value.ui, positions } }]);
   }
+  function available(type: InstalledNodeType) {
+    return type === "python.function"
+      ? capabilities.features.custom_python
+      : capabilities.features.execution &&
+          capabilities.executable_node_types.includes(type);
+  }
   function add(type: InstalledNodeType, position?: { x: number; y: number }) {
     if (
       !editing ||
       graphLocked ||
-      !capabilities.features.execution ||
-      !capabilities.executable_node_types.includes(type) ||
+      !available(type) ||
       (type === "table.filter" && !filterInsertionAvailable(editing.value)) ||
       editing.value.nodes.length >= capabilities.limits.graph_max_nodes
     )
@@ -432,7 +451,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   function drop(event: DragEvent) {
     event.preventDefault();
     const type = event.dataTransfer.getData("application/conceptflow-node");
-    if (!INSTALLED_NODE_TYPES.includes(type as InstalledNodeType) || !flow)
+    if (!AUTHORABLE_NODE_TYPES.includes(type as InstalledNodeType) || !flow)
       return;
     act(() =>
       add(
@@ -548,15 +567,21 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
           )}
         </div>
         <div className="graph-palette-items">
-          {INSTALLED_NODE_TYPES.map((type) => (
+          {AUTHORABLE_NODE_TYPES.map((type) => (
             <button
               key={type}
               className="palette-node"
               type="button"
               disabled={
                 graphLocked ||
-                !capabilities.features.execution ||
-                !capabilities.executable_node_types.includes(type) ||
+                !available(type) ||
+                (type === "python.function"
+                  ? editing.value.nodes.some(
+                      (node) => node.type !== "python.function",
+                    )
+                  : editing.value.nodes.some(
+                      (node) => node.type === "python.function",
+                    )) ||
                 (type === "table.filter" &&
                   !filterInsertionAvailable(editing.value)) ||
                 editing.value.nodes.length >=
@@ -564,8 +589,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               }
               draggable={
                 !graphLocked &&
-                capabilities.features.execution &&
-                capabilities.executable_node_types.includes(type) &&
+                available(type) &&
                 (type !== "table.filter" ||
                   filterInsertionAvailable(editing.value))
               }
@@ -675,8 +699,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                   <div className="graph-empty">
                     <strong>Your workflow starts here</strong>
                     <p>
-                      Add a Read CSV or Read XLSX step from the palette, then
-                      connect the steps you need.
+                      Add a starting step from the palette, then connect the
+                      steps you need.
                     </p>
                   </div>
                 )}
@@ -779,39 +803,122 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             <>
               <h2>{selected.label}</h2>
               <p className="graph-node-reference">{selected.type}</p>
-              <NodeConfigEditor
-                key={`${selected.id}:${selected.type_version}`}
-                node={selected}
-                disabled={locked}
-                onDirty={setSettingsDirty}
-                onUpgrade={() =>
-                  act(() =>
-                    commit(
-                      diffGraph(
-                        editing.value,
-                        upgradeAggregate(editing.value, selected.id),
-                      ).operations,
-                    ),
-                  )
-                }
-                onApply={(changes) =>
-                  commit(
-                    selected.type === "table.filter"
-                      ? filterConfigOperations(
-                          editing.value,
-                          selected.id,
+              {selected.type === "python.function" ? (
+                <>
+                  {selected.id === editing.value.entry_node_id && (
+                    <label>
+                      Function input binding
+                      <select
+                        disabled={graphLocked}
+                        value={
+                          selected.inputs.value?.source === "input"
+                            ? selected.inputs.value.pointer
+                            : ""
+                        }
+                        onChange={(event) =>
+                          act(() =>
+                            commit([
+                              {
+                                op: "set_binding",
+                                node_id: selected.id,
+                                input_name: "value",
+                                binding: {
+                                  source: "input",
+                                  pointer: event.target.value,
+                                },
+                              },
+                            ]),
+                          )
+                        }
+                      >
+                        <option value="">Whole workflow input object</option>
+                        {isObject(editing.value.input_schema.properties) &&
+                          Object.keys(editing.value.input_schema.properties)
+                            .filter(
+                              (name) =>
+                                Array.isArray(
+                                  editing.value.input_schema.required,
+                                ) &&
+                                editing.value.input_schema.required.includes(
+                                  name,
+                                ),
+                            )
+                            .map((name) => (
+                              <option
+                                key={name}
+                                value={`/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`}
+                              >
+                                {name}
+                              </option>
+                            ))}
+                      </select>
+                    </label>
+                  )}
+                  <PythonFunctionEditor
+                    key={`${selected.id}:${draft.data?.value.draft_edit_token}`}
+                    node={selected}
+                    workflowId={workflowId}
+                    draftToken={draft.data?.value.draft_edit_token ?? ""}
+                    saved={
+                      !dirty &&
+                      !!(
+                        draft.data?.value.definition as
+                          WorkflowDefinition | undefined
+                      )?.nodes.find((node) => node.id === selected.id)
+                    }
+                    disabled={locked}
+                    onDirty={setSettingsDirty}
+                    onApply={(changes) =>
+                      commit([
+                        {
+                          op: "update_node_config",
+                          node_id: selected.id,
                           changes,
-                        )
-                      : [
-                          {
-                            op: "update_node_config",
-                            node_id: selected.id,
+                        },
+                      ])
+                    }
+                    onGeneratedApply={async () => {
+                      await reload();
+                      setSelectedId(selected.id);
+                      setPanel("settings");
+                    }}
+                  />
+                </>
+              ) : (
+                <NodeConfigEditor
+                  key={`${selected.id}:${selected.type_version}`}
+                  node={selected}
+                  disabled={locked}
+                  onDirty={setSettingsDirty}
+                  onUpgrade={() =>
+                    act(() =>
+                      commit(
+                        diffGraph(
+                          editing.value,
+                          upgradeAggregate(editing.value, selected.id),
+                        ).operations,
+                      ),
+                    )
+                  }
+                  onApply={(changes) =>
+                    commit(
+                      selected.type === "table.filter"
+                        ? filterConfigOperations(
+                            editing.value,
+                            selected.id,
                             changes,
-                          },
-                        ],
-                  )
-                }
-              />
+                          )
+                        : [
+                            {
+                              op: "update_node_config",
+                              node_id: selected.id,
+                              changes,
+                            },
+                          ],
+                    )
+                  }
+                />
+              )}
               <div className="graph-node-actions">
                 <button
                   type="button"
@@ -889,50 +996,109 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               </p>
             </>
           )}
-          <div className="graph-result-setting">
-            <label htmlFor="graph-result">Report result</label>
-            <select
-              id="graph-result"
-              value={resultId}
-              disabled={graphLocked}
-              onChange={(event) =>
-                act(() =>
-                  commit([
-                    {
-                      op: "set_outputs",
-                      outputs: event.target.value
-                        ? {
-                            ...editing.value.outputs,
-                            report: {
-                              source: "node",
-                              node_id: event.target.value,
-                              pointer: "/artifact_id",
-                            },
-                          }
-                        : Object.fromEntries(
-                            Object.entries(editing.value.outputs).filter(
-                              ([key]) => key !== "report",
-                            ),
-                          ),
-                    },
-                  ]),
-                )
-              }
-            >
-              <option value="">Choose output step</option>
-              {editing.value.nodes
-                .filter((node) => node.type === "artifact.output")
-                .map((node) => (
+          {functionWorkflow(editing.value) && (
+            <div className="graph-result-setting">
+              <h3>Start and inputs</h3>
+              <p className="field-help">
+                Manual runs collect these typed values. Webhook and timer
+                bindings are configured on the workflow page after publication.
+              </p>
+              <WorkflowInputEditor
+                key={JSON.stringify(editing.value.input_schema)}
+                schema={editing.value.input_schema}
+                disabled={locked}
+                onDirty={setSettingsDirty}
+                onApply={(schema) =>
+                  commit([{ op: "set_input_schema", schema }])
+                }
+              />
+              <label htmlFor="function-result">JSON result</label>
+              <select
+                id="function-result"
+                disabled={graphLocked}
+                value={
+                  editing.value.outputs.result?.source === "node"
+                    ? editing.value.outputs.result.node_id
+                    : ""
+                }
+                onChange={(event) =>
+                  act(() =>
+                    commit([
+                      {
+                        op: "set_outputs",
+                        outputs: event.target.value
+                          ? {
+                              result: {
+                                source: "node",
+                                node_id: event.target.value,
+                                pointer: "/value",
+                              },
+                            }
+                          : {},
+                      },
+                    ]),
+                  )
+                }
+              >
+                <option value="">Choose result function</option>
+                {orderedNodes(editing.value).map((node) => (
                   <option key={node.id} value={node.id}>
-                    {node.label}
+                    {node.label} · {node.id}
                   </option>
                 ))}
-            </select>
-            <p className="field-help">
-              Uses the private CSV or XLSX selected on the report page. The
-              selected result becomes its download.
-            </p>
-          </div>
+              </select>
+              <p className="field-help">
+                New functions update the result to the last function's JSON
+                value. Changing a connection never executes code.
+              </p>
+            </div>
+          )}
+          {!functionWorkflow(editing.value) && (
+            <div className="graph-result-setting">
+              <label htmlFor="graph-result">Report result</label>
+              <select
+                id="graph-result"
+                value={resultId}
+                disabled={graphLocked}
+                onChange={(event) =>
+                  act(() =>
+                    commit([
+                      {
+                        op: "set_outputs",
+                        outputs: event.target.value
+                          ? {
+                              ...editing.value.outputs,
+                              report: {
+                                source: "node",
+                                node_id: event.target.value,
+                                pointer: "/artifact_id",
+                              },
+                            }
+                          : Object.fromEntries(
+                              Object.entries(editing.value.outputs).filter(
+                                ([key]) => key !== "report",
+                              ),
+                            ),
+                      },
+                    ]),
+                  )
+                }
+              >
+                <option value="">Choose output step</option>
+                {editing.value.nodes
+                  .filter((node) => node.type === "artifact.output")
+                  .map((node) => (
+                    <option key={node.id} value={node.id}>
+                      {node.label}
+                    </option>
+                  ))}
+              </select>
+              <p className="field-help">
+                Uses the private CSV or XLSX selected on the report page. The
+                selected result becomes its download.
+              </p>
+            </div>
+          )}
         </aside>
       </div>
       <section
@@ -949,15 +1115,29 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         </div>
         {projection.issues.length > 0 && (
           <ul>
-            {projection.issues.slice(0, 12).map((issue, index) => (
-              <li key={index}>{issue.message}</li>
+            {projection.issues.map((issue, index) => (
+              <li key={index}>
+                {"path" in issue
+                  ? String(issue.path)
+                  : "nodeId" in issue
+                    ? String(issue.nodeId ?? "")
+                    : ""}
+                : {issue.message} ({issue.code})
+              </li>
             ))}
           </ul>
         )}
         {!dirty && validation.data?.issues.length ? (
           <ul>
-            {validation.data.issues.slice(0, 12).map((issue, index) => (
-              <li key={index}>{issue.message}</li>
+            {validation.data.issues.map((issue, index) => (
+              <li key={index}>
+                {"path" in issue
+                  ? String(issue.path)
+                  : "nodeId" in issue
+                    ? String(issue.nodeId ?? "")
+                    : ""}
+                : {issue.message} ({issue.code})
+              </li>
             ))}
           </ul>
         ) : null}

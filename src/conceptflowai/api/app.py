@@ -19,6 +19,7 @@ from conceptflowai.api.connections import connections_router
 from conceptflowai.api.deliveries import delivery_router
 from conceptflowai.api.errors import APIError
 from conceptflowai.api.frontend import mount_frontend
+from conceptflowai.api.functions import function_router
 from conceptflowai.api.health import (
     DependencyProbe,
     InfrastructureProbe,
@@ -32,6 +33,7 @@ from conceptflowai.api.planning import planning_router
 from conceptflowai.api.runs import run_router
 from conceptflowai.api.scheduling import scheduling_router
 from conceptflowai.api.security import SessionSecurity
+from conceptflowai.api.triggers import trigger_router
 from conceptflowai.api.usage import usage_router
 from conceptflowai.api.workflows import workflow_router
 from conceptflowai.artifacts.configuration import storage_from_settings
@@ -115,6 +117,7 @@ from conceptflowai.scheduling.repository import (
 )
 from conceptflowai.scheduling.service import SchedulingService, SchedulingServiceError
 from conceptflowai.tenancy.repository import TenancyRepository
+from conceptflowai.triggers.service import JsonTriggerService
 from conceptflowai.workflows.documents import InstalledImplementation, WorkflowDocumentError
 from conceptflowai.workflows.lifecycle import WorkflowArchivedError, WorkflowLifecycleConflictError
 from conceptflowai.workflows.repository import (
@@ -154,6 +157,7 @@ class Features(BaseModel):
     live_email: bool = False
     webhooks: bool = False
     custom_python: bool = False
+    json_triggers: bool = False
     private_network: bool = False
     team_sharing: bool = False
     billing: bool = False
@@ -184,10 +188,16 @@ def create_app(
     infrastructure = probe if probe is not None else InfrastructureProbe(configuration)
     if runtime_kernel is not None:
         kernel = runtime_kernel
-    elif configuration.report_nodes_enabled:
+    elif configuration.report_nodes_enabled or configuration.python_nodes_enabled:
         from conceptflowai.nodes.registry import installed_kernel
 
-        kernel = installed_kernel(configuration.step_inline_json_max_bytes)
+        kernel = installed_kernel(
+            configuration.step_inline_json_max_bytes,
+            python_image_digest=configuration.sandbox_image_digest
+            if configuration.python_nodes_enabled
+            else None,
+            include_reports=configuration.report_nodes_enabled,
+        )
     else:
         kernel = ExecutionKernel(max_inline_bytes=configuration.step_inline_json_max_bytes)
     implementations = workflow_implementations
@@ -255,6 +265,8 @@ def create_app(
                 "/api/v1/deliveries",
                 "/api/v1/delivery",
                 "/api/v1/schedules",
+                "/api/v1/triggers",
+                "/api/v1/hooks",
                 "/api/v1/input-collections",
                 "/api/v1/input-items",
                 "/api/v1/connections",
@@ -510,6 +522,20 @@ def create_app(
             kernel=kernel,
         )
     )
+    app.include_router(
+        function_router(
+            configuration,
+            WorkflowService(WorkflowRepository(database), implementations),
+            kernel,
+            SessionSecurity(configuration, auth_store),
+        )
+    )
+    app.include_router(
+        trigger_router(
+            JsonTriggerService(configuration, database, kernel),
+            SessionSecurity(configuration, auth_store),
+        )
+    )
 
     app.include_router(
         usage_router(database, configuration, SessionSecurity(configuration, auth_store))
@@ -746,25 +772,29 @@ def create_app(
         return Capabilities(
             graph_schema_versions=["1.0"],
             executable_node_types=sorted({key[0] for key in kernel.installed_implementations()})
-            if configuration.report_nodes_enabled
+            if configuration.report_nodes_enabled or configuration.python_nodes_enabled
             else [],
             expression_operators=[],
             model_providers=[provider.id for provider in configuration.provider_policies()]
-            if configuration.report_nodes_enabled
+            if configuration.report_nodes_enabled or configuration.python_nodes_enabled
             else [],
             features=Features(
                 identity=provider is not None,
                 artifacts=configuration.artifacts_enabled,
                 workflow_persistence=True,
-                execution=configuration.report_nodes_enabled,
-                schedules=configuration.schedules_enabled and configuration.report_nodes_enabled,
+                execution=configuration.report_nodes_enabled or configuration.python_nodes_enabled,
+                custom_python=configuration.python_nodes_enabled,
+                json_triggers=configuration.json_triggers_enabled,
+                webhooks=configuration.json_triggers_enabled,
+                schedules=configuration.schedules_enabled
+                and (configuration.report_nodes_enabled or configuration.json_triggers_enabled),
                 connections=configuration.connections_enabled,
                 workspace_deletion_requests=configuration.workspace_deletion_requests_enabled,
                 live_email=any(
                     policy.sender_verified for policy in configuration.delivery_policies()
                 ),
                 ai_planning=bool(configuration.provider_policies())
-                and configuration.report_nodes_enabled,
+                and (configuration.report_nodes_enabled or configuration.python_nodes_enabled),
             ),
             limits=Limits(**configuration.model_dump(include=set(Limits.model_fields))),
             artifact_media_types=[CSV_MEDIA_TYPE, XLSX_MEDIA_TYPE]
