@@ -141,6 +141,12 @@ describe("function authoring and admission views", () => {
     expect(html).toMatch(/<input type="checkbox"\/>Allow this provider/);
     expect(html).toMatch(/disabled="">Generate source proposal/);
   });
+  it("explains an empty workspace policy and disables the provider selection", () => {
+    context.capabilities.features.ai_planning = true;
+    const html = render("inspector", false, []);
+    expect(html).toContain("No AI provider is available to this workspace");
+    expect(html).toMatch(/Provider<select disabled=""/);
+  });
   it("waits for a model choice when a single provider offers several", () => {
     context.capabilities.features.ai_planning = true;
     const html = render("inspector", false, [

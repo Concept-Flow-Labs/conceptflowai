@@ -439,6 +439,11 @@ const fallbackMessages: Record<string, string> = {
   CURRENCY_VALUE_INVALID: "Use three uppercase letters for each currency code.",
   DECIMAL_AVERAGE_INEXACT:
     "This average has no supported exact finite decimal result. Choose another calculation.",
+  RESULT_FILE_INVALID:
+    "Return a filename and either text content or valid content_base64. Use a simple filename without directories.",
+  PDF_RESULT_TOO_LONG:
+    "This result exceeds the 200-page PDF limit. Download the full JSON result instead.",
+  RUN_RESULT_UNAVAILABLE: "This run has no completed result to download.",
   REPORT_COLUMN_LIMIT_EXCEEDED:
     "The report has too many columns for the selected PDF template.",
   TABLE_EMPTY:

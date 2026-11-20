@@ -203,8 +203,9 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
           </Link>
         }
       >
-        Typed inputs → Python functions and connector operations → JSON results.
-        External changes require approval during the run.
+        Run Python functions and connector operations on typed inputs, then view
+        or download the result. External changes require approval during the
+        run.
       </PageHeading>
       {metadata.data.lifecycle_state === "ARCHIVED" && (
         <ArchivedWorkflowNotice />

@@ -61,7 +61,7 @@ new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workf
 | To do this | Open this guide |
 | --- | --- |
 | Filter rows, calculate totals or work with Excel worksheets | [Data and calculations](docs/workflows.md#calculations-and-data-rules) · [Filters](docs/workflows.md#filter-report-rows) |
-| Define inputs and outputs, test Python or generate a function from a description | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#use-ai-assistance) |
+| Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#use-ai-assistance) |
 | Run on a schedule or from an authenticated webhook | [Schedules with file inputs](docs/workflows.md#set-up-recurring-reports) · [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
 | Read from an external service or review an action before it writes | [Connector catalog and permissions](docs/connectors.md) |
 | Import mailbox attachments or send a reviewed report link | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) · [Email notices and verified-account requirements](docs/workflows.md#send-a-report-by-email) |
@@ -86,7 +86,7 @@ OPENAI_API_KEY=your-key-here
 
 For Claude, use `ANTHROPIC_API_KEY`. For Google Gemini, use `GEMINI_API_KEY`.
 Start or restart the app from that folder. Open **Describe a workflow** in the
-library to see the available providers and models. If you add several keys,
+library, or select a **Python function** in the canvas and open **Describe this function**, to see the available providers and models. If you add several keys,
 choose the provider you want for each request. Manual workflows work without
 an AI key. [All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
 

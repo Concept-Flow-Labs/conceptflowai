@@ -17,7 +17,9 @@ from uuid import uuid4
 
 import httpx
 
+from conceptflowai.sandbox import source_hash
 from conceptflowai.standalone.sandbox import NativeRunner
+from conceptflowai.workflows.documents import empty_definition
 
 
 class LocalApp:
@@ -77,6 +79,59 @@ class LocalApp:
                 raise RuntimeError(f"{path} ended in state {item['state']}")
             time.sleep(0.25)
         raise RuntimeError(f"Timed out waiting for {path} to reach {state}")
+
+    def run_function_download(self, workspace: str) -> None:
+        graph = empty_definition(uuid4(), "Download check")
+        source = 'def main(inputs):\n    return {"filename": "output.txt", "content": "Ready"}'
+        graph["entry_node_id"] = "output"
+        graph["policy"]["max_attempts"] = 1
+        graph["nodes"] = [
+            {
+                "id": "output",
+                "type": "python.function",
+                "type_version": "1.0.0",
+                "label": "Output",
+                "inputs": {"value": {"source": "input", "pointer": ""}},
+                "config": {
+                    "source": source,
+                    "approved_source_hash": source_hash(source),
+                    "input_schema": graph["input_schema"],
+                    "output_schema": {
+                        "type": "object",
+                        "properties": {
+                            "filename": {"type": "string"},
+                            "content": {"type": "string"},
+                        },
+                        "required": ["filename", "content"],
+                        "additionalProperties": False,
+                    },
+                },
+            }
+        ]
+        graph["outputs"] = {"result": {"source": "node", "node_id": "output", "pointer": "/value"}}
+        graph["ui"] = {"result_download_format": "file"}
+        created = self.request(
+            "POST",
+            f"/api/v1/workspaces/{workspace}/workflows",
+            201,
+            json={"name": graph["name"], "definition": graph},
+        )
+        workflow = "/api/v1/workflows/" + created.json()["workflow"]["id"]
+        published = self.request(
+            "POST", workflow + "/publish", 201, headers={"If-Match": created.headers["etag"]}
+        ).json()
+        assert published["definition"]["ui"]["result_download_format"] == "file"
+        run = self.request(
+            "POST", workflow + "/runs", 202, json={"revision": published["revision"], "inputs": {}}
+        ).json()
+        path = "/api/v1/runs/" + run["id"]
+        self.wait_for(path, "SUCCEEDED", {"ACCEPTED", "RUNNING", "QUEUED"})
+        assert self.request("GET", path + "/result/json", 200).json()["content"] == "Ready"
+        assert self.request("GET", path + "/result/pdf", 200).content.startswith(b"%PDF-")
+        file = self.request("GET", path + "/result/file", 200)
+        assert file.headers["content-disposition"] == 'attachment; filename="output.txt"'
+        assert file.content == b"Ready"
+        print("Published Python workflow completed and all three result downloads passed.")
 
     def run_report(self, workspace: str) -> None:
         templates = self.request("GET", "/api/v1/templates", 200).json()
@@ -185,7 +240,10 @@ def smoke(directory: Path) -> None:
         with httpx.Client(trust_env=False, timeout=15) as client:
             app = LocalApp(client, origin)
             assert "text/html" in app.request("GET", "/app/", 200).headers["Content-Type"]
-            app.run_report(app.login())
+            workspace = app.login()
+            app.run_report(workspace)
+            if ready["python"]:
+                app.run_function_download(workspace)
         if ready["python"]:
             runner = NativeRunner(directory / "function-check")
             result = runner.execute(

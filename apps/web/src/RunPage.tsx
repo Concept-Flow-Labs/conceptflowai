@@ -24,6 +24,7 @@ import { useWorkspace } from "./App";
 import { ErrorNotice, Loading, PageHeading, shortDate, Status } from "./ui";
 import { stepPollingInterval } from "./queryPolicy";
 import { functionWorkflow } from "./functionSchemas";
+import { downloadRunResult, resultDownloadFormat } from "./resultDownloads";
 import { RunDelivery } from "./RunDelivery";
 import { RunConnectorEffects } from "./RunConnectorEffects";
 
@@ -123,6 +124,11 @@ function RunDetails({ runId }: { runId: string }) {
   });
   const selectedCounts = filterCounts(filterDetail.data?.output);
   const output = run.data ? reportArtifact(run.data.value) : null;
+  const resultFormat = resultDownloadFormat(definition?.ui);
+  const exportResult = useMutation({
+    mutationFn: (format: typeof resultFormat) =>
+      downloadRunResult(runId, format),
+  });
   const artifact = useQuery({
     queryKey: ["artifact", output],
     enabled: !!output,
@@ -207,7 +213,34 @@ function RunDetails({ runId }: { runId: string }) {
       {functionWorkflow(definition) &&
         run.data?.value.state === "SUCCEEDED" && (
           <section className="panel">
-            <h2>JSON result</h2>
+            <h2>Workflow result</h2>
+            {record.outputs && Object.hasOwn(record.outputs, "result") && (
+              <div className="button-row">
+                <button
+                  className="button"
+                  type="button"
+                  disabled={exportResult.isPending}
+                  onClick={() => exportResult.mutate(resultFormat)}
+                >
+                  {resultFormat === "pdf"
+                    ? "Download PDF"
+                    : resultFormat === "file"
+                      ? "Download file"
+                      : "Download JSON"}
+                </button>
+                {resultFormat !== "json" && (
+                  <button
+                    className="button button-secondary"
+                    type="button"
+                    disabled={exportResult.isPending}
+                    onClick={() => exportResult.mutate("json")}
+                  >
+                    Download JSON
+                  </button>
+                )}
+              </div>
+            )}
+            <ErrorNotice error={exportResult.error} />
             <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
               {JSON.stringify(run.data.value.outputs, null, 2)}
             </pre>

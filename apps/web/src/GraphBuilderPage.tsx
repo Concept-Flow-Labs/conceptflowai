@@ -59,6 +59,7 @@ import {
 } from "./graph";
 import { NodeConfigEditor } from "./NodeConfigEditor";
 import { PythonFunctionEditor } from "./PythonFunctionEditor";
+import { resultDownloadFormat, resultDownloadLabels } from "./resultDownloads";
 import { ConnectorNodeEditor } from "./ConnectorNodeEditor";
 import { WorkflowInputEditor } from "./WorkflowInputEditor";
 import { functionWorkflow, isObject } from "./functionSchemas";
@@ -609,7 +610,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
           )}
         </div>
         <div className="graph-palette-items">
-          {AUTHORABLE_NODE_TYPES.map((type) => (
+          {AUTHORABLE_NODE_TYPES.filter(
+            (type) => !functionWorkflow(editing.value) || jsonNode(type),
+          ).map((type) => (
             <button
               key={type}
               className="palette-node"
@@ -1064,7 +1067,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                   commit([{ op: "set_input_schema", schema }])
                 }
               />
-              <label htmlFor="function-result">JSON result</label>
+              <label htmlFor="function-result">Result step</label>
               <select
                 id="function-result"
                 disabled={graphLocked}
@@ -1099,9 +1102,33 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                   </option>
                 ))}
               </select>
+              <label htmlFor="result-download-format">Download format</label>
+              <select
+                id="result-download-format"
+                disabled={graphLocked}
+                value={resultDownloadFormat(editing.value.ui)}
+                onChange={(event) =>
+                  commit([
+                    {
+                      op: "set_layout",
+                      ui: {
+                        ...editing.value.ui,
+                        result_download_format: event.target.value,
+                      },
+                    },
+                  ])
+                }
+              >
+                {Object.entries(resultDownloadLabels).map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
               <p className="field-help">
-                New JSON steps update the result to the last step's JSON value.
-                Changing a connection never starts a run.
+                {resultDownloadFormat(editing.value.ui) === "file"
+                  ? "Return an object with filename and either content (text) or content_base64 (binary)."
+                  : "The run page prepares the download from the selected step’s saved result."}
               </p>
             </div>
           )}

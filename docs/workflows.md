@@ -51,7 +51,7 @@ choose **Archived** in the library and **Restore workflow** before editing.
 
 Python steps become available when the app can run your code in isolation.
 Start a blank workflow and add **Python function** from the palette. This starts a
-JSON workflow; file-reader/report steps belong to the separate report profile.
+workflow with typed inputs. Its output can be a downloadable file.
 Add more Python functions to build a linear chain. The editor wires the chain;
 each function receives one JSON value and returns one JSON value.
 
@@ -78,10 +78,30 @@ each function receives one JSON value and returns one JSON value.
 5. Read the exact source, check its calculations and schemas, select the review
    checkbox, then choose **Approve reviewed source**, **Apply function settings**
    and **Save draft**. Source edits and applying generated code clear approval.
-6. Review **Draft validation**, choose the **JSON result** function and publish
+6. Review **Draft validation**, choose the **Result step** and **Download format**, and publish
    the valid saved draft. Open its workflow page, fill the typed manual inputs,
    choose **Validate before Run**, then **Run validated version**. Inspect step states and
-   the JSON result on the run page.
+   the result on the run page. A successful run offers the download you selected.
+
+**Download format** applies to the selected result step, including connector steps.
+**JSON file** saves its value as UTF-8 JSON. **PDF document** lays out the value
+as printable text across up to 200 pages. Characters outside the PDF font’s
+Western European character set appear as Unicode escapes. Both formats work with any JSON type.
+**File returned by step** uses the filename and contents supplied by the step.
+For a text file, declare an object output with two required string fields,
+`filename` and `content`. For example:
+
+```python
+def main(inputs):
+    return {"filename": "result.txt", "content": inputs["text"]}
+```
+
+For binary data, use a string field named `content_base64` in place of
+`content`. Use a filename of 1–120 characters starting with a letter or digit.
+Spaces, dots, underscores and hyphens are allowed inside the name. The encoded
+result must fit the workflow’s inline output limit. The run page builds the
+download on demand from the saved value and also offers the original JSON.
+The spreadsheet **Create PDF** step is for rendering calculated table reports.
 
 No input file is needed for this profile. Missing optional fields, null, false,
 zero and empty text are distinct values. Numbers use JSON numeric semantics;

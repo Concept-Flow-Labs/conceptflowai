@@ -439,7 +439,7 @@ export function PythonFunctionEditor({
         <label>
           Provider
           <select
-            disabled={disabled}
+            disabled={disabled || !availableProviders.length}
             value={provider?.id ?? ""}
             onChange={(event) => {
               setSelection({ provider: event.target.value, model: "" });
@@ -447,7 +447,13 @@ export function PythonFunctionEditor({
             }}
           >
             {availableProviders.length !== 1 && (
-              <option value="">Choose configured provider</option>
+              <option value="">
+                {availableProviders.length
+                  ? "Choose configured provider"
+                  : providers.isFetching
+                    ? "Loading providers…"
+                    : "No available provider"}
+              </option>
             )}
             {availableProviders.map((value) => (
               <option key={value.id} value={value.id}>
@@ -459,7 +465,7 @@ export function PythonFunctionEditor({
         <label>
           Model
           <select
-            disabled={disabled || !provider}
+            disabled={disabled || !models.length}
             value={model?.id ?? ""}
             onChange={(event) => {
               if (!provider) return;
@@ -523,6 +529,14 @@ export function PythonFunctionEditor({
             You can also write and review source directly.
           </p>
         )}
+        {capabilities.features.ai_planning &&
+          providers.isSuccess &&
+          !availableProviders.length && (
+            <p className="field-help">
+              No AI provider is available to this workspace. Check the
+              workspace’s provider policy.
+            </p>
+          )}
         <ErrorNotice
           error={
             providers.error ||

@@ -13,6 +13,7 @@ from conceptflowai.api.security import SessionSecurity
 from conceptflowai.api.workflows import command_body, idempotency_key
 from conceptflowai.auth.models import Principal
 from conceptflowai.runtime.repository import RunRecord
+from conceptflowai.runtime.result_files import DownloadFormat, ResultFileError, result_file
 from conceptflowai.runtime.service import RunRequest, RunService
 
 
@@ -166,6 +167,40 @@ def run_router(service: RunService, security: SessionSecurity) -> APIRouter:
         run = service.repository.get(user.user_id, run_id)
         response.headers["ETag"] = f'"{run.state_version}"'
         return view(run)
+
+    @router.get(
+        "/runs/{run_id}/result/{format}",
+        response_class=Response,
+        responses={
+            200: {
+                "content": {
+                    kind: {"schema": {"type": "string", "format": "binary"}}
+                    for kind in ("application/json", "application/pdf", "application/octet-stream")
+                }
+            }
+        },
+    )
+    def download_result(
+        run_id: UUID, format: DownloadFormat, user: Annotated[Principal, Depends(principal)]
+    ) -> Response:
+        run = service.repository.get(user.user_id, run_id)
+        if run.state != "SUCCEEDED" or not run.outputs or "result" not in run.outputs:
+            raise APIError(404, "RUN_RESULT_UNAVAILABLE", "This run has no completed result.")
+        try:
+            name, media_type, data = result_file(run.outputs["result"], format)
+        except ResultFileError as exc:
+            raise APIError(
+                422, str(exc), "This result cannot use the selected file format."
+            ) from None
+        return Response(
+            data,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+            },
+        )
 
     @router.get("/runs/{run_id}/steps", response_model=list[StepView])
     def steps(run_id: UUID, user: Annotated[Principal, Depends(principal)]) -> list[dict[str, Any]]:
