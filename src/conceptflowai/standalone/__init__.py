@@ -1,1 +1,1 @@
-"""Private native local installation; the existing server profile stays independent."""
+"""Single-owner standalone application and its managed services."""

@@ -32,8 +32,7 @@ uv run --locked --python 3.15 pytest tests/unit/test_imap_source.py \
   tests/unit/test_connector_database.py tests/unit/test_connector_broker.py
 ```
 
-Run `make help-dev` to list build, test and server commands. For independently
-managed development services, see [server setup](#server-and-developer-setup).
+Run `make help-dev` to list contributor commands. The [integration fixture](#integration-fixture-setup) exercises individual services during development.
 
 ## Targeted local verification
 
@@ -79,10 +78,9 @@ and original target verdicts. Choose a new output filename for each evaluation.
 See the [planning evaluation guide](operations/ai-evaluation.md) for running
 the corpus and interpreting results.
 
-## Server and developer setup
+## Integration fixture setup
 
-This existing profile runs independently managed services and is useful for
-server integration work, Keycloak identities and the Docker Python runner.
+Contributors use separate processes to test service integration, Keycloak identities and the Docker Python runner.
 Install Git and a terminal/build environment (`make`), then the prerequisites below.
 Commands use a macOS/Linux-style shell; on Windows use a supported development
 shell such as WSL. These commands are not needed for standalone use.
@@ -115,7 +113,7 @@ make identity-up
 ```
 
 For an existing checkout, preserve your local environment files and add missing
-settings from the [API template](../.env.sample) or the corresponding
+settings from the [API template](../infra/env/api.env.example) or the corresponding
 [worker template](../infra/env/). `make env-init`
 creates only missing core files; existing files are preserved without merging
 or replacing their values. In particular, `.env` needs
@@ -128,7 +126,7 @@ as a scoped change; preserve existing credentials and bucket data. Do not rerun
 the broad `make db-roles` script on an existing database or replace API credentials
 with worker credentials. Optional worker setup remains separate from enabling a
 feature. See [local operations](operations/local-operations.md) for recovery
-and [local release](operations/local-release.md) for principal/migration gates.
+and [principal and migration requirements](operations/local-operations.md#feature-and-principal-gates).
 
 Start these four long-running processes in separate terminals, each opened in
 the repository directory. Leave them running while you use the app:
@@ -179,24 +177,9 @@ hosted deployment.
 
 ### Environment files
 
-The files below configure the **server and developer setup**. With the standalone
-`conceptflowai start` command, add a provider key to the launch folder’s `.env`
-for AI assistance. The launcher manages the worker profiles automatically.
-Run `conceptflowai config` to find the standalone installation’s private settings.
-[Standalone integration settings](operations/local-release.md#configure-an-integration)
-
-The [root template](../.env.sample) lists every top-level server API setting,
-including optional AI, email and connector settings. Copy it from the
-repository root to create the API’s `.env` with owner-only permissions.
-This command preserves an existing file.
-
-```sh
-(umask 077 && cp -n .env.sample .env)
-```
-
-For the full server setup, run `make env-init` from the repository root after
+For integration tests, run `make env-init` from the repository root after
 `make bootstrap`. It creates missing core files with owner-only permissions
-(0600), using the same API template and the role-specific templates in
+(0600), using the [fixture API template](../infra/env/api.env.example) and the role-specific templates in
 [infra/env](../infra/env/). It preserves existing files and their permissions.
 
 | Private file       | Used by           | Needed for                                                                              |
@@ -231,7 +214,7 @@ chmod 600 .env .env.migrations .env.artifacts .env.runtime
 Apply the same permissions to optional private files you have created. Public
 `infra/env/*.env.example` templates contain fixtures and should remain tracked.
 
-### Server sign-in
+### Fixture sign-in
 
 open `http://localhost:8000/api/v1/auth/login` after starting the API and identity
 profile. The synthetic Keycloak account is `demo` with password
@@ -268,21 +251,21 @@ to keep authorization codes out of logs.
 
 Only `APP_ENV=development` and `test` are supported. Application/API public
 origins must match and use loopback. Keep OIDC callbacks and object-store CORS in
-sync with `http://localhost:8000`. In the server profile, configuration comes from private environment
+sync with `http://localhost:8000`. In the integration fixture, configuration comes from private environment
 files/environment variables; startup rejects unknown settings and unsupported
-origins or limits. [Server API settings](../.env.sample)
+origins or limits. [Fixture API settings](../infra/env/api.env.example)
 
 The API, migration tool and each worker use separate restricted database/storage
 principals. Never replace API credentials with worker credentials. Preserve
 existing private files and data; adding a flag or key does not provision a role,
-apply a migration or activate a service. See the [feature/principal gates](operations/local-release.md#feature-and-principal-gates)
+apply a migration or activate a service. See the [feature/principal gates](operations/local-operations.md#feature-and-principal-gates)
 before optional setup or upgrades. The public `infra/env/*.env.example` templates contain
 local fixtures; real environment files, credentials and generated outputs remain
 ignored. Create private files with restrictive permissions (`umask 077`).
 
 ### Optional service configuration
 
-The table and `make` commands below apply to the **server profile**. Standalone
+The table and `make` commands below apply to the **integration fixture**. Standalone
 starts its configured optional workers automatically.
 [Standalone integration settings](operations/local-release.md#configure-an-integration)
 
@@ -317,7 +300,7 @@ existing installation. No real sender or mailbox is preconfigured.
 ### Enable isolated Python functions
 
 Standalone uses its separately pinned native policy automatically, with no Docker
-image or socket. The following setup is for the **server profile**.
+image or socket. The following setup is for the **integration fixture**.
 
 This optional profile runs general Python in disposable restricted containers,
 through a separately operated broker. It is intended for local development/test;
@@ -331,7 +314,7 @@ First review/apply the current migration chain in an isolated fixture, then the
 intended local database using its migration principal. JSON triggers require
 schema `0018_json_triggers`, existing restricted scheduler and operations helper
 roles, and the new grants. This migration adds no new LOGIN credential. Preserve
-existing role passwords and use the normal [upgrade review](operations/local-release.md#upgrade-rollback-and-support).
+existing role passwords and use the normal [upgrade review](operations/local-operations.md#upgrade-rollback-and-support).
 
 Build the runner separately from the application image and inspect its immutable ID:
 
@@ -400,9 +383,52 @@ serializes code containers and checks actual confinement before accepting work.
 For failed readiness checks or cleanup errors, follow the
 [isolated runner recovery procedure](operations/local-operations.md#isolated-python-runner-recovery).
 
+### Connector broker fixture
+
+Existing databases must precreate the restricted
+`conceptflowai_connector_worker` LOGIN and `conceptflowai_connector_authorizer`
+NOLOGIN roles, with no role memberships or elevated privileges, before migration
+`0019_connector_catalog`. Grant only database CONNECT to the worker; migration
+grants narrow function access. Have the database operator set a password using
+their normal secret workflow. Do not rerun the broad development role initializer
+over an existing installation to make this work. Review/apply migrations with
+the migration owner, never the application/runtime/broker login.
+
+Prepare the profile and private socket directory:
+
+```sh
+make env-init ENV_SERVICES=connectors
+install -d -m 700 .secrets/connectors
+make connector-describe
+```
+
+`connector-describe` prints public installed implementation/catalog hashes and
+dependency versions without reading the broker environment file. After any
+connector code, trusted helper, catalog or pinned dependency change, review and configure the new
+`CONNECTOR_BROKER_DIGEST` in API/runtime and any planner/scheduler admitting these
+workflows. Set the same `CONNECTOR_SOCKET_PATH` in API/runtime/broker. Set
+`CONNECTORS_ENABLED=true` only for the reviewed services. Restart them together;
+existing runs retain their pins and are not silently repinned.
+
+In private `.env.connectors`, set the restricted `CONNECTOR_DATABASE_URL`, an
+operator-generated base64 32-byte AES key in `CONNECTOR_VAULT_KEYS`, its
+`CONNECTOR_VAULT_ACTIVE_KEY`, account policies, optional OAuth clients, and static
+`CONNECTOR_SECRETS`. For example, generate key material locally with
+`openssl rand -base64 32`, then place it only in the private profile. A keyring is
+JSON such as `{"local-v1":"REPLACE_WITH_GENERATED_BASE64_KEY"}`. Keep old keys while
+their ciphertext exists; save/refresh re-encrypts with the active key. Back up
+keys separately from database ciphertext. Losing the keys requires reconnecting.
+
+Start the separate process with `make connector-broker`. It loads only the
+connector profile and rejects the wrong PostgreSQL login. The API, runtime and
+planner receive no provider credentials or vault key. Optional driver extras
+must be installed into the broker's environment and the locked environment
+updated/reviewed as appropriate; for example
+`uv sync --locked --group dev --extra connector-mysql`.
+
 ### Configure AI providers
 
-On a configured server, one credential can configure both the API and planning
+In the integration fixture, one credential can configure both the API and planning
 worker. The API lists the available models. The worker makes the provider calls.
 
 1. Run `make env-init ENV_SERVICES=planning` from the repository root to

@@ -313,6 +313,46 @@ def test_profiles_discover_only_planning_settings_and_isolate_provider_credentia
     assert "private-url-ignored" not in public
 
 
+def test_dotenv_custom_models_reach_api_and_private_worker(
+    installation: Installation, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    models = [{"id": name, "label": name} for name in ("model-a", "model-b")]
+    policies = [
+        {
+            "id": "openai",
+            "label": "OpenAI",
+            "profile": "openai_responses",
+            "endpoint": "https://api.openai.com/v1/responses",
+            "allowed_origins": ["https://api.openai.com"],
+            "models": models,
+            "api_key": "custom-worker-key",
+        }
+    ]
+    (tmp_path / ".env").write_text(
+        "PLANNING_ENABLED=true\nPLANNING_PROVIDERS='" + json.dumps(policies) + "'\n"
+    )
+    documents = build(installation)
+    worker = documents.pop("planning")["settings"]
+    assert worker["planning_providers"] == policies
+    (provider,) = documents["api"]["settings"]["planning_providers"]
+    assert [model["id"] for model in provider["models"]] == ["model-a", "model-b"]
+    assert "custom-worker-key" not in json.dumps(documents)
+
+    monkeypatch.setenv("PLANNING_PROVIDERS", "[]")
+    assert build(installation)["api"]["settings"]["planning_providers"] == []
+
+
+@pytest.mark.parametrize("value", ["not-json-secret", '{"api_key":"invalid-secret"}'])
+def test_invalid_dotenv_provider_list_is_rejected_without_showing_values(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("PLANNING_PROVIDERS", value)
+    with pytest.raises(ValueError, match="^PLANNING_PROVIDERS must be a JSON array$"):
+        build(installation)
+    configure(installation, planning={"planning_providers": []})
+    assert build(installation)["api"]["settings"]["planning_providers"] == []
+
+
 def test_private_planning_settings_override_discovered_keys_and_limits(
     installation: Installation, monkeypatch: pytest.MonkeyPatch
 ) -> None:

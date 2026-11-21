@@ -22,7 +22,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(os, "environ", {})
-    (tmp_path / ".env").write_bytes((PROJECT / ".env.sample").read_bytes())
+    (tmp_path / ".env").write_bytes((PROJECT / "infra/env/api.env.example").read_bytes())
     (tmp_path / ".env.planning").write_bytes(
         (PROJECT / "infra/env/planning.env.example").read_bytes()
     )

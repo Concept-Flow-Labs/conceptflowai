@@ -308,22 +308,9 @@ belong in private operator configuration, never in the browser. See
 
 ## Send a report by email
 
-When email is configured and your account address is verified, open a successful
-PDF run and choose **Send report · review message**. Review the exact sender, your recipient
-address, subject, message and application link, then approve it explicitly.
-For recurring notices, open **Delivery authorizations** on the saved workflow.
-Review the published revision, sender, recipient and message template. Set an
-expiry and send limits, then choose **Grant standing authorization**. Select
-that authorization when preparing each matching notice. You can revoke it from
-the same page.
-
-The standalone account has no verified address. Email notices require a verified account in the server setup.
-
-The message contains a link to the report and goes to your own verified address. The recipient still needs normal application
-authorization. Email status is separate from run status: **Accepted** means the
-provider accepted submission, not that it reached an inbox. **Outcome unknown**
-requires investigation; it is not automatically resent. The supplied checkout has
-no real sender configured. See [email setup and supported adapters](operations/local-release.md#configure-an-integration).
+Report email requires a verified recipient address. The standalone owner account
+has no verified email address, so report notices are unavailable. Open the
+successful run and download its PDF to share it yourself.
 
 ## Set up recurring reports
 

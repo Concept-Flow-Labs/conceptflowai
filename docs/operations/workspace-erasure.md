@@ -3,7 +3,7 @@
 The owner request fences new work. Physical erasure is a separate, explicit
 operator action. The local implementation requires migration0014 or later and
 the restricted `conceptflowai_purge_operator` role. Verify the installed schema and
-principals against the [local release gates](local-release.md#feature-and-principal-gates)
+principals against the [local release gates](local-operations.md#feature-and-principal-gates)
 and retain acceptance results in local operator records; source code alone does not
 mean these roles or migrations have been applied.
 

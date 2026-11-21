@@ -63,13 +63,10 @@ def _existing_regular_file(path: Path) -> bool:
 
 
 def _template_bytes(root: Path, service: str) -> bytes:
-    if service == "api":
-        source = root / ".env.sample"
-    else:
-        directory = root / "infra" / "env"
-        if any(path.is_symlink() or not path.is_dir() for path in (root / "infra", directory)):
-            raise LocalEnvironmentError("Required local environment templates are unavailable.")
-        source = directory / (service + ".env.example")
+    directory = root / "infra" / "env"
+    if any(path.is_symlink() or not path.is_dir() for path in (root / "infra", directory)):
+        raise LocalEnvironmentError("Required local environment templates are unavailable.")
+    source = directory / (service + ".env.example")
     if source.is_symlink() or not source.is_file():
         raise LocalEnvironmentError("Required local environment templates are unavailable.")
     descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)

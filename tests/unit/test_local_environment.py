@@ -21,9 +21,7 @@ def root(tmp_path: Path) -> Path:
     templates = tmp_path / "infra" / "env"
     templates.mkdir(parents=True)
     for service in (*environment.SERVICE_FILES, "scheduler"):
-        source = (
-            tmp_path / ".env.sample" if service == "api" else templates / (service + ".env.example")
-        )
+        source = templates / (service + ".env.example")
         source.write_bytes(("FIXTURE_ROLE=" + service + "\n").encode())
     return tmp_path
 
@@ -33,13 +31,13 @@ def assert_no_temporary_files(root: Path) -> None:
 
 
 def private_environment_files(root: Path) -> list[str]:
-    return sorted(path.name for path in root.glob(".env*") if path.name != ".env.sample")
+    return sorted(path.name for path in root.glob(".env*"))
 
 
 @pytest.mark.parametrize(
     ("sample", "settings"),
     [
-        (PROJECT / ".env.sample", Settings),
+        (PROJECT / "infra/env/api.env.example", Settings),
         (PROJECT / "infra/env/planning.env.example", PlanningWorkerSettings),
     ],
 )
@@ -56,11 +54,10 @@ def test_sample_lists_each_supported_setting_once(
 def test_initialization_copies_public_templates_with_planning_disabled(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    sample = root / ".env.sample"
+    sample = root / "infra/env/api.env.example"
     planning_sample = root / "infra/env/planning.env.example"
-    shutil.copyfile(PROJECT / ".env.sample", sample)
+    shutil.copyfile(PROJECT / "infra/env/api.env.example", sample)
     shutil.copyfile(PROJECT / "infra/env/planning.env.example", planning_sample)
-    assert (PROJECT / "infra/env/api.env.example").read_bytes() == sample.read_bytes()
     environment.initialize_local_environment(root, ["api", "planning"])
     assert (root / ".env").read_bytes() == sample.read_bytes()
     assert (root / ".env.planning").read_bytes() == planning_sample.read_bytes()
@@ -77,7 +74,7 @@ def test_initialization_copies_public_templates_with_planning_disabled(
 def test_openai_api_marker_matches_the_private_worker_policy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    api_sample = (PROJECT / ".env.sample").read_text()
+    api_sample = (PROJECT / "infra/env/api.env.example").read_text()
     worker_sample = (PROJECT / "infra/env/planning.env.example").read_text()
     (tmp_path / ".env").write_text(api_sample + "\nOPENAI_API_KEY=worker-only\n")
     (tmp_path / ".env.planning").write_text(
@@ -149,7 +146,7 @@ def test_existing_regular_file_is_not_read_or_modified(
 def test_existing_files_do_not_require_templates(root: Path) -> None:
     destination = root / ".env"
     destination.write_bytes(b"preserve")
-    (root / ".env.sample").unlink()
+    (root / "infra/env/api.env.example").unlink()
     assert environment.initialize_local_environment(root, ["api"]).preserved == (".env",)
 
 
@@ -178,7 +175,12 @@ def test_symlink_project_directory_is_rejected(root: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "template", [".env.sample", "infra/env/artifacts.env.example", "infra/env/runtime.env.example"]
+    "template",
+    [
+        "infra/env/api.env.example",
+        "infra/env/artifacts.env.example",
+        "infra/env/runtime.env.example",
+    ],
 )
 def test_missing_template_preflight_leaves_no_created_or_temporary_files(
     root: Path, template: str
@@ -190,7 +192,9 @@ def test_missing_template_preflight_leaves_no_created_or_temporary_files(
 
 
 @pytest.mark.parametrize("kind", ["symlink", "directory", "empty"])
-@pytest.mark.parametrize("template", [".env.sample", "infra/env/artifacts.env.example"])
+@pytest.mark.parametrize(
+    "template", ["infra/env/api.env.example", "infra/env/artifacts.env.example"]
+)
 def test_unsafe_or_empty_public_template_is_rejected(root: Path, kind: str, template: str) -> None:
     source = root / template
     source.unlink()

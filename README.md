@@ -64,7 +64,7 @@ new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workf
 | Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#use-ai-assistance) |
 | Run on a schedule or from an authenticated webhook | [Schedules with file inputs](docs/workflows.md#set-up-recurring-reports) · [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
 | Read from an external service or review an action before it writes | [Connector catalog and permissions](docs/connectors.md) |
-| Import mailbox attachments or send a reviewed report link | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) · [Email notices and verified-account requirements](docs/workflows.md#send-a-report-by-email) |
+| Import mailbox attachments | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) |
 | Copy or archive a workflow, or use an available template | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
 
 ## Configure AI assistance
@@ -90,8 +90,10 @@ library, or select a **Python function** in the canvas and open **Describe this 
 choose the provider you want for each request. Manual workflows work without
 an AI key. [All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
 
-If you run the server and workers separately, follow the server guide. The
-repository also includes a copyable settings file. [Server AI setup](docs/development.md#configure-ai-providers) · [Configuration template](.env.sample)
+To offer your own list in the **Model** dropdown, set `PLANNING_ENABLED=true`
+and add `PLANNING_PROVIDERS` to the same `.env`. Each provider entry declares its
+endpoint and models. Restart with `conceptflowai start` to apply the changes.
+[Custom model example](docs/operations/local-release.md#custom-models) · [Standalone configuration template](.env.sample)
 
 ## Troubleshooting
 
@@ -110,5 +112,5 @@ line. We tested reports and isolated Python steps on macOS with CPython 3.13,
 3.14 and 3.15, and reports on Linux ARM64 with CPython 3.15.
 [Platform support and upgrading Python](docs/operations/local-release.md#native-wheel-installation)
 
-For packaging, testing and running services separately, see the
+For packaging and contributing, see the
 [development guide](docs/development.md). ConceptFlowAI is available under the [MIT License](LICENSE).

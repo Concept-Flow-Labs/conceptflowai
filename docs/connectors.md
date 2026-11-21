@@ -15,7 +15,7 @@ To import IMAP attachments, open **Workspace tools → Mailbox connections**.
 
 ## Use an account in a workflow
 
-1. Ask the operator to configure the provider, your workspace/user IDs, exact
+1. In the [private connector settings](#operator-setup), configure the provider, owner, exact
    operations, resource IDs, fields, expiry and request limits. Credentials stay
    in the separate broker configuration or encrypted credential store.
 2. In **Connectors → Account grants**, enter **Account name**, select
@@ -280,55 +280,21 @@ bounded process. [SQL Server driver installation](https://learn.microsoft.com/en
 
 ## Operator setup
 
-Features default to disabled. Public examples contain no working account
-credentials or vault key. Keep broker credentials out of `.env`, `.env.runtime`,
-`.env.planning`, `.env.scheduler`, workflow JSON and browser requests.
+Run `conceptflowai config` to locate the installation's private `config.json`.
+Add a `connectors` object alongside the existing sections. Put each approved
+account in its `connector_policies` array. Use `"local"` for both
+`workspace_id` and `owner_user_id` to bind a policy to this installation.
 
-For a fresh local installation, follow the root README setup before enabling
-connectors. Existing databases must precreate the restricted
-`conceptflowai_connector_worker` LOGIN and `conceptflowai_connector_authorizer`
-NOLOGIN roles, with no role memberships or elevated privileges, before migration
-`0019_connector_catalog`. Grant only database CONNECT to the worker; migration
-grants narrow function access. Have the database operator set a password using
-their normal secret workflow. Do not rerun the broad development role initializer
-over an existing installation to make this work. Review/apply migrations with
-the migration owner, never the application/runtime/broker login.
-
-Prepare the profile and private socket directory:
-
-```sh
-make env-init ENV_SERVICES=connectors
-install -d -m 700 .secrets/connectors
-make connector-describe
-```
-
-`connector-describe` prints public installed implementation/catalog hashes and
-dependency versions without reading the broker environment file. After any
-connector code, trusted helper, catalog or pinned dependency change, review and configure the new
-`CONNECTOR_BROKER_DIGEST` in API/runtime and any planner/scheduler admitting these
-workflows. Set the same `CONNECTOR_SOCKET_PATH` in API/runtime/broker. Set
-`CONNECTORS_ENABLED=true` only for the reviewed services. Restart them together;
-existing runs retain their pins and are not silently repinned.
-
-In private `.env.connectors`, set the restricted `CONNECTOR_DATABASE_URL`, an
-operator-generated base64 32-byte AES key in `CONNECTOR_VAULT_KEYS`, its
-`CONNECTOR_VAULT_ACTIVE_KEY`, account policies, optional OAuth clients, and static
-`CONNECTOR_SECRETS`. For example, generate key material locally with
-`openssl rand -base64 32`, then place it only in the private profile. A keyring is
-JSON such as `{"local-v1":"REPLACE_WITH_GENERATED_BASE64_KEY"}`. Keep old keys while
-their ciphertext exists; save/refresh re-encrypts with the active key. Back up
-keys separately from database ciphertext. Losing the keys requires reconnecting.
-
-Start the separate process with `make connector-broker`. It loads only the
-connector profile and rejects the wrong PostgreSQL login. The API, runtime and
-planner receive no provider credentials or vault key. Optional driver extras
-must be installed into the broker's environment and the locked environment
-updated/reviewed as appropriate; for example
-`uv sync --locked --group dev --extra connector-mysql`.
+For static credentials, put the referenced values in `connector_secrets`.
+For OAuth, add the registered application to `connector_oauth_clients`.
+Stop and restart with `conceptflowai start`, then open **Connectors → Account
+grants** to review and activate a grant. The launcher manages the broker,
+database roles, private socket, and vault key. Keep the installation home
+and its backups private.
 
 ### Exact account policies
 
-`CONNECTOR_POLICIES` is a JSON array. The following read-only example is a shape
+`connector_policies` is a JSON array. The following read-only example is a shape
 to fill in, not a configured account:
 
 ```json
@@ -336,8 +302,8 @@ to fill in, not a configured account:
   "id": "approved_drive",
   "label": "Approved Drive files",
   "provider": "google_drive",
-  "workspace_id": "00000000-0000-0000-0000-000000000001",
-  "owner_user_id": "00000000-0000-0000-0000-000000000002",
+  "workspace_id": "local",
+  "owner_user_id": "local",
   "base_url": "https://www.googleapis.com",
   "allowed_operations": ["google_drive.file_get"],
   "allowed_resource_ids": {"file_id": ["REPLACE_WITH_EXACT_FILE_ID"]},
@@ -371,7 +337,7 @@ Choose only the groups needed by your selected operations.
 
 For static bearer/API-key/Basic/database authentication, add `credential_ref`
 such as `APPROVED_ACCOUNT_TOKEN` to the private policy, and set that key's value
-in `CONNECTOR_SECRETS`. Bearer/API keys are strings. Basic uses a JSON string
+in `connector_secrets`. Bearer/API keys are strings. Basic uses a JSON string
 `{"username":"...","password":"..."}`; database credentials use the same shape
 with optional trusted `ca_file` and a supported MySQL `auth_plugin`. No DSN,
 arbitrary connection options or browser-selected credential name is accepted.
@@ -380,7 +346,7 @@ old reviewed grants must not silently change account identity.
 
 ### Registered OAuth applications
 
-`CONNECTOR_OAUTH_CLIENTS` is a JSON array with one configuration per provider ID:
+`connector_oauth_clients` is a JSON array with one configuration per provider ID:
 
 ```json
 {
@@ -461,7 +427,7 @@ a permission error.
 | Reconnect required | App credentials, consent/expiry and single-use refresh state; start fresh OAuth on a replacement draft grant. |
 | Resource/field forbidden | Exact group key, ID, range/property/column name and provider-side access. |
 | Output invalid | Declare the actual typed projected result; metadata defaults omit undeclared fields. |
-| Driver unavailable | Install the broker's matching optional extra/platform dependencies, recompute the pin and restart reviewed services. |
+| Driver unavailable | Install the matching optional extra and platform dependencies in the app environment, then restart ConceptFlowAI. |
 | Write UNKNOWN | Inspect the provider's destination; never assume it failed or automatically resend it. |
 
 Deterministic contract tests exercise requests, normalization, encryption,

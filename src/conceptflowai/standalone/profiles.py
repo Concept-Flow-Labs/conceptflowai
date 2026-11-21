@@ -262,7 +262,9 @@ def _bind_local_owner(policies: Any, owner: tuple[UUID, UUID]) -> None:
 
 
 def _planning_options(explicit: dict[str, Any]) -> dict[str, Any]:
-    inherited = provider_environment(Path(".env"), environ=os.environ)
+    inherited = provider_environment(
+        Path(".env"), environ=os.environ, include_providers="planning_providers" not in explicit
+    )
     if "planning_providers" in explicit:
         # A reviewed list in config.json also governs launches from other directories.
         for field in (*PRESET_KEY_FIELDS, *AZURE_CONFIG_FIELDS):

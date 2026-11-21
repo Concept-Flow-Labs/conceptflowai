@@ -1,7 +1,6 @@
-# Local operations and recovery
+# Integration fixture operations and recovery
 
-This runbook covers local CSV/XLSX reports and the optional isolated JSON/Python
-profile. It is not a hosted service runbook or a sandbox certification. Inspect the installed schema
+This contributor runbook covers the integration fixture used to test individual services. For the installed app, see the [standalone release guide](local-release.md). It is not a hosted service runbook or a sandbox certification. Inspect the installed schema
 and retained local verification records before starting processes; a source checkout
 does not establish which migrations or acceptance checks have run.
 Keep application, migration, scanner, runtime, scheduler, source, delivery and
@@ -144,3 +143,161 @@ Before hosted use, responsible owners still need to define incident response and
 support contacts, real provider accounts and approvals, encryption/key recovery,
 WAL/PITR and retention policy, measured RPO/RTO, patching, a human pilot and release
 review. Local automated acceptance does not complete those owner-dependent gates.
+
+## Integration fixture versions
+
+| Component        | Repository baseline                                               |
+| ---------------- | ----------------------------------------------------------------- |
+| Application      | `conceptflowai` / frontend `0.1.0`; repository MIT license        |
+| Python           | Package requires `>=3.13`. The API image pins `python:3.13.18-slim-bookworm`. |
+| Node / pnpm      | Node `22.15.0` (web requires `>=22.12,<23`); pnpm `10.11.0`       |
+| Python installer | uv `0.9.11`; exact dependency resolution in `uv.lock`             |
+| PostgreSQL       | `17.12-bookworm`; PostgreSQL remains the durable authority        |
+| Redis            | `7.4.12-bookworm`; identifier-only runtime wakeups                |
+| Object storage   | Silo `RELEASE.2026-11-12T00-00-00Z`; private/versioned S3 profile |
+| Local identity   | Keycloak `26.8.2`, existing registered loopback callback          |
+
+These are the configured/tested baselines, not a compatibility promise for other
+major versions, storage services or reverse proxies. Image tags remain distinct
+from immutable release digests. The current host Python may differ from the
+image patch version; capture the final image's installed metadata separately.
+
+The API serves the compiled frontend and requires the configured PostgreSQL,
+Redis and optional private storage. Scanner, runtime, scheduler, planning, source
+import, delivery and connector broker processes use separate restricted database
+and storage identities.
+The purge operator is an explicit command, not an API/background worker. There is
+no hosted environment setting: application/API public origins are matching
+loopback origins and `APP_ENV` accepts only `development` or `test`.
+
+## Feature and principal gates
+
+In the integration fixture, all optional switches below default to false. Enabling a switch does not create
+its database principal, policy, provider registration or credentials.
+
+| Switch                                | Additional requirement                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ARTIFACTS_ENABLED`                   | Private/versioned bucket, separate scanner and API storage permissions                                                                      |
+| `REPORT_NODES_ENABLED`                | Artifacts enabled in API; matching flag and installed implementation pins in runtime                                                        |
+| `PYTHON_NODES_ENABLED`                | Separately operated broker, reviewed immutable runner image, matching API/runtime socket and image pins; no Docker authority in API/runtime |
+| `JSON_TRIGGERS_ENABLED`               | Python or connector JSON profile, current schema grants, owner-only paused creation and exact activation; timer worker also needs this flag |
+| `CONNECTORS_ENABLED`                  | Schema `0019_connector_catalog`, restricted broker LOGIN/NOLOGIN helper, matching public source pin/socket, reviewed exact account policy and active owned grant; separate encrypted vault/keyring |
+| `SCHEDULES_ENABLED`                   | Restricted scheduler principal; activated report with fresh-input collection or activated JSON timer with explicit fixed inputs             |
+| Recognized AI key or `PLANNING_ENABLED` | Provider and model policy, explicit context consent and separate planning worker                                                       |
+| `DELIVERY_ENABLED`                    | Verified sender/recipient, reviewed exact payload or scoped standing authorization, separate delivery worker                                |
+| `CONNECTIONS_ENABLED`                 | Reviewed IMAP endpoint/account policy, explicit private grant and separate source worker; recurring cadence is opt-in per grant             |
+| `WORKSPACE_DELETION_REQUESTS_ENABLED` | Owner-only exact plan/ETag request; immediately fences new workspace work                                                                   |
+| `OPERATIONS_PURGE_ENABLED`            | Separate restricted operator, independent erasure-journal watermark and reviewed drain attestations                                         |
+
+Use the separate ignored environment files documented in the repository. Before
+an upgrade, compare the live revision with the exact candidate migration chain,
+review every new role/grant and provision only the specifically authorized roles.
+Worker migrations assert their restricted principals; they do not silently create
+LOGIN roles. A broad `make db-roles` changes more than one feature's access and is
+not a substitute for that review. Use migration credentials only for the reviewed
+migration; application and worker processes never receive them. Do not migrate
+an existing database merely to make an acceptance fixture pass.
+
+## Upgrade, rollback and support
+
+Stop new admissions and dispatchers before changing authoritative schema or
+implementation pins. Retain a paired, verified metadata/native-object backup,
+the prior image ID, current schema revision, private configuration version and
+independently held erasure/revocation watermarks. Exercise the candidate migration
+and recovery path in a fresh isolated fixture first. Start the matching API and
+workers only after schema/readiness checks pass; inspect capabilities before
+reenabling optional features.
+
+For connector recovery, retain the broker keyring separately from the database
+ciphertext. Restore with the broker and all admissions stopped; review account
+grants, OAuth client bindings, policy/credential generations and uncertain
+external effects before reenabling them. A restored old database must not
+silently revive previously revoked credentials or approved writes. Losing the
+keyring requires reconnecting accounts; keys are never included in a public
+release archive.
+
+Prefer a reviewed forward fix after new data has been accepted. There is no
+general automatic downgrade path: several downgrades intentionally refuse while
+their feature rows exist. Never truncate those rows, disable triggers or change
+publication/input pins to force rollback. An older executable may also reject a
+newer schema. Restore keeps the deployment paused for external journal replay
+and reconciliation of uncertain effects. [Synthetic restore drill](local-operations.md#synthetic-restore-drill)
+
+Published implementation hashes are immutable. A code change can require explicit
+new publication, schedule activation or provider/grant review. A rollback cannot
+undo a remotely accepted email, connector write or model/mailbox call. Unknown
+outcomes preserve their conservative quota/ledger state and require their documented recovery path.
+
+For support retain logical resource IDs, safe codes, state/attempt/lease versions,
+timestamps and the exact source/image/schema fingerprints. Use the
+[first inspection](#first-inspection) for triage and redaction. Incident owner,
+support contact, response times and patch cadence still need named operational
+owners before hosted use; no support SLA is implied by local acceptance.
+
+The integration fixture runs Silo as a separate AGPLv3 service. Preserve its upstream notices.
+
+## Evidence after the final image build
+
+Use the pnpm version pinned in `package.json` and save the output in a fresh
+private directory.
+
+```sh
+umask 077
+mkdir -p .cache
+mkdir -m 700 .cache/release-evidence-FINAL
+pnpm --version
+pnpm --filter @conceptflowai/web... licenses list --prod --json > .cache/release-evidence-FINAL/web-licenses.json
+pnpm --filter @conceptflowai/web notices
+shasum -a 256 uv.lock pnpm-lock.yaml apps/web/dist/assets/THIRD_PARTY_NOTICES.txt
+```
+
+After the final `make build`, substitute its reviewed immutable local image ID.
+The following inspection starts no application worker, uses no environment file,
+mount, published port or network, and captures installed Python declarations:
+
+```sh
+release_image_id=sha256:REPLACE_WITH_FINAL_IMAGE_ID
+docker image inspect "$release_image_id" --format '{{.Id}} {{json .RepoDigests}}'
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$release_image_id" -c 'import importlib.metadata as m,json,platform; print(json.dumps({"python":platform.python_version(),"packages":sorted([{"name":d.metadata["Name"],"version":d.version,"license_expression":d.metadata.get("License-Expression"),"license":d.metadata.get("License"),"license_files":d.metadata.get_all("License-File",[])} for d in m.distributions()],key=lambda d:d["name"].lower())},sort_keys=True))' > .cache/release-evidence-FINAL/image-python-licenses.json
+```
+
+Retain `make check`, frontend build, isolated integration, migration round-trip,
+browser journey and recovery evidence for that same source/image candidate.
+The final-image helper defaults to an offline plan:
+
+```sh
+uv run --locked python infra/testing/image_smoke.py
+```
+
+Prepare the expected source and asset fingerprints in a new mode-0700 directory.
+Build the image and pass its exact local image ID to the smoke test.
+
+```sh
+uv run --locked python infra/testing/image_smoke.py --prepare --output /ABSOLUTE/PRIVATE/manifest.json
+uv run --locked python infra/testing/image_smoke.py --execute --image-id sha256:FINAL_REVIEWED_ID --manifest /ABSOLUTE/PRIVATE/manifest.json --output /ABSOLUTE/PRIVATE/new-image-evidence.json
+```
+
+The helper creates one fresh owned container using the existing fixture lifecycle:
+UID 10001, network none, read-only root, dropped capabilities, no-new-privileges,
+bounded private tmpfs/resources, no host ports/mounts/environment files. It verifies
+installed source/contracts/migrations/kernel pins and package/license metadata,
+then starts Uvicorn only on its internal loopback for HTTP/static/security checks.
+Readiness must return503 because the injected dependency probe is unavailable;
+healthy PostgreSQL/Redis/storage acceptance remains the separate fixture gate.
+Prepared inputs that changed, failed checks or incomplete owned-resource cleanup
+fail the result. No provider/tenant data enters this smoke. Both commands leave
+fresh private evidence without overwriting previous files; neither builds or
+replaces an image. Only the explicit `--execute` mode invokes Docker.
+
+Recapture dependency advisories for the final installed runtime and locked web
+dependencies when network auditing is authorized. Existing `pip-audit` supports
+`--format cyclonedx-json`, but its current serializer supplies package/version/
+vulnerability records without license texts, file hashes or dependency edges;
+`--dry-run` performs no vulnerability audit and emits no component inventory.
+Keep that distinction in any release evidence.
+
+Final image/OS/native-library SBOM coverage, fresh image scanning, immutable base
+digest selection, signature/provenance generation and verification remain explicit
+release work; no image scan/signing tool or production signing identity is
+configured here. Select and pin that tooling before claiming these gates complete.
+The host Python inventory and a clean package advisory result do not satisfy them.

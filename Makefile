@@ -29,12 +29,12 @@ help:
 	  'Start the installed app: conceptflowai start' \
 	  'Keep the terminal open while you use the browser. Press Ctrl+C to stop.' \
 	  'For installation and your first workflow, see README.md.' \
-	  'For build, test and server commands, run make help-dev.'
+	  'For contributor build and test commands, run make help-dev.'
 
 help-dev:
 	@printf '%s\n' \
 	  'bootstrap         Install locked Python and Node dependencies (requires uv/pnpm)' \
-	  'env-init          Server setup: create missing role env files; preserve existing files (ENV_SERVICES selects services)' \
+	  'env-init          Create missing integration fixture role env files; preserve existing files (ENV_SERVICES selects services)' \
 	  'dev-up/dev-down   Start/stop PostgreSQL, Redis and private object storage; retain data' \
 	  'objectstore-up    Start and provision the versioned private object store' \
 	  'identity-up       Start dependencies and the optional local Keycloak provider' \

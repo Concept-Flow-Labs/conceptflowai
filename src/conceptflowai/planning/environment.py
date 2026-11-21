@@ -38,11 +38,11 @@ _GEMINI_KEYS = ("gemini_api_key", "google_api_key")
 _MAX_DOTENV_BYTES = 1_048_576
 
 
-def _planning_values(source: Mapping[str, str | None]) -> dict[str, str]:
+def _planning_values(source: Mapping[str, str | None], fields: frozenset[str]) -> dict[str, str]:
     return {
         name.lower(): value
         for name, value in source.items()
-        if name.lower() in _SHARED_FIELDS and value is not None
+        if name.lower() in fields and value is not None
     }
 
 
@@ -69,10 +69,13 @@ def _read_dotenv(path: Path) -> Mapping[str, str | None]:
     return dotenv_values(stream=io.StringIO(content), interpolate=False)
 
 
-def provider_environment(path: Path, *, environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+def provider_environment(
+    path: Path, *, environ: Mapping[str, str] | None = None, include_providers: bool = False
+) -> dict[str, Any]:
     """Only import named settings. Keep dotenv substitutions out of provider credentials."""
-    values = _planning_values(_read_dotenv(path))
-    overrides = _planning_values(environ or {})
+    fields = _SHARED_FIELDS | {"planning_providers"} if include_providers else _SHARED_FIELDS
+    values = _planning_values(_read_dotenv(path), fields)
+    overrides = _planning_values(environ or {}, fields)
     if any(overrides.get(name, "").strip() for name in _GEMINI_KEYS):
         for name in _GEMINI_KEYS:
             values.pop(name, None)
@@ -89,6 +92,14 @@ def provider_environment(path: Path, *, environ: Mapping[str, str] | None = None
             )
         except ValueError:
             raise ValueError("PLANNING_EXTERNAL_WORKSPACE_DENYLIST must be a JSON array") from None
+    if "planning_providers" in result:
+        try:
+            providers = json.loads(result["planning_providers"])
+        except (ValueError, RecursionError):
+            raise ValueError("PLANNING_PROVIDERS must be a JSON array") from None
+        if not isinstance(providers, list):
+            raise ValueError("PLANNING_PROVIDERS must be a JSON array")
+        result["planning_providers"] = providers
     return result
 
 
