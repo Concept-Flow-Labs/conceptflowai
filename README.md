@@ -112,7 +112,7 @@ endpoint and models. Restart with `conceptflowai start` to apply the changes.
 | A workflow won't publish or run | Read **Draft validation**, apply the corrected settings, save the draft and publish it. For a report, select a validated file matching the published reader. |
 | A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
 | A scheduled report doesn't start | Keep the app running, activate the schedule, and enroll a fresh matching file for each occurrence. |
-| **Python function** is disabled on the development server | Follow the [development Python setup](docs/development.md#enable-isolated-python-functions) for the API settings, isolated broker, and runtime worker. |
+| **Python function** is disabled in the Compose development stack | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
 | My AI provider does not appear | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false` if you want to enable AI. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
 
@@ -121,8 +121,21 @@ line. We tested reports and isolated Python steps on macOS with CPython 3.13,
 3.14 and 3.15, and reports on Linux ARM64 with CPython 3.15.
 [Platform support and upgrading Python](docs/operations/local-release.md#native-wheel-installation)
 
-Contributors can start the development stack with Git and Docker Compose using
-`./infra/compose/dev.sh up`. The [development guide](docs/development.md#start-with-docker-compose)
-covers hot reload, contributor checks, and the optional Python runner. It also
-includes [wheel build instructions](docs/development.md#build-a-wheel-from-this-repository).
+## Contributing
+
+Install Git and Docker with Compose v2. From the repository root, start the local
+development stack with isolated Python functions enabled:
+
+```sh
+./infra/compose/dev.sh up-python
+```
+
+Open [the development app](http://localhost:8000/app/) and sign in with `admin` /
+`admin`. Use `./infra/compose/dev.sh up` for development without the Python broker.
+Run `./infra/compose/dev.sh check` to run contributor checks and
+`./infra/compose/dev.sh down` to stop the stack while keeping its data.
+
+For hot reload, troubleshooting, and building a wheel from source, see the
+[development guide](docs/development.md#start-with-docker-compose).
+
 ConceptFlowAI is available under the [MIT License](LICENSE).
