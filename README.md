@@ -112,6 +112,7 @@ endpoint and models. Restart with `conceptflowai start` to apply the changes.
 | A workflow won't publish or run | Read **Draft validation**, apply the corrected settings, save the draft and publish it. For a report, select a validated file matching the published reader. |
 | A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
 | A scheduled report doesn't start | Keep the app running, activate the schedule, and enroll a fresh matching file for each occurrence. |
+| **Python function** is disabled on the development server | Follow the [development Python setup](docs/development.md#enable-isolated-python-functions) for the API settings, isolated broker, and runtime worker. |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
 | My AI provider does not appear | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false` if you want to enable AI. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
 

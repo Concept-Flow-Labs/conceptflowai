@@ -308,6 +308,21 @@ existing installation. No real sender or mailbox is preconfigured.
 Standalone uses its separately pinned native policy automatically, with no Docker
 image or socket. The following setup is for the **integration fixture**.
 
+Complete the [integration fixture setup](#integration-fixture-setup) first. For a
+manual Python workflow, keep these services running:
+
+| To do this | Services you need |
+| --- | --- |
+| Sign in, edit, and save a draft | PostgreSQL, Redis, and Keycloak (`make identity-up`), plus the API (`make dev-api API_PORT=8001`) and Vite (`make dev-web`). Enable Python in the API as described below so the palette offers **Python function**. |
+| Test a function and validate a published workflow before running it | The same services plus the isolated Python broker (`make python-sandbox-broker` with the image and socket settings below). |
+| Run the published workflow | Keep the broker running and start `make runtime-worker` in another terminal. |
+| Generate Python source with AI | Configure a provider and start `make planning-worker`. |
+
+For workflows with uploaded files, provision object storage with `make objectstore-up`
+and run `make artifact-worker` for upload validation. If you are resuming an
+existing fixture and `.env.runtime` is missing, run `make env-init ENV_SERVICES=runtime`
+to create it from the runtime template, then review its database and storage settings.
+
 This optional profile runs general Python in disposable restricted containers,
 through a separately operated broker. It is intended for local development/test;
 Docker and the broker are trusted infrastructure. It does not certify safe
@@ -359,11 +374,18 @@ SANDBOX_IMAGE_DIGEST=sha256:REPLACE_WITH_REVIEWED_IMAGE_ID
 SANDBOX_SOCKET_PATH=/tmp/cfa-python-REPLACE_WITH_UID/runner.sock
 ```
 
-Restart the API/runtime processes after reviewing configuration. To generate
-functions, also enable Python and the same image ID in `.env.planning`, keep its
-`REPORT_NODES_ENABLED` flag aligned with the API, configure the same planning policy
+If the API reports `Python functions require a pinned image and isolated broker socket`,
+check that both `SANDBOX_IMAGE_DIGEST` and `SANDBOX_SOCKET_PATH` are set where
+Python is enabled. Use the immutable image ID and the socket path from the broker
+command. Restart the API and runtime worker after reviewing configuration.
+Then follow [Create a Python function workflow](workflows.md#create-a-python-function-workflow)
+to save, test, publish, and run it from the browser.
+
+To generate functions, enable Python in `.env.planning` and use the same image ID
+and `REPORT_NODES_ENABLED` flag as the API. Configure the same planning policy
 and start the planning worker. It needs no sandbox socket. Function tests and
-preflight require a running broker; saving/reviewing drafts does not execute code.
+preflight require a running broker. You can save and review drafts without
+executing code.
 
 For webhooks add `JSON_TRIGGERS_ENABLED=true` to `.env`. For JSON timers also set
 `SCHEDULES_ENABLED=true` in `.env`; in `.env.scheduler` enable
