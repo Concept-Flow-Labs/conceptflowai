@@ -71,8 +71,8 @@ def test_real_keycloak_sign_in_and_logout(
                 form.action,
                 headers={"Cookie": provider_cookies},
                 data={
-                    "username": "demo",
-                    "password": "conceptflowai-demo-local",
+                    "username": "admin",
+                    "password": "admin",
                     "credentialId": "",
                 },
             )

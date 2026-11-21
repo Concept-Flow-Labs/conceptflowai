@@ -46,14 +46,14 @@
   ],
   "users": [
     {
-      "username": "demo",
+      "username": "admin",
       "enabled": true,
       "email": "demo@example.com",
       "emailVerified": true,
       "firstName": "Demo",
       "lastName": "User",
       "credentials": [
-        {"type": "password", "value": "conceptflowai-demo-local", "temporary": false}
+        {"type": "password", "value": "admin", "temporary": false}
       ]
     }
   ]

@@ -216,13 +216,19 @@ Apply the same permissions to optional private files you have created. Public
 
 ### Fixture sign-in
 
-open `http://localhost:8000/api/v1/auth/login` after starting the API and identity
-profile. The synthetic Keycloak account is `demo` with password
-`conceptflowai-demo-local`; its verified contact is `demo@example.com`. These are
-public development fixtures. The local Keycloak administrator is
-`conceptflowai-admin` / `conceptflowai-admin-local`. Never use this realm or its
-credentials in a hosted deployment. Startup imports a missing realm; an existing
-realm is preserved, so later seed changes require deliberate administration.
+Open `http://localhost:8000/api/v1/auth/login` after starting the API and identity
+profile. Sign in with username `admin` and password `admin`. The fixture account
+has the verified email address `demo@example.com`. The separate Keycloak console
+uses `conceptflowai-admin` / `conceptflowai-admin-local`. Use these public fixture
+credentials only in local development.
+
+Keycloak imports this fixture when it creates the realm. If your local realm
+still has the old `demo` login, open the [Keycloak console](http://localhost:8081/admin/),
+select the **conceptflowai** realm, and temporarily enable **Edit username**
+under **Realm settings** → **Login** if it is off. In **Users**, select **demo**,
+change **Username** to `admin`, and save. Under **Credentials**, reset the password
+to `admin` with **Temporary** off. Restore **Edit username** to its previous
+setting. Editing the existing account preserves its workspace and data.
 
 First sign-in creates a personal workspace. Accounts map to the verified OIDC
 issuer/subject pair, so matching or changed email addresses do not link accounts.
