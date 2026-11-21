@@ -260,6 +260,7 @@ test-oidc:
 	CFA_REQUIRE_INTEGRATION=1 CFA_TEST_OIDC=1 $(UV) run --locked pytest tests/integration/test_local_oidc.py -m oidc
 
 check: lint typecheck test test-js-contracts check-contract-drift check-web
+	node --test infra/compose/contributor-loopback.test.mjs
 
 build:
 	$(DOCKER) build -f infra/images/api.Dockerfile -t conceptflowai-api:dev .
@@ -272,6 +273,8 @@ standalone:
 
 compose-check:
 	$(COMPOSE) --profile identity config --quiet
+	$(DOCKER) compose --env-file /dev/null -f infra/compose/contributor.yml --profile identity --profile checks config --quiet
+	CFA_SANDBOX_IMAGE_ID=sha256:0000000000000000000000000000000000000000000000000000000000000000 $(DOCKER) compose --env-file /dev/null -f infra/compose/contributor.yml -f infra/compose/contributor-python.yml --profile identity config --quiet
 
 # Fixed coverage selections followed by the disposable PostgreSQL/Redis profile.
 # These never run integration cleanup against existing development services.

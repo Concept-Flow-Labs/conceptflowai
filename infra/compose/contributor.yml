@@ -1,0 +1,185 @@
+name: conceptflowai-contributor
+
+x-toolchain: &toolchain
+  image: conceptflowai-contributor:local
+  build:
+    context: ../..
+    dockerfile: infra/images/contributor.Dockerfile
+    target: toolchain
+  init: true
+  security_opt:
+    - no-new-privileges:true
+
+x-source: &source
+  - ../../src:/workspace/src:ro
+  - ../../migrations:/workspace/migrations:ro
+  - ../../packages:/workspace/packages:ro
+  - ../../docs/contracts:/workspace/docs/contracts:ro
+
+x-storage: &storage
+  OBJECT_STORE_ENDPOINT: http://objectstore:9000
+  OBJECT_STORE_BUCKET: conceptflowai-dev
+
+x-workflows-ready: &workflows-ready
+  migrate:
+    condition: service_completed_successfully
+  redis:
+    condition: service_healthy
+  objectstore-init:
+    condition: service_completed_successfully
+
+services:
+  postgres:
+    extends: {file: development.yml, service: postgres}
+    environment:
+      POSTGRES_PASSWORD: conceptflowai-local
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test "$$(PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1
+          -U conceptflowai -d conceptflowai -Atwqc 'SELECT NOT pg_is_in_recovery()')" = t
+
+  redis:
+    extends: {file: development.yml, service: redis}
+
+  objectstore:
+    extends: {file: development.yml, service: objectstore}
+
+  objectstore-init:
+    extends: {file: development.yml, service: objectstore-init}
+
+  keycloak:
+    extends: {file: development.yml, service: keycloak}
+
+  migrate:
+    <<: *toolchain
+    command: [alembic, upgrade, head]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://conceptflowai:conceptflowai-local@postgres:5432/conceptflowai
+    volumes: *source
+
+  api:
+    <<: *toolchain
+    command:
+      - uvicorn
+      - conceptflowai.api.app:create_app
+      - --factory
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8001"
+      - --no-proxy-headers
+      - --reload
+      - --reload-dir
+      - /workspace/src
+    depends_on:
+      <<: *workflows-ready
+      keycloak:
+        condition: service_healthy
+    environment:
+      <<: *storage
+      APP_ENV: development
+      APP_PUBLIC_ORIGIN: http://localhost:8000
+      API_PUBLIC_ORIGIN: http://localhost:8000
+      DATABASE_URL: postgresql://conceptflowai_app:conceptflowai-runtime-local@postgres:5432/conceptflowai
+      REDIS_URL: redis://redis:6379/0
+      OIDC_ISSUER_URL: http://localhost:${CFA_DEV_KEYCLOAK_PORT:-8081}/realms/conceptflowai
+      OIDC_CLIENT_ID: conceptflowai-local
+      ARTIFACTS_ENABLED: "true"
+      OBJECT_STORE_ENDPOINT: http://localhost:${CFA_DEV_OBJECTSTORE_PORT:-9000}
+      OBJECT_STORE_ACCESS_KEY: conceptflowai-local
+      OBJECT_STORE_SECRET_KEY: conceptflowai-object-local-secret
+      REPORT_NODES_ENABLED: "true"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=4).close()
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    volumes: *source
+
+  # OIDC requires a loopback issuer for HTTP. S3 signatures include the browser's
+  # Host header. Forward both ports unchanged from the API's network namespace.
+  loopback:
+    <<: *toolchain
+    network_mode: service:api
+    command: [node, infra/compose/contributor-loopback.mjs]
+    environment:
+      CFA_DEV_KEYCLOAK_PORT: ${CFA_DEV_KEYCLOAK_PORT:-8081}
+      CFA_DEV_OBJECTSTORE_PORT: ${CFA_DEV_OBJECTSTORE_PORT:-9000}
+
+  runtime:
+    <<: *toolchain
+    command: [python, -m, conceptflowai.runtime.worker]
+    depends_on: *workflows-ready
+    environment:
+      <<: *storage
+      RUNTIME_DATABASE_URL: postgresql://conceptflowai_runtime_worker:conceptflowai-runtime-worker-local@postgres:5432/conceptflowai
+      REDIS_URL: redis://redis:6379/0
+      OBJECT_STORE_RUNTIME_ACCESS_KEY: conceptflowai-runtime
+      OBJECT_STORE_RUNTIME_SECRET_KEY: conceptflowai-object-runtime-secret
+      REPORT_NODES_ENABLED: "true"
+    volumes: *source
+
+  artifacts:
+    <<: *toolchain
+    command: [python, -m, conceptflowai.artifacts.worker]
+    depends_on: *workflows-ready
+    environment:
+      <<: *storage
+      ARTIFACT_DATABASE_URL: postgresql://conceptflowai_artifact_worker:conceptflowai-artifact-worker-local@postgres:5432/conceptflowai
+      OBJECT_STORE_WORKER_ACCESS_KEY: conceptflowai-worker
+      OBJECT_STORE_WORKER_SECRET_KEY: conceptflowai-object-worker-secret
+    volumes: *source
+
+  web:
+    <<: *toolchain
+    command: [pnpm, --filter, "@conceptflowai/web", exec, vite, --host, "0.0.0.0"]
+    depends_on:
+      api:
+        condition: service_healthy
+      loopback:
+        condition: service_started
+    environment:
+      CFA_VITE_API_TARGET: http://api:8001
+      CHOKIDAR_USEPOLLING: "true"
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:8000/app/', {signal: AbortSignal.timeout(4000)})
+          .then(response => { if (!response.ok) process.exit(1); })
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - ../../apps/web/src:/workspace/apps/web/src:ro
+      - ../../apps/web/index.html:/workspace/apps/web/index.html:ro
+
+  checks:
+    <<: *toolchain
+    profiles: [checks]
+    command: [make, check, "UV=uv --offline"]
+    environment:
+      UV_NO_SYNC: "1"
+    volumes:
+      - ../../tests:/workspace/tests:ro
+
+volumes:
+  postgres-data:
+  redis-data:
+  keycloak-data:
+  objectstore-data:

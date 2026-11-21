@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: conceptflowai
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-conceptflowai-local}
     ports:
-      - "127.0.0.1:55432:5432"
+      - "127.0.0.1:${CFA_DEV_POSTGRES_PORT:-55432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./initdb/010-roles.sql:/docker-entrypoint-initdb.d/010-roles.sql:ro
@@ -25,7 +25,7 @@ services:
     image: redis:7.4.12-bookworm
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "127.0.0.1:56379:6379"
+      - "127.0.0.1:${CFA_DEV_REDIS_PORT:-56379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -44,8 +44,8 @@ services:
       MINIO_ROOT_PASSWORD: conceptflowai-object-root-local-secret
       MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:8000,https://localhost:8000
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:${CFA_DEV_OBJECTSTORE_PORT:-9000}:9000"
+      - "127.0.0.1:${CFA_DEV_OBJECTSTORE_CONSOLE_PORT:-9001}:9001"
     volumes:
       - objectstore-data:/data
     healthcheck:
@@ -75,9 +75,9 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: conceptflowai-admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: conceptflowai-admin-local
-      KC_HOSTNAME: http://localhost:8081
+      KC_HOSTNAME: http://localhost:${CFA_DEV_KEYCLOAK_PORT:-8081}
     ports:
-      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:${CFA_DEV_KEYCLOAK_PORT:-8081}:8080"
     volumes:
       - keycloak-data:/opt/keycloak/data
       - ./keycloak/conceptflowai-realm.json:/opt/keycloak/data/import/conceptflowai-realm.json:ro

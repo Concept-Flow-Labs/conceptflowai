@@ -1,5 +1,54 @@
 # Contributor setup and verification
 
+## Start with Docker Compose
+
+Install Git and Docker with Compose v2. Run these commands from the checkout in
+a macOS/Linux shell or WSL. Docker runs the pinned Python, uv, Node and pnpm
+toolchains.
+
+```sh
+./infra/compose/dev.sh up
+```
+
+Open [the dev app](http://localhost:8000/app/) and sign in with `admin` /
+`admin`. Startup initializes the database and object store, applies migrations,
+and starts Keycloak, the API, Vite, and the runtime and artifact workers. Use the
+same command to resume. The stack stores its development data in named Docker
+volumes under the `conceptflowai-contributor` project.
+
+```sh
+./infra/compose/dev.sh check   # Run the same make check suite as CI
+./infra/compose/dev.sh logs -f api web runtime
+./infra/compose/dev.sh down
+```
+
+Python API edits auto-reload, and Vite applies frontend edits in the browser.
+After editing worker code, run `./infra/compose/dev.sh restart runtime artifacts`.
+After changing dependencies, shared packages, configuration files or migrations, rerun
+`./infra/compose/dev.sh up`. Container shutdown preserves named volumes.
+
+The contributor stack and the [host-process integration fixture](#integration-fixture-setup)
+use the same localhost ports. Stop a running host-process fixture before starting
+the contributor stack. The integration fixture also covers optional external
+integrations such as AI planning and email delivery. Use
+[standalone](operations/local-release.md#native-wheel-installation) for native
+launcher and macOS sandbox testing.
+
+### Run custom Python in the contributor stack
+
+```sh
+./infra/compose/dev.sh up-python
+```
+
+This builds the Python runner, pins its image ID, and starts the isolated broker
+before the API and runtime worker. Use `up-python` again whenever you want Python
+enabled. The Docker socket is mounted only in the broker and defaults to
+`/var/run/docker.sock`. Set `CFA_DEV_DOCKER_SOCKET` if your local Docker installation
+uses a different socket path. The broker checks engine confinement before
+enabling Python. Use the broker profile only on a trusted local Docker engine.
+If the broker reports a cleanup failure, follow the
+[isolated runner recovery procedure](operations/local-operations.md#isolated-python-runner-recovery).
+
 ## Build a wheel from this repository
 
 The package supports Python 3.13 and newer. The checkout uses 3.13 by default

@@ -121,5 +121,8 @@ line. We tested reports and isolated Python steps on macOS with CPython 3.13,
 3.14 and 3.15, and reports on Linux ARM64 with CPython 3.15.
 [Platform support and upgrading Python](docs/operations/local-release.md#native-wheel-installation)
 
-For packaging and contributing, see the
-[development guide](docs/development.md). ConceptFlowAI is available under the [MIT License](LICENSE).
+Contributors can start the development stack with Git and Docker Compose using
+`./infra/compose/dev.sh up`. The [development guide](docs/development.md#start-with-docker-compose)
+covers hot reload, contributor checks, and the optional Python runner. It also
+includes [wheel build instructions](docs/development.md#build-a-wheel-from-this-repository).
+ConceptFlowAI is available under the [MIT License](LICENSE).

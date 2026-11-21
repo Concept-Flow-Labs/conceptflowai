@@ -1,0 +1,75 @@
+# Optional local profile. Only the broker has Docker engine access.
+services:
+  sandbox:
+    image: conceptflowai-contributor-broker:local
+    build:
+      context: ../..
+      dockerfile: infra/images/contributor.Dockerfile
+      target: broker
+    init: true
+    network_mode: none
+    stop_signal: SIGINT
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SANDBOX_IMAGE_DIGEST: ${CFA_SANDBOX_IMAGE_ID:?Build and inspect the Python runner image first}
+    command:
+      - sh
+      - -ec
+      - |
+        chown 10001:10001 /run/python-broker
+        chmod 700 /run/python-broker
+        # Docker Desktop can expose a root-owned socket with no group write permission.
+        exec setpriv --reuid=10001 --regid=10001 --clear-groups \
+          --bounding-set=-all,+dac_override --inh-caps=-all,+dac_override \
+          --ambient-caps=-all,+dac_override \
+          python -m conceptflowai.sandbox.broker --socket /run/python-broker/runner.sock \
+          --image "$$SANDBOX_IMAGE_DIGEST" --docker-host unix:///run/docker.sock
+    healthcheck:
+      test:
+        - CMD
+        - setpriv
+        - --reuid=10001
+        - --regid=10001
+        - --clear-groups
+        - python
+        - -c
+        - >-
+          import os;
+          from conceptflowai.sandbox.client import SandboxClient;
+          SandboxClient('/run/python-broker/runner.sock',
+          expected_image_digest=os.environ['SANDBOX_IMAGE_DIGEST']).readiness()
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    volumes:
+      - type: bind
+        source: ${CFA_DEV_DOCKER_SOCKET:-/var/run/docker.sock}
+        target: /run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false
+      - python-broker:/run/python-broker
+
+  api:
+    depends_on:
+      sandbox:
+        condition: service_healthy
+    environment: &python
+      PYTHON_NODES_ENABLED: "true"
+      SANDBOX_IMAGE_DIGEST: ${CFA_SANDBOX_IMAGE_ID:?Build and inspect the Python runner image first}
+      SANDBOX_SOCKET_PATH: /run/python-broker/runner.sock
+    volumes:
+      - python-broker:/run/python-broker:ro
+
+  runtime:
+    depends_on:
+      sandbox:
+        condition: service_healthy
+    environment: *python
+    volumes:
+      - python-broker:/run/python-broker:ro
+
+volumes:
+  python-broker:
