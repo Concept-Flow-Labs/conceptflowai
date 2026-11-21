@@ -21,7 +21,7 @@
   --selection: #e5f3ef;
   --border: #d7e0e8;
   --control-border: #7b8c99;
-  --focus: var(--ink);
+  --focus: #404040;
   --success: #176342;
   --success-bg: #e8f5ed;
   --warning: #805000;
@@ -74,12 +74,18 @@ select:disabled,
 textarea:disabled {
   background-color: var(--bg);
 }
-:where(a, button, input, select, textarea, summary):focus:not(:focus-visible) {
+:where(a, button, input, select, textarea, summary, [tabindex]):focus:not(
+    :focus-visible
+  ) {
   outline: none;
 }
-:where(a, button, input, select, textarea, summary):focus-visible {
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+/* Route, dialog, and skip-link targets receive focus to announce their content. */
+:where(main, h1, h2, h3)[tabindex="-1"]:focus {
+  outline: none;
 }
 @media (forced-colors: none) {
   :where(
@@ -298,7 +304,7 @@ fieldset {
   min-height: 100vh;
 }
 .sidebar {
-  --focus: var(--rail-muted);
+  --focus: #d4d4d4;
   position: sticky;
   top: 0;
   height: 100vh;
