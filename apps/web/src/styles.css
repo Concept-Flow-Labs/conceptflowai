@@ -1541,6 +1541,34 @@ tbody tr:last-child td {
   min-height: 118px;
   color: var(--ink);
 }
+.graph-canvas .react-flow__node:has(.graph-generation[open]) {
+  width: 340px;
+}
+.graph-generation {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+}
+.graph-generation summary {
+  cursor: pointer;
+}
+.graph-generation section {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+  max-height: 340px;
+  overflow: auto;
+}
+.graph-generation textarea,
+.graph-generation select {
+  max-width: 100%;
+  width: 100%;
+}
+.graph-generation pre {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .graph-step > strong {
   display: block;
   margin: 0.25rem 0 0.375rem;

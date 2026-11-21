@@ -86,9 +86,16 @@ OPENAI_API_KEY=your-key-here
 
 For Claude, use `ANTHROPIC_API_KEY`. For Google Gemini, use `GEMINI_API_KEY`.
 Start or restart the app from that folder. Open **Describe a workflow** in the
-library, or select a **Python function** in the canvas and open **Describe this function**, to see the available providers and models. If you add several keys,
+library, or open **AI instructions** inside a **Python function** canvas item, to see the available providers and models. If you add several keys,
 choose the provider you want for each request. Manual workflows work without
 an AI key. [All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
+
+To generate a function, enter its instructions in the item, save the draft, and
+choose **Generate source proposal**. For external providers, review the schemas
+and allow processing first. The item shows Python source as it arrives. Providers
+that return one complete response show the code at completion. Review the
+proposal and choose **Apply source proposal to saved draft**. Approve the exact
+source in step settings before publishing.
 
 To offer your own list in the **Model** dropdown, set `PLANNING_ENABLED=true`
 and add `PLANNING_PROVIDERS` to the same `.env`. Each provider entry declares its

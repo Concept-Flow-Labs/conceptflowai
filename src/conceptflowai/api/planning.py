@@ -59,6 +59,7 @@ class PlanningJobView(BaseModel):
     max_attempts: int
     result_kind: str | None
     result_hash: str | None
+    preview_source: str | None = None
     result: PlanningResultView | None
     error_code: str | None
     created_at: datetime

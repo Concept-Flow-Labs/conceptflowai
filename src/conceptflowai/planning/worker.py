@@ -31,6 +31,7 @@ from conceptflowai.planning.functions import (
     function_prompt_hash,
     has_private_nodes,
     is_function_job,
+    partial_function_source,
 )
 from conceptflowai.planning.prompts import catalog_snapshot, prompt_hash, request_for
 from conceptflowai.planning.provider_types import PlanningProvider, ProviderError, Usage
@@ -223,7 +224,26 @@ class PlanningWorker:
 
             if cancelled() or not self.jobs.mark_dispatched(claim.job.id, claim.lease_token):
                 return True
-            reply = provider.generate(request, cancelled=cancelled)
+            if function_job and provider.capabilities.native_streaming:
+                chunks: list[str] = []
+                last_check = 0.0
+                previous_source = ""
+
+                def on_delta(delta: str) -> None:
+                    nonlocal last_check, previous_source, lost
+                    chunks.append(delta)
+                    now = time.monotonic()
+                    if lost or now - last_check < 0.35:
+                        return
+                    last_check = now
+                    source = partial_function_source("".join(chunks))
+                    if source and source != previous_source:
+                        lost = not self.jobs.preview(claim.job.id, claim.lease_token, source)
+                        previous_source = source
+
+                reply = provider.stream(request, cancelled=cancelled, on_delta=on_delta)
+            else:
+                reply = provider.generate(request, cancelled=cancelled)
             usage = priced_usage(
                 reply.usage, model, request_id=reply.request_id, resolved_model=reply.model
             )

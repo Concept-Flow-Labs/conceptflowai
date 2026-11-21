@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
@@ -58,6 +59,7 @@ import {
   type WorkflowNode,
 } from "./graph";
 import { NodeConfigEditor } from "./NodeConfigEditor";
+import { FunctionGeneration } from "./FunctionGeneration";
 import { PythonFunctionEditor } from "./PythonFunctionEditor";
 import { resultDownloadFormat, resultDownloadLabels } from "./resultDownloads";
 import { ConnectorNodeEditor } from "./ConnectorNodeEditor";
@@ -73,7 +75,10 @@ import {
 import { draftNeedsReload } from "./queryPolicy";
 import { ErrorNotice, Loading, PageHeading, Status } from "./ui";
 
-type CanvasNode = Node<GraphNodeData, "workflowStep">;
+type CanvasNode = Node<
+  GraphNodeData & { generation?: ReactNode },
+  "workflowStep"
+>;
 interface EditableDraft {
   base: WorkflowDefinition;
   value: WorkflowDefinition;
@@ -180,6 +185,7 @@ function StepNode({ data, isConnectable }: NodeProps<CanvasNode>) {
           ))}
         </div>
       </div>
+      {data.generation}
     </div>
   );
 }
@@ -322,6 +328,40 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const canvasNodes: CanvasNode[] = projection.nodes.map((node) => ({
     ...node,
     type: "workflowStep",
+    data: {
+      ...node.data,
+      generation: node.data.type === "python.function" && editing && (
+        <details
+          id={`ai-instructions-${node.id}`}
+          className="graph-generation nodrag nopan nowheel"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <summary>AI instructions</summary>
+          <FunctionGeneration
+            node={editing.value.nodes.find((item) => item.id === node.id)!}
+            workflowId={workflowId}
+            draftToken={draft.data?.value.draft_edit_token ?? ""}
+            saved={!dirty && !settingsDirty}
+            disabled={graphLocked}
+            onGeneratedApply={async () => {
+              await reload();
+              setSelectedId(node.id);
+              setPanel("settings");
+            }}
+          />
+          {dirty && (
+            <button
+              className="button button-secondary"
+              disabled={graphLocked || !pending.patch}
+              onClick={() => save.mutate()}
+            >
+              Save draft
+            </button>
+          )}
+        </details>
+      ),
+    },
     selected: node.id === selectedId,
     ariaLabel: `${node.data.label}. ${node.data.issues.length} issues.`,
     draggable: !graphLocked,
@@ -396,7 +436,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     commit(addNodeOperations(editing.value, type, id, position));
     setSelectedId(id);
     setSelectedEdge(null);
-    setPanel("settings");
+    setPanel(type === "python.function" ? "canvas" : "settings");
   }
   function connect(connection: Connection) {
     if (!editing || graphLocked) return;
@@ -679,7 +719,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             panel === "steps" ? "Workflow step list" : "Workflow canvas"
           }
         >
-          {panel === "steps" ? (
+          {panel === "steps" && (
             <GraphStepList
               canEdit={canEdit}
               nodes={orderedNodes(editing.value)}
@@ -687,75 +727,74 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               entryId={editing.value.entry_node_id}
               onSelect={(id) => select(id, true)}
             />
-          ) : (
-            <>
-              <div
-                className="graph-canvas"
-                onDrop={drop}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = "copy";
-                }}
-              >
-                <ReactFlow<CanvasNode, Edge>
-                  nodes={canvasNodes}
-                  edges={canvasEdges}
-                  nodeTypes={nodeTypes}
-                  onInit={setFlow}
-                  onNodesChange={onNodesChange}
-                  onEdgesChange={onEdgesChange}
-                  onNodeClick={(_, node) => select(node.id, true)}
-                  onConnect={(connection) => act(() => connect(connection))}
-                  isValidConnection={(connection) => {
-                    try {
-                      connectionOperations(
-                        editing.value,
-                        connection.source,
-                        connection.target,
-                        connection.sourceHandle,
-                        connection.targetHandle,
-                      );
-                      return true;
-                    } catch {
-                      return false;
-                    }
-                  }}
-                  nodesDraggable={!graphLocked}
-                  nodesConnectable={!graphLocked}
-                  elementsSelectable
-                  nodesFocusable
-                  edgesFocusable
-                  disableKeyboardA11y={false}
-                  deleteKeyCode={graphLocked ? null : ["Backspace", "Delete"]}
-                  fitView
-                  fitViewOptions={{ padding: 40 }}
-                  minZoom={0.3}
-                  maxZoom={1.5}
-                  forceColorMode="light"
-                  ariaLabelConfig={{ "controls.ariaLabel": "Canvas controls" }}
-                >
-                  <Background gap={20} size={1} />
-                  <Controls showInteractive={false} />
-                </ReactFlow>
-                {!editing.value.nodes.length && (
-                  <div className="graph-empty">
-                    <strong>No steps yet</strong>
-                    {canEdit && (
-                      <p>
-                        Add a starting step from the palette, then connect the
-                        steps you need.
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-              <p className="graph-canvas-help">
-                Select a step to inspect it. Connect output ports to matching
-                input ports. Use the step list and connection controls below for
-                keyboard-only editing.
-              </p>
-            </>
           )}
+          <div hidden={panel === "steps"}>
+            <div
+              className="graph-canvas"
+              onDrop={drop}
+              onDragOver={(event) => {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "copy";
+              }}
+            >
+              <ReactFlow<CanvasNode, Edge>
+                nodes={canvasNodes}
+                edges={canvasEdges}
+                nodeTypes={nodeTypes}
+                onInit={setFlow}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onNodeClick={(_, node) => select(node.id, true)}
+                onConnect={(connection) => act(() => connect(connection))}
+                isValidConnection={(connection) => {
+                  try {
+                    connectionOperations(
+                      editing.value,
+                      connection.source,
+                      connection.target,
+                      connection.sourceHandle,
+                      connection.targetHandle,
+                    );
+                    return true;
+                  } catch {
+                    return false;
+                  }
+                }}
+                nodesDraggable={!graphLocked}
+                nodesConnectable={!graphLocked}
+                elementsSelectable
+                nodesFocusable
+                edgesFocusable
+                disableKeyboardA11y={false}
+                deleteKeyCode={graphLocked ? null : ["Backspace", "Delete"]}
+                fitView
+                fitViewOptions={{ padding: 40 }}
+                minZoom={0.3}
+                maxZoom={1.5}
+                forceColorMode="light"
+                ariaLabelConfig={{ "controls.ariaLabel": "Canvas controls" }}
+              >
+                <Background gap={20} size={1} />
+                <Controls showInteractive={false} />
+              </ReactFlow>
+              {!editing.value.nodes.length && (
+                <div className="graph-empty">
+                  <strong>No steps yet</strong>
+                  {canEdit && (
+                    <p>
+                      Add a starting step from the palette, then connect the
+                      steps you need.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+            <p className="graph-canvas-help">
+              Select a step to inspect it. Connect output ports to matching
+              input ports. Use the step list and connection controls below for
+              keyboard-only editing.
+            </p>
+          </div>
           <div className="graph-connection-controls">
             <h3>Connect steps</h3>
             <div className="graph-connect-row">
@@ -912,7 +951,6 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                       key={`${selected.id}:${draft.data?.value.draft_edit_token}`}
                       node={selected}
                       workflowId={workflowId}
-                      draftToken={draft.data?.value.draft_edit_token ?? ""}
                       saved={
                         !dirty &&
                         !!(
@@ -931,10 +969,23 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                           },
                         ])
                       }
-                      onGeneratedApply={async () => {
-                        await reload();
-                        setSelectedId(selected.id);
-                        setPanel("settings");
+                      onShowGeneration={() => {
+                        setPanel("canvas");
+                        const card = document.getElementById(
+                          `ai-instructions-${selected.id}`,
+                        );
+                        if (card instanceof HTMLDetailsElement)
+                          card.open = true;
+                        requestAnimationFrame(() => {
+                          void flow?.fitView({
+                            nodes: [{ id: selected.id }],
+                            padding: 0.1,
+                            maxZoom: 1,
+                          });
+                          card
+                            ?.querySelector("textarea")
+                            ?.focus({ preventScroll: true });
+                        });
                       }}
                     />
                   )}

@@ -142,7 +142,7 @@ const fallbackMessages: Record<string, string> = {
   PYTHON_PROFILE_UNSUPPORTED:
     "Use a separate linear workflow containing only Python functions.",
   PLANNING_PYTHON_CONTEXT_UNSUPPORTED:
-    "Generate code from the selected function's inspector using its saved schemas.",
+    "Generate code from AI instructions in the function's canvas item using its saved schemas.",
   EXPORT_PYTHON_UNSUPPORTED:
     "Custom function source is private. Portable export and duplication are unavailable for this workflow.",
   JSON_TRIGGER_DISABLED:

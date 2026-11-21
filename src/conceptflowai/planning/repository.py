@@ -149,6 +149,8 @@ class PlanningJobRecord:
     applied_draft_edit_token: str | None = field(repr=False)
     result: JsonObject | None = field(default=None, repr=False)
 
+    preview_source: str | None = field(default=None, repr=False)
+
     @property
     def cost_mode(self) -> str:
         return "TOKEN_ONLY" if self.attempt_cost_microusd is None else "METERED"
@@ -185,10 +187,16 @@ class PlanningClaim:
 
 def _record(session: Session, row: PlanningJob, *, result: bool = True) -> PlanningJobRecord:
     stored_result = None
+    preview_source = None
     if result:
         # One MVCC statement prevents a new result being paired with an old job state.
         found = session.execute(
-            select(PlanningJob, PlanningPayload.result, PlanningPayload.retain_until)
+            select(
+                PlanningJob,
+                PlanningPayload.result,
+                PlanningPayload.retain_until,
+                PlanningPayload.checkpoint["preview_source"].as_string(),
+            )
             .outerjoin(PlanningPayload, PlanningPayload.job_id == PlanningJob.id)
             .where(PlanningJob.id == row.id)
             .execution_options(populate_existing=True)
@@ -198,12 +206,14 @@ def _record(session: Session, row: PlanningJob, *, result: bool = True) -> Plann
         row = found[0]
         if found[2] is not None and found[2] > _now(session):
             stored_result = copy.deepcopy(found[1])
+            if row.state == "RUNNING":
+                preview_source = found[3]
     values = {
         name: copy.deepcopy(getattr(row, name))
         for name in PlanningJobRecord.__dataclass_fields__
-        if name != "result"
+        if name not in {"result", "preview_source"}
     }
-    return PlanningJobRecord(**values, result=stored_result)
+    return PlanningJobRecord(**values, result=stored_result, preview_source=preview_source)
 
 
 def _now(session: Session) -> datetime:
@@ -876,6 +886,10 @@ class PlanningJobs:
                 if row.attempts >= row.max_attempts or row.usage_anomaly:
                     _finish(session, row, window, "FAILED", "PLANNING_ATTEMPTS_EXHAUSTED", now)
                     continue
+                if payload.checkpoint and "preview_source" in payload.checkpoint:
+                    payload.checkpoint = {
+                        k: v for k, v in payload.checkpoint.items() if k != "preview_source"
+                    }
                 token = uuid4()
                 row.state, row.lease_token = "RUNNING", token
                 row.state_version += 1
@@ -926,6 +940,21 @@ class PlanningJobs:
                 return False
             assert row.hard_deadline_at is not None
             row.lease_expires_at = min(row.hard_deadline_at, now + timedelta(seconds=lease_seconds))
+            return True
+
+    def preview(self, job_id: UUID, lease_token: UUID, source: str) -> bool:
+        with self._transaction() as session:
+            row = session.get(PlanningJob, job_id)
+            if row is None:
+                return False
+            row, _ = _locked(session, row)
+            now = _now(session)
+            if not self._valid(session, row, lease_token, now):
+                return False
+            payload = session.get(PlanningPayload, row.id)
+            if payload is None or payload.retain_until <= now:
+                return False
+            payload.checkpoint = {**(payload.checkpoint or {}), "preview_source": source}
             return True
 
     def mark_dispatched(self, job_id: UUID, lease_token: UUID) -> bool:

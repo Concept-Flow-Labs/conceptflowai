@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FunctionWorkflowPage } from "./FunctionWorkflowPage";
+import { FunctionGeneration, LivePythonPreview } from "./FunctionGeneration";
 import { PythonFunctionEditor } from "./PythonFunctionEditor";
 import { applyCanvasOperations, addNodeOperations } from "./graphCommands";
 import { blankWorkflow } from "./graph";
@@ -39,7 +40,7 @@ const provider: PlanningProvider = {
   streaming: true,
 };
 function render(
-  kind: "workflow" | "inspector",
+  kind: "workflow" | "inspector" | "card",
   archived = false,
   providers: PlanningProvider[] = [],
 ) {
@@ -85,16 +86,24 @@ function render(
       <MemoryRouter>
         {kind === "workflow" ? (
           <FunctionWorkflowPage workflowId="workflow" />
-        ) : (
-          <PythonFunctionEditor
+        ) : kind === "card" ? (
+          <FunctionGeneration
             node={definition.nodes[0]}
             workflowId="workflow"
             draftToken="draft-token"
             saved
             disabled={false}
+            onGeneratedApply={async () => {}}
+          />
+        ) : (
+          <PythonFunctionEditor
+            node={definition.nodes[0]}
+            workflowId="workflow"
+            saved
+            disabled={false}
             onApply={() => {}}
             onDirty={() => {}}
-            onGeneratedApply={async () => {}}
+            onShowGeneration={() => {}}
           />
         )}
       </MemoryRouter>
@@ -108,6 +117,16 @@ beforeEach(() => {
   context.capabilities.features.ai_planning = false;
 });
 describe("function authoring and admission views", () => {
+  it("shows incoming Python as plain text and waits for the first chunk", () => {
+    expect(renderToStaticMarkup(<LivePythonPreview />)).toContain(
+      "Waiting for source",
+    );
+    expect(
+      renderToStaticMarkup(
+        <LivePythonPreview source={'def main(x):\n    return "<x>"'} />,
+      ),
+    ).toContain("&lt;x&gt;");
+  });
   it("keeps Run disabled without a matching current preflight, even for an installed revision", () => {
     const html = render("workflow");
     expect(html).toContain("Typed function");
@@ -125,17 +144,20 @@ describe("function authoring and admission views", () => {
   });
   it("allows manual source authoring while generation is unconfigured and requires explicit review", () => {
     const html = render("inspector");
-    expect(html).toContain("What should this function do?");
+    expect(render("card")).toContain("What should this function do?");
+    expect(html).toContain("Open AI instructions on canvas");
     expect(html).toContain("Advanced: source and explicit review");
     expect(html).toContain("Source is not approved");
     expect(html).toMatch(/disabled="">Approve reviewed source/);
-    expect(html).toContain("Configure an AI provider and restart the app");
+    expect(render("card")).toContain(
+      "Configure an AI provider and restart the app",
+    );
     expect(html).toContain("Add field");
     expect(html).toContain("Root value type");
   });
   it("shows the sole configured provider and model with external consent unchecked", () => {
     context.capabilities.features.ai_planning = true;
-    const html = render("inspector", false, [provider]);
+    const html = render("card", false, [provider]);
     expect(html).toContain('<option value="hosted" selected="">');
     expect(html).toContain('<option value="standard" selected="">');
     expect(html).toMatch(/<input type="checkbox"\/>Allow this provider/);
@@ -143,13 +165,13 @@ describe("function authoring and admission views", () => {
   });
   it("explains an empty workspace policy and disables the provider selection", () => {
     context.capabilities.features.ai_planning = true;
-    const html = render("inspector", false, []);
+    const html = render("card", false, []);
     expect(html).toContain("No AI provider is available to this workspace");
     expect(html).toMatch(/Provider<select disabled=""/);
   });
   it("waits for a model choice when a single provider offers several", () => {
     context.capabilities.features.ai_planning = true;
-    const html = render("inspector", false, [
+    const html = render("card", false, [
       {
         ...provider,
         models: [...provider.models, { id: "other", label: "Other" }],
@@ -161,7 +183,7 @@ describe("function authoring and admission views", () => {
   });
   it("requires a provider choice when several are available", () => {
     context.capabilities.features.ai_planning = true;
-    const html = render("inspector", false, [
+    const html = render("card", false, [
       provider,
       { ...provider, id: "alternative", label: "Alternative" },
     ]);

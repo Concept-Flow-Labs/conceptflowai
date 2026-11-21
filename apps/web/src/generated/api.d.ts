@@ -3184,6 +3184,8 @@ export interface components {
             parent_job_id: string | null;
             /** Policy Version */
             policy_version: string;
+            /** Preview Source */
+            preview_source?: string | null;
             /** Provider */
             provider: string;
             /** Reserved Cost Microusd */

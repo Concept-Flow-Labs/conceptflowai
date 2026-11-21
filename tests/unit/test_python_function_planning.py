@@ -18,6 +18,7 @@ from conceptflowai.planning.functions import (
     FUNCTION_PROMPT_VERSION,
     compile_function_candidate,
     function_prompt_hash,
+    partial_function_source,
 )
 from conceptflowai.planning.prompts import request_for
 from conceptflowai.planning.provider_types import ModelReply, Usage
@@ -295,7 +296,21 @@ def test_report_planning_rejects_private_code_before_context_or_budget() -> None
     state.artifacts.get.assert_not_called()
 
 
-def test_worker_generates_function_without_sending_saved_source_or_other_graph_data() -> None:
+def test_partial_source_decodes_only_the_nested_python_string() -> None:
+    source = 'def main(inputs):\n    return "雪\\path"'
+    wire = json.dumps(envelope({"source": source}))
+    previews = [partial_function_source(wire[:i]) for i in range(len(wire) + 1)]
+    assert all(value is None or source.startswith(value) for value in previews)
+    assert "def main(" in previews
+    assert previews[-1] == source
+    assert partial_function_source('{"summary":"private"}') is None
+    assert partial_function_source(json.dumps(envelope({"source": "bad\x00"}))) is None
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+def test_worker_generates_function_without_sending_saved_source_or_other_graph_data(
+    streaming: bool,
+) -> None:
     state = state_with_function()
     submission = submit(state, state.value)
     settings = PlanningWorkerSettings(
@@ -323,17 +338,33 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
         True
     )
     provider = MagicMock()
-    provider.generate.return_value = ModelReply(
+    provider.capabilities.native_streaming = streaming
+    reply = ModelReply(
         json.dumps(envelope({"source": SOURCE}, mode="patch", token=state.token)),
         Usage(10, 10, 20),
         "synthetic",
         "exact-synthetic-model",
     )
+    provider.generate.return_value = reply
+
+    def stream(_request: Any, *, on_delta: Any, cancelled: Any) -> ModelReply:
+        cut = reply.text.index("main(") + len("main(")
+        on_delta(reply.text[:cut])
+        jobs.preview.assert_called_once_with(job.id, claim.lease_token, "def main(")
+        jobs.complete.assert_not_called()
+        on_delta(reply.text[cut:])
+        return reply
+
+    provider.stream.side_effect = stream
     worker = PlanningWorker(settings, jobs, provider_factory=lambda _: provider)
     assert worker.once()
+    if not streaming:
+        jobs.preview.assert_not_called()
     jobs.complete.assert_called_once()
     assert jobs.complete.call_args.args[2] == "PROPOSAL"
-    assert "PRIVATE_" not in str(provider.generate.call_args.args[0])
+    assert "PRIVATE_" not in str(
+        (provider.stream if streaming else provider.generate).call_args.args[0]
+    )
     assert (
         jobs.complete.call_args.args[3]["proposal"]["operations"][0]["changes"][
             "approved_source_hash"

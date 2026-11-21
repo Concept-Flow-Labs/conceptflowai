@@ -239,6 +239,24 @@ def test_worker_claim_receipt_releases_remaining_reservation(
         assert window is not None and window.reserved_tokens == 0 and window.charged_tokens == 50
 
 
+def test_function_preview_is_private_and_fenced_by_attempt(
+    runtime_engine: Engine, planning_engine: Engine, actors: Actors
+) -> None:
+    repo, jobs = PlanningRepository(runtime_engine), PlanningJobs(planning_engine)
+    job = accept(repo, actors, proposed=submission(input_payload={"purpose": "python_function"}))
+    claim = jobs.claim("worker")
+    assert claim is not None
+    assert not jobs.preview(job.id, uuid4(), "wrong attempt")
+    assert jobs.preview(job.id, claim.lease_token, "def main(")
+    current = repo.get(actors.owner, job.id)
+    assert current.preview_source == "def main(" and current.result is None
+    assert repo.list_jobs(actors.owner, actors.workspace)[0].preview_source is None
+    with pytest.raises(PlanningNotFoundError):
+        repo.get(actors.other, job.id)
+    assert repo.cancel(actors.owner, job.id, current.state_version).preview_source is None
+    assert not jobs.preview(job.id, claim.lease_token, "late text")
+
+
 def test_claim_race_never_assigns_one_job_twice(
     runtime_engine: Engine, planning_engine: Engine, actors: Actors
 ) -> None:

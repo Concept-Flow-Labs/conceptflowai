@@ -7,6 +7,8 @@ import json
 from typing import Any
 from uuid import UUID
 
+from pydantic_core import from_json
+
 from conceptflowai.planning.domain import (
     ChangeView,
     ModelResult,
@@ -40,6 +42,23 @@ alter workflow nodes, publish or run. Do not include markdown fences. Use clarif
 for ambiguity and unsupported with blockers for unavailable capabilities. All envelope
 fields are required. Non-proposals have proposed_change=null. Never fabricate test results.
 """
+
+
+def partial_function_source(text: str) -> str | None:
+    """Decode only the source string from the two nested, unfinished JSON documents."""
+    try:
+        envelope = from_json(text, allow_partial="trailing-strings")
+        change = envelope.get("proposed_change") if isinstance(envelope, dict) else None
+        payload = change.get("payload_json") if isinstance(change, dict) else None
+        if not isinstance(payload, str):
+            return None
+        config = from_json(payload, allow_partial="trailing-strings")
+        source = config.get("source") if isinstance(config, dict) else None
+        if isinstance(source, str) and "\x00" not in source:
+            return source
+    except ValueError:
+        pass
+    return None
 
 
 def is_function_job(payload: dict[str, Any]) -> bool:

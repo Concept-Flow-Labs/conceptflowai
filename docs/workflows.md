@@ -118,11 +118,11 @@ Custom-source workflows currently block portable export, import and duplication.
 
 ### Generate a function with AI
 
-Enable [AI assistance](operations/local-release.md#configure-an-integration) to generate a function proposal. Apply and save the function's schemas first. Under **Describe this
-function**, explain its intended behavior, choose an approved **Provider** and
+Enable [AI assistance](operations/local-release.md#configure-an-integration) to generate a function proposal. Apply and save the function's schemas first. Inside the Python function’s canvas item, open **AI instructions** and explain its intended behavior, choose an approved **Provider** and
 **Model**, review the displayed processing context and consent when required.
-Choose **Generate source proposal**, wait for the job and review the proposed
-source before applying it. Apply saves a proposal; it never approves, publishes
+Choose **Generate source proposal** to see a live Python preview in the same item.
+Providers without streaming display the complete proposal when ready. Review the
+finished source before applying it. Apply saves a proposal; it never approves, publishes
 or runs code. Reopen the function, test it and approve the reviewed source yourself.
 
 Generation sends the description, saved input/output schemas and any explicitly
