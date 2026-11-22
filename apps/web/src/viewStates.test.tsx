@@ -4,11 +4,67 @@ import { ApiError, type StepDetail } from "./api";
 import { PublishedExecutionNotice, ReportSettings } from "./ReportSettings";
 import { AttemptHistoryContent, MetricResults } from "./RunPage";
 
-import { GraphStepList } from "./GraphBuilderPage";
+import { GraphStepList, retainCanvasMeasurements } from "./GraphBuilderPage";
 import { GraphFullscreenTools } from "./GraphFullscreenTools";
 import { createNode } from "./graph";
 
 describe("graph inspection", () => {
+  it("retains measured nodes across renders and refreshes their sizes as content changes", () => {
+    const nodes = new Set(["action", "connection"]);
+    const initial = retainCanvasMeasurements(
+      new Map(),
+      [
+        {
+          id: "action",
+          type: "dimensions",
+          dimensions: { width: 340, height: 240 },
+        },
+        {
+          id: "connection",
+          type: "dimensions",
+          dimensions: { width: 340, height: 180 },
+        },
+      ],
+      nodes,
+    );
+    expect(retainCanvasMeasurements(initial, [], nodes)).toBe(initial);
+
+    const updated = retainCanvasMeasurements(
+      initial,
+      [
+        {
+          id: "action",
+          type: "dimensions",
+          dimensions: { width: 340, height: 390 },
+        },
+        {
+          id: "connection",
+          type: "dimensions",
+          dimensions: { width: 0, height: 0 },
+        },
+      ],
+      nodes,
+    );
+    expect(updated.get("action")).toEqual({ width: 340, height: 390 });
+    expect(updated.get("connection")).toBe(initial.get("connection"));
+    expect(initial.get("action")?.height).toBe(240);
+
+    const remaining = new Set(["action"]);
+    expect(
+      retainCanvasMeasurements(
+        updated,
+        [
+          {
+            id: "connection",
+            type: "dimensions",
+            dimensions: { width: 340, height: 200 },
+          },
+        ],
+        remaining,
+      ),
+    ).toEqual(new Map([["action", updated.get("action")]]));
+  });
+
   it.each([null, "palette", "steps", "settings", "draft"] as const)(
     "exposes the floating canvas controls and their expanded state for %s",
     (active) => {

@@ -57,7 +57,8 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 Choose **Full screen** in the builder to give the canvas more room. The full
 screen toolbar keeps workflow actions visible and opens the step palette,
 settings, connections, AI activity and draft validation. Press **Esc** to return
-to the standard layout.
+to the standard layout. Use **Fit View** in the canvas controls to bring the
+workflow’s steps into view after panning or zooming.
 
 To edit an existing workflow, open **Workflows** and choose **Edit draft** on
 its card. Change a step or use **Workflow details** to edit the name and

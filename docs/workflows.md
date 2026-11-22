@@ -26,7 +26,8 @@ choose **Publish saved draft**. [Run the published version](#save-publish-and-ru
 
 Use the step list, connection selectors and move buttons for keyboard editing.
 On smaller screens, switch between **Canvas**, **Step list** and **Step settings**.
-On desktop, the settings panel scrolls independently.
+On desktop, the settings panel scrolls independently. Choose **Fit View** in
+the canvas controls to bring the workflow’s steps back into view.
 
 Choose **Full screen** to expand the canvas. The toolbar keeps **Save draft**
 and **Revert changes** available. Use **Add steps**, **Step list**, **Settings**,

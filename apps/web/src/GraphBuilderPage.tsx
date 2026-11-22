@@ -18,6 +18,8 @@ import {
   Position,
   ReactFlow,
   type Connection,
+  type DimensionChange,
+  type Dimensions,
   type Edge,
   type Node,
   type NodeProps,
@@ -250,6 +252,32 @@ function StepNode({ data, isConnectable }: NodeProps<CanvasNode>) {
 }
 const nodeTypes = { workflowStep: StepNode };
 
+export function retainCanvasMeasurements(
+  previous: ReadonlyMap<string, Dimensions>,
+  changes: readonly DimensionChange[],
+  nodeIds: ReadonlySet<string>,
+): ReadonlyMap<string, Dimensions> {
+  const next = new Map([...previous].filter(([id]) => nodeIds.has(id)));
+  for (const { id, dimensions } of changes) {
+    if (
+      !nodeIds.has(id) ||
+      !dimensions ||
+      !(dimensions.width > 0 && dimensions.height > 0)
+    )
+      continue;
+    const measured = next.get(id);
+    if (
+      measured?.width !== dimensions.width ||
+      measured.height !== dimensions.height
+    )
+      next.set(id, dimensions);
+  }
+  return next.size === previous.size &&
+    [...next].every(([id, size]) => previous.get(id) === size)
+    ? previous
+    : next;
+}
+
 export function GraphBuilderPage() {
   const { workflowId = "" } = useParams();
   return <GraphBuilder key={workflowId} workflowId={workflowId} />;
@@ -316,6 +344,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const [flow, setFlow] = useState<ReactFlowInstance<CanvasNode, Edge> | null>(
     null,
   );
+  const [canvasMeasurements, setCanvasMeasurements] = useState<
+    ReadonlyMap<string, Dimensions>
+  >(() => new Map());
   const leaveFullscreen = useCallback(() => {
     setFullscreen(false);
     fullscreenButton.current?.focus();
@@ -551,6 +582,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const canvasNodes: CanvasNode[] = projection.nodes.map((node) => ({
     ...node,
     type: "workflowStep",
+    measured: canvasMeasurements.get(node.id),
     data: {
       ...node.data,
       onRemove: graphLocked ? undefined : () => removeStep(node.id),
@@ -850,6 +882,14 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   }
   const onNodesChange: OnNodesChange<CanvasNode> = (changes) => {
     if (!editing) return;
+    const dimensions = changes.getByType("dimensions");
+    if (dimensions.length) {
+      // React Flow needs the last measured size when the draft supplies new node objects.
+      const nodeIds = new Set(projection.nodes.map((node) => node.id));
+      setCanvasMeasurements((previous) =>
+        retainCanvasMeasurements(previous, dimensions, nodeIds),
+      );
+    }
     const positions = Object.fromEntries(
       projection.nodes.map((node) => [node.id, node.position]),
     );
