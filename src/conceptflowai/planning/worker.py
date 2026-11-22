@@ -25,7 +25,7 @@ from conceptflowai.planning.domain import (
 )
 from conceptflowai.planning.environment import API_CREDENTIAL_MARKER
 from conceptflowai.planning.functions import (
-    FUNCTION_REVIEW_VERSION,
+    FUNCTION_REVIEW_VERSIONS,
     captured_function,
     compile_function_candidate,
     function_prompt_hash,
@@ -188,7 +188,7 @@ class PlanningWorker:
                     or claim.job.expected_draft_edit_token != payload["context"]["draft_edit_token"]
                 )
                 or function_job
-                and function_version(payload) == FUNCTION_REVIEW_VERSION
+                and function_version(payload) in FUNCTION_REVIEW_VERSIONS
                 and (
                     claim.job.consent_scope.get("function_source_and_schemas") is not True
                     or provider_policy.external_processing

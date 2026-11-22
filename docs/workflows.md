@@ -121,7 +121,9 @@ output schemas. It checks that the proposed input accepts the preceding value
 and that the proposed output satisfies existing consumers. A first Action with
 blank inputs also sets up the manual run form.
 
-The app applies a validated function proposal to the draft. Follow the steps in
+The app applies a validated function proposal to the draft and gives the Action
+a short AI-generated name. The canvas and both **Connect steps** dropdowns
+display that name. Follow the steps in
 **AI activity** and edit the generated source under **Python code** on the
 Action. Its input and output schemas are in **Schemas, approval & testing**.
 If a connector contract differs from its neighbor, the canvas can add an
@@ -138,7 +140,8 @@ of connected values, including schema enums and constants. When you choose
 schemas to the configured model. Keep credentials out of code sent for review.
 AI review accepts up to 16 KiB of source. The review keeps the schemas fixed and
 checks formatting, syntax, the `main` signature and likely runtime issues. The
-server compiles the response and verifies the signature before it can be saved.
+server compiles the response and verifies the signature before it can be saved
+with an updated Action name.
 **Test function** runs saved source with inputs you supply.
 
 Use **Settings** to change the model or external-processing permission.

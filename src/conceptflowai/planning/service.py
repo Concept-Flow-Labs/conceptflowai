@@ -31,6 +31,7 @@ from conceptflowai.planning.functions import (
     FUNCTION_INSTRUCTION_VERSIONS,
     FUNCTION_PROMPT_VERSION,
     FUNCTION_REVIEW_VERSION,
+    FUNCTION_REVIEW_VERSIONS,
     MAX_REVIEW_SOURCE_BYTES,
     captured_function,
     compile_function_candidate,
@@ -434,7 +435,7 @@ class PlanningService:
             "file_rows": False,
         }
         if is_function_job(payload):
-            review = function_version(payload) == FUNCTION_REVIEW_VERSION
+            review = function_version(payload) in FUNCTION_REVIEW_VERSIONS
             consent_scope.update(
                 current_draft=False,
                 csv_columns=False,
@@ -738,7 +739,7 @@ class PlanningService:
         current: dict[str, Any] | None,
         result: PlanningResultView,
     ) -> dict[str, Any]:
-        """Recompile one exact source replacement; approval/publication remain separate."""
+        """Recompile the scoped Action proposal before saving it."""
         try:
             job = self.repository.get(user_id, job_id)
             payload = self.repository.input_payload(user_id, job_id)
@@ -771,13 +772,16 @@ class PlanningService:
                 raise ValueError
             operation = proposal.operations[0]
             if (
-                set(operation) != {"op", "node_id", "changes"}
+                set(operation) - {"op", "node_id", "changes", "label"}
                 or operation["op"] != "update_node_config"
                 or operation["node_id"] != captured["node_id"]
                 or not isinstance(operation["changes"], dict)
                 or operation["changes"].get("approved_source_hash") != ""
             ):
                 raise ValueError
+            changes = {k: v for k, v in operation["changes"].items() if k != "approved_source_hash"}
+            if "label" in operation:
+                changes["label"] = operation["label"]
             candidate = {
                 "response_schema_version": result.response_schema_version,
                 "kind": result.kind,
@@ -789,13 +793,7 @@ class PlanningService:
                 "proposed_change": {
                     "mode": "patch",
                     "draft_edit_token": proposal.draft_edit_token,
-                    "payload_json": json.dumps(
-                        {
-                            k: v
-                            for k, v in operation["changes"].items()
-                            if k != "approved_source_hash"
-                        }
-                    ),
+                    "payload_json": json.dumps(changes),
                 },
             }
             verified = compile_function_candidate(json.dumps(candidate), payload)

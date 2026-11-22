@@ -46,7 +46,9 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 3. Under **Available steps**, add an **Action Node**. Enter its **Requirements**
    and choose **Generate function**. The app saves the draft, checks connected
    steps, infers the input and output schemas, and displays the editable
-   **Python code** in the Action. Use **Review & save with AI** after editing.
+   **Python code** in the Action. The saved Action gets an AI-generated name
+   on the canvas and in both **Connect steps** dropdowns. Use **Review & save
+   with AI** after editing to update the code and name.
 4. Add further Actions or choose a connector in a **Connection Node**. The
    canvas appends each node to the workflow. **AI activity** tracks generation,
    schema checks and application to the draft.

@@ -41,9 +41,11 @@ LEGACY_FUNCTION_VERSION = "python-function-generator-v1"
 SCHEMA_INFERENCE_VERSION = "python-function-generator-v2"
 CONNECTED_FUNCTION_VERSION = "python-function-generator-v3"
 DIRECT_FUNCTION_VERSION = "python-function-generator-v4"
-FUNCTION_REVIEW_VERSION = "python-function-review-v1"
+LEGACY_REVIEW_VERSION = "python-function-review-v1"
+FUNCTION_REVIEW_VERSION = "python-function-review-v2"
 MAX_REVIEW_SOURCE_BYTES = 16_384
-FUNCTION_PROMPT_VERSION = DIRECT_FUNCTION_VERSION
+FUNCTION_PROMPT_VERSION = "python-function-generator-v5"
+MAX_ACTION_LABEL_LENGTH = 80
 V1_INSTRUCTIONS = """Generate one Python main(inputs) function matching the supplied schemas.
 Return the strict response_schema_version=1.0 envelope. For a proposal use kind=proposal,
 questions=[], blockers=[], proposed_change.mode=patch and the supplied draft_edit_token.
@@ -130,12 +132,37 @@ Report any corrections in the summary. If a safe correction requires changing th
 or guessing intended behavior, use kind=unsupported with concrete blockers and no proposal.
 """
 
+NAMED_FUNCTION_VERSIONS = {FUNCTION_PROMPT_VERSION, FUNCTION_REVIEW_VERSION}
+FUNCTION_REVIEW_VERSIONS = {LEGACY_REVIEW_VERSION, FUNCTION_REVIEW_VERSION}
+DIRECT_FUNCTION_VERSIONS = {
+    DIRECT_FUNCTION_VERSION,
+    FUNCTION_PROMPT_VERSION,
+    *FUNCTION_REVIEW_VERSIONS,
+}
+
+
+ACTION_LABEL_INSTRUCTIONS = f"""
+The label is a short, single-line display name describing what the Action does.
+Use at most {MAX_ACTION_LABEL_LENGTH} characters. Describe the operation without quoting
+private values or credentials.
+"""
+
+
 FUNCTION_INSTRUCTION_VERSIONS = {
     LEGACY_FUNCTION_VERSION: V1_INSTRUCTIONS,
     SCHEMA_INFERENCE_VERSION: V2_INSTRUCTIONS,
     CONNECTED_FUNCTION_VERSION: CONNECTED_FUNCTION_INSTRUCTIONS,
     DIRECT_FUNCTION_VERSION: FUNCTION_INSTRUCTIONS,
-    FUNCTION_REVIEW_VERSION: REVIEW_INSTRUCTIONS,
+    LEGACY_REVIEW_VERSION: REVIEW_INSTRUCTIONS,
+    FUNCTION_PROMPT_VERSION: FUNCTION_INSTRUCTIONS.replace(
+        "source, input_schema and output_schema", "source, input_schema, output_schema and label"
+    )
+    + ACTION_LABEL_INSTRUCTIONS,
+    FUNCTION_REVIEW_VERSION: REVIEW_INSTRUCTIONS.replace(
+        '{"source":"reviewed Python source"}',
+        '{"source":"reviewed Python source","label":"Action name"}',
+    )
+    + ACTION_LABEL_INSTRUCTIONS,
 }
 
 
@@ -202,7 +229,7 @@ def captured_function(payload: dict[str, Any]) -> dict[str, Any]:
             "output_schema",
         }:
             raise ValueError
-        if function_version(payload) == FUNCTION_REVIEW_VERSION:
+        if function_version(payload) in FUNCTION_REVIEW_VERSIONS:
             source = payload["review_source"]
             if (
                 not isinstance(source, str)
@@ -341,14 +368,14 @@ def function_request(
 ) -> ModelRequest:
     captured = captured_function(payload)
     version = function_version(payload)
-    review = version == FUNCTION_REVIEW_VERSION
+    review = version in FUNCTION_REVIEW_VERSIONS
     packet = {
         ("source" if review else "description"): payload["review_source" if review else "prompt"],
         "input_schema": captured["input_schema"],
         "output_schema": captured["output_schema"],
         "draft_edit_token": payload["context"]["draft_edit_token"],
     }
-    if version not in {DIRECT_FUNCTION_VERSION, FUNCTION_REVIEW_VERSION}:
+    if version not in DIRECT_FUNCTION_VERSIONS:
         packet["clarifications"] = [item["answers"] for item in payload.get("clarifications", [])]
     if "connections" in payload:
         packet["connections"] = payload["connections"]
@@ -386,8 +413,8 @@ def compile_function_candidate(text: str, payload: dict[str, Any]) -> PlanningRe
         version = function_version(payload)
         model = ModelResult.model_validate(decode_json(text))
         _safe_strings(model)
-        review = version == FUNCTION_REVIEW_VERSION
-        if version in {DIRECT_FUNCTION_VERSION, FUNCTION_REVIEW_VERSION} and (
+        review = version in FUNCTION_REVIEW_VERSIONS
+        if version in DIRECT_FUNCTION_VERSIONS and (
             model.questions
             or model.kind not in {"proposal", "unsupported"}
             or (model.kind == "unsupported" and not model.blockers)
@@ -420,14 +447,24 @@ def compile_function_candidate(text: str, payload: dict[str, Any]) -> PlanningRe
         if change.draft_edit_token != context["draft_edit_token"]:
             raise ValueError
         proposed = decode_json(change.payload_json)
-        infer = version not in {LEGACY_FUNCTION_VERSION, FUNCTION_REVIEW_VERSION}
+        infer = not review and version != LEGACY_FUNCTION_VERSION
         fields = {"source", "input_schema", "output_schema"} if infer else {"source"}
+        named = version in NAMED_FUNCTION_VERSIONS
+        if named:
+            fields.add("label")
         if (
             not isinstance(proposed, dict)
             or set(proposed) != fields
             or not isinstance(proposed["source"], str)
         ):
             raise ValueError
+        label = proposed.pop("label", None)
+        if named:
+            if not isinstance(label, str):
+                raise ValueError
+            label = label.strip(" ")
+            if not 1 <= len(label) <= MAX_ACTION_LABEL_LENGTH or not label.isprintable():
+                raise ValueError
         if infer and any(
             not isinstance(proposed[name], dict) or _input_schema_issues(proposed[name])
             for name in ("input_schema", "output_schema")
@@ -468,6 +505,8 @@ def compile_function_candidate(text: str, payload: dict[str, Any]) -> PlanningRe
                 "changes": {**proposed, "approved_source_hash": ""},
             }
         ]
+        if label is not None:
+            operations[0]["label"] = label
         # A blank first step receives the whole manual input object. Keep its run form in sync.
         if (
             infer

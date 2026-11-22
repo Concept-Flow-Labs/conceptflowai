@@ -719,6 +719,7 @@ export function applyGraphOperation(
     case "update_node_config": {
       const target = node(result, op.node_id);
       target.config = { ...target.config, ...op.changes };
+      if (op.label != null) target.label = op.label;
       break;
     }
     case "set_node_version": {
@@ -869,7 +870,6 @@ export function diffGraph(
     const before = original.nodes[found];
     if (
       before.type !== desired.type ||
-      before.label !== desired.label ||
       Object.keys(before.config).some((key) => !(key in desired.config)) ||
       Object.keys(before.inputs).some((key) => !(key in desired.inputs))
     )
@@ -929,11 +929,14 @@ export function diffGraph(
           ([key, value]) => !equal(before.config[key], value),
         ),
       );
-      if (Object.keys(changes).length)
+      const label =
+        before.label === desired.label ? {} : { label: desired.label };
+      if (Object.keys(changes).length || before.label !== desired.label)
         operations.push({
           op: "update_node_config",
           node_id: desired.id,
           changes,
+          ...label,
         });
       for (const [name, binding] of Object.entries(desired.inputs))
         if (!equal(before.inputs[name], binding))

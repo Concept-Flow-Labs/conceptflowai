@@ -17,8 +17,10 @@ from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.domain import PlanningCompileError, model_output_schema, result_hash
 from conceptflowai.planning.functions import (
     CONNECTED_FUNCTION_VERSION,
+    DIRECT_FUNCTION_VERSION,
     FUNCTION_PROMPT_VERSION,
     FUNCTION_REVIEW_VERSION,
+    LEGACY_REVIEW_VERSION,
     SCHEMA_INFERENCE_VERSION,
     compile_function_candidate,
     function_prompt_hash,
@@ -47,7 +49,9 @@ SCHEMA = {
 }
 
 
-CANDIDATE = {"source": SOURCE, "input_schema": SCHEMA, "output_schema": {"type": "integer"}}
+LABEL = "Increment integer"
+GENERATED_CONFIG = {"source": SOURCE, "input_schema": SCHEMA, "output_schema": {"type": "integer"}}
+CANDIDATE = {**GENERATED_CONFIG, "label": LABEL}
 
 
 def state_with_function() -> Any:
@@ -159,6 +163,7 @@ def test_generation_wire_contains_only_approved_description_schemas_and_token() 
         "connections",
     }
     assert "Never ask the user for schemas" in outgoing.instructions
+    assert "output_schema and label" in outgoing.instructions
     assert "Increment once" not in str(outgoing)
     assert packet["input_schema"] == SCHEMA
     assert packet["connections"] == {"input": SCHEMA, "outputs": [], "workflow_input": False}
@@ -174,11 +179,12 @@ def test_generation_wire_contains_only_approved_description_schemas_and_token() 
     assert submission.consent_scope["file_rows"] is False
 
 
-def test_generation_applies_source_and_schemas_and_clears_approval() -> None:
+def test_generation_saves_an_action_label_with_source_and_schemas_and_clears_approval() -> None:
     state = application()
     actual = state.service.apply(state.user_id, state.job_id, 1, state.expected_hash)
     expected = copy.deepcopy(state.current)
-    expected["nodes"][0]["config"].update(**CANDIDATE, approved_source_hash="")
+    expected["nodes"][0]["config"].update(**GENERATED_CONFIG, approved_source_hash="")
+    expected["nodes"][0]["label"] = LABEL
     expected = admit_draft(expected, state.workflow_id)
     assert actual == expected
     assert state.result.proposal.definition_hash == workflow_definition_hash(expected)
@@ -207,6 +213,7 @@ def test_review_only_sends_submitted_code_and_declared_schemas() -> None:
         "draft_edit_token": state.token,
     }
     assert "PRIVATE_" not in str(outgoing)
+    assert '"label":"Action name"' in outgoing.instructions
     assert state.value.prompt not in str(outgoing)
     assert submission.prompt_version == FUNCTION_REVIEW_VERSION
     assert submission.consent_scope["function_source_and_schemas"] is True
@@ -244,8 +251,8 @@ def test_review_rejects_empty_oversized_or_credential_shaped_source(source: str)
 @pytest.mark.parametrize(
     "candidate, code",
     [
-        ({"source": "def main(x)\n return x"}, "PYTHON_REVIEW_INVALID"),
-        ({"source": "def main(y):\n    return y\n"}, "PYTHON_REVIEW_INVALID"),
+        ({"source": "def main(x)\n return x", "label": LABEL}, "PYTHON_REVIEW_INVALID"),
+        ({"source": "def main(y):\n    return y\n", "label": LABEL}, "PYTHON_REVIEW_INVALID"),
         (CANDIDATE, "PYTHON_GENERATION_INVALID"),
         ({"source": SOURCE, "approved_source_hash": "a" * 64}, "PYTHON_GENERATION_INVALID"),
     ],
@@ -262,14 +269,42 @@ def test_review_cannot_save_invalid_code_change_schemas_or_grant_approval(
         )
 
 
-def test_apply_review_saves_only_checked_source_and_clears_approval() -> None:
+def test_apply_review_saves_checked_source_and_label_and_clears_approval() -> None:
     reviewed = "def main(x):\n    return {'x': x}\n"
-    state = application(review_state(), {"source": reviewed})
+    state = application(review_state(), {"source": reviewed, "label": "  Wrap integer  "})
     saved = state.service.apply(state.user_id, state.job_id, 1, state.expected_hash)
     expected = copy.deepcopy(state.current)
     expected["nodes"][0]["config"].update(source=reviewed, approved_source_hash="")
+    expected["nodes"][0]["label"] = "Wrap integer"
     assert saved == expected
     assert len(state.writes) == 1
+
+
+@pytest.mark.parametrize("label", [None, "", " ", 42, "Two\nLines", "Unsafe\x00", "a" * 81])
+def test_generation_rejects_an_invalid_action_label(label: Any) -> None:
+    state = state_with_function()
+    with pytest.raises(PlanningCompileError, match="PYTHON_GENERATION_INVALID"):
+        proposed(state, {**CANDIDATE, "label": label})
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_new_action_proposals_require_a_label_but_pinned_proposals_can_omit_it(
+    review: bool,
+) -> None:
+    state = review_state() if review else state_with_function()
+    config = {"source": SOURCE} if review else GENERATED_CONFIG
+    payload = submit(state, state.value).input_payload
+    reply = json.dumps(envelope(config, mode="patch", token=state.token))
+    with pytest.raises(PlanningCompileError, match="PYTHON_GENERATION_INVALID"):
+        compile_function_candidate(reply, payload)
+
+    payload["function_prompt_version"] = (
+        LEGACY_REVIEW_VERSION if review else DIRECT_FUNCTION_VERSION
+    )
+    result = compile_function_candidate(reply, payload)
+    assert result.proposal is not None
+    assert result.proposal.definition["nodes"][0]["label"] == state.current["nodes"][0]["label"]
+    assert result.proposal.operations[0]["changes"] == {**config, "approved_source_hash": ""}
 
 
 @pytest.mark.parametrize(
@@ -300,7 +335,8 @@ def test_apply_revalidates_every_function_job_pin(field: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "change", ["other_node", "extra_operation", "approval", "schema", "layout", "binding", "token"]
+    "change",
+    ["other_node", "extra_operation", "approval", "schema", "label", "layout", "binding", "token"],
 )
 def test_apply_rejects_tampered_review_or_unrelated_changes(change: str) -> None:
     state = application()
@@ -313,6 +349,8 @@ def test_apply_rejects_tampered_review_or_unrelated_changes(change: str) -> None
         proposal["operations"][0]["changes"]["approved_source_hash"] = "a" * 64
     elif change == "schema":
         proposal["operations"][0]["changes"]["output_schema"] = {"type": "string"}
+    elif change == "label":
+        proposal["definition"]["nodes"][0]["label"] = "Unreviewed label"
     elif change == "layout":
         proposal["definition"]["ui"] = {}
     elif change == "binding":
@@ -459,7 +497,11 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
     provider.capabilities.native_streaming = streaming
     reply = ModelReply(
         json.dumps(
-            envelope({"source": SOURCE} if review else CANDIDATE, mode="patch", token=state.token)
+            envelope(
+                {"source": SOURCE, "label": LABEL} if review else CANDIDATE,
+                mode="patch",
+                token=state.token,
+            )
         ),
         Usage(10, 10, 20),
         "synthetic",
@@ -482,6 +524,7 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
         jobs.preview.assert_not_called()
     jobs.complete.assert_called_once()
     assert jobs.complete.call_args.args[2] == "PROPOSAL"
+    assert jobs.complete.call_args.args[3]["proposal"]["definition"]["nodes"][0]["label"] == LABEL
     assert "PRIVATE_" not in str(
         (provider.stream if streaming else provider.generate).call_args.args[0]
     )
@@ -550,7 +593,7 @@ def test_worker_repairs_schema_question_into_function_proposal() -> None:
     completed = jobs.complete.call_args.args
     assert completed[2] == "PROPOSAL" and not completed[3]["questions"]
     changes = completed[3]["proposal"]["operations"][0]["changes"]
-    assert changes == {**CANDIDATE, "approved_source_hash": ""}
+    assert changes == {**GENERATED_CONFIG, "approved_source_hash": ""}
 
 
 @pytest.mark.parametrize(
@@ -739,7 +782,7 @@ def test_preexisting_schema_inference_job_keeps_its_provider_packet() -> None:
     wire = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
     assert "connections" not in json.loads(wire.messages[0].content)
     result = compile_function_candidate(
-        json.dumps(envelope(CANDIDATE, mode="patch", token=state.token)), payload
+        json.dumps(envelope(GENERATED_CONFIG, mode="patch", token=state.token)), payload
     )
     assert result.proposal is not None
 

@@ -76,6 +76,32 @@ function expectCode(action: () => unknown, code: string): void {
 }
 
 describe("canonical graphical authoring", () => {
+  it("updates the Action name used to connect steps while keeping its ID and order", () => {
+    const draft = operations(empty(), [
+      { op: "add_node", node: createNode("python.function", "first") },
+      { op: "add_node", node: createNode("python.function", "next") },
+    ]);
+    const connected = operations(
+      draft,
+      connectionOperations(draft, "first", "next"),
+    );
+    const update: GraphOperation = {
+      op: "update_node_config",
+      node_id: "first",
+      changes: {},
+      label: "Clean input rows",
+    };
+    const named = applyGraphOperation(connected, update);
+
+    expect(diffGraph(connected, named).operations).toEqual([update]);
+    expect(orderedNodes(named)[0]).toMatchObject({
+      id: "first",
+      label: "Clean input rows",
+    });
+    expect(named.nodes[1]).toEqual(connected.nodes[1]);
+    expect(named.edges).toEqual(connected.edges);
+  });
+
   it("uses the expanded aggregation contract for new steps while retaining legacy graphs", () => {
     expect(createNode("table.aggregate", "metrics")).toMatchObject({
       type_version: "1.1.0",

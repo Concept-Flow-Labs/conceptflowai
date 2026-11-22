@@ -6669,6 +6669,8 @@ export interface operations {
                         changes: {
                             [key: string]: unknown;
                         };
+                        /** Label */
+                        label?: string | null;
                         /** Node Id */
                         node_id: string;
                         /**

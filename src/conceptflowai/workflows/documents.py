@@ -118,6 +118,7 @@ class UpdateNodeConfig(StrictModel):
     op: Literal["update_node_config"]
     node_id: Identifier
     changes: JsonObject
+    label: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class SetNodeVersion(StrictModel):
@@ -422,7 +423,10 @@ def apply_operations(
             # Data references remain explicit validation errors until repaired.
             impact.append("Removed a workflow step and its control edges.")
         elif isinstance(operation, UpdateNodeConfig):
-            _node(document, operation.node_id)["config"].update(copy.deepcopy(operation.changes))
+            node = _node(document, operation.node_id)
+            node["config"].update(copy.deepcopy(operation.changes))
+            if operation.label is not None:
+                node["label"] = operation.label
             impact.append("Changed step configuration.")
         elif isinstance(operation, SetNodeVersion):
             node = _node(document, operation.node_id)
