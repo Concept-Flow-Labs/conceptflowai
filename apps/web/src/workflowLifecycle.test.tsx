@@ -5,11 +5,13 @@ import { ApiError } from "./api";
 import {
   ArchivedWorkflowNotice,
   LifecycleReview,
+  WorkflowDeleteDialog,
   WorkflowLibraryCard,
 } from "./WorkflowLifecycleViews";
 import {
   WORKFLOW_FILTERS,
   canManageWorkflowLifecycle,
+  deleteWorkflow,
   libraryEmptyTitle,
   libraryPath,
   libraryQueryKey,
@@ -37,6 +39,7 @@ const workflow: WorkflowLibraryItem = {
   lifecycle_state: "ACTIVE",
   lifecycle_version: 1,
   lifecycle_etag: '"1"',
+  deletion_etag: '"1:2026-11-19T11:00:00.000000+00:00"',
   archived_at: null,
   your_last_run: null,
   your_active_schedule_count: 0,
@@ -70,6 +73,7 @@ function cardHtml(
         actorId={actorId}
         workspaceRole={workspaceRole}
         action={<button>Archive workflow</button>}
+        onDelete={vi.fn()}
       />
     </MemoryRouter>,
   );
@@ -94,6 +98,61 @@ function reviewHtml(
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("workflow deletion", () => {
+  it("offers deletion on active and archived cards to authorized roles only", () => {
+    for (const item of [workflow, archived]) {
+      expect(cardHtml(item)).toContain("Delete workflow");
+      expect(cardHtml(item, "another-member", "admin")).toContain(
+        "Delete workflow",
+      );
+      expect(cardHtml(item, item.owner_user_id, "builder")).toContain(
+        "Delete workflow",
+      );
+      expect(cardHtml(item, "another-member", "builder")).not.toContain(
+        "Delete workflow",
+      );
+      for (const role of ["viewer", "operator"])
+        expect(cardHtml(item, item.owner_user_id, role)).not.toContain(
+          "Delete workflow",
+        );
+    }
+  });
+
+  it("names the workflow and explains the irreversible action and run history", () => {
+    const html = renderToStaticMarkup(
+      <WorkflowDeleteDialog
+        workflow={workflow}
+        pending={false}
+        error={null}
+        refreshRequired={false}
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(html).toContain("<dialog");
+    expect(html).toContain(workflow.name);
+    expect(html).toContain("You can’t undo this action");
+    expect(html).toContain("existing run links and results remain available");
+    expect(html).toContain('autofocus=""');
+    expect(html).toContain("Delete permanently");
+  });
+
+  it("deletes with the reviewed ETag and CSRF token, without a body", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetch);
+    await deleteWorkflow(workflow, "csrf-fixture");
+    expect(fetch).toHaveBeenCalledOnce();
+    const [path, options] = fetch.mock.calls[0]!;
+    expect(path).toBe(`/api/v1/workflows/${workflow.id}`);
+    expect(options.method).toBe("DELETE");
+    expect(options.headers.get("If-Match")).toBe(workflow.deletion_etag);
+    expect(options.headers.get("X-CSRF-Token")).toBe("csrf-fixture");
+    expect(options.body).toBeUndefined();
+  });
 });
 
 describe("private library filters and summary rendering", () => {

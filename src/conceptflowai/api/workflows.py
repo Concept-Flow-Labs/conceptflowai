@@ -3,7 +3,7 @@
 import json
 import math
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -16,7 +16,7 @@ from conceptflowai.api.security import SessionSecurity
 from conceptflowai.auth.models import Principal
 from conceptflowai.runtime.kernel import ExecutionKernel, KernelError
 from conceptflowai.workflows.documents import CreateWorkflowRequest, PatchRequest
-from conceptflowai.workflows.lifecycle import LibraryState, lifecycle_etag
+from conceptflowai.workflows.lifecycle import MAX_LIFECYCLE_VERSION, LibraryState, lifecycle_etag
 from conceptflowai.workflows.portability import (
     MAX_IMPORT_REQUEST_BYTES,
     ImportPreviewRequest,
@@ -49,6 +49,7 @@ class WorkflowView(BaseModel):
     lifecycle_version: int
     archived_at: datetime | None
     lifecycle_etag: str
+    deletion_etag: str
 
 
 class LibraryRunView(BaseModel):
@@ -122,9 +123,10 @@ def workflow_view(record: WorkflowRecord) -> WorkflowView:
         **{
             name: getattr(record, name)
             for name in WorkflowView.model_fields
-            if name != "lifecycle_etag"
+            if name not in {"lifecycle_etag", "deletion_etag"}
         },
         lifecycle_etag=lifecycle_etag(record.lifecycle_version),
+        deletion_etag=deletion_etag(record.lifecycle_version, record.updated_at),
     )
 
 
@@ -167,13 +169,45 @@ def lifecycle_version(request: Request) -> int:
             "Use one exact strong quoted workflow lifecycle ETag.",
         )
     version = int(values[0][1:-1])
-    if version > 2_147_483_647:
+    if version > MAX_LIFECYCLE_VERSION:
         raise APIError(
             422,
             "WORKFLOW_LIFECYCLE_VERSION_INVALID",
             "Use one exact strong quoted workflow lifecycle ETag.",
         )
     return version
+
+
+def deletion_etag(version: int, updated_at: datetime) -> str:
+    return f'"{version}:{updated_at.astimezone(UTC).isoformat(timespec="microseconds")}"'
+
+
+def deletion_precondition(request: Request) -> tuple[int, datetime]:
+    values = request.headers.getlist("If-Match")
+    if not values:
+        raise APIError(428, "WORKFLOW_DELETE_TOKEN_REQUIRED", "Send the deletion ETag in If-Match.")
+    try:
+        if len(values) != 1 or len(values[0]) > 45:
+            raise ValueError
+        raw_version, raw_timestamp = values[0][1:-1].split(":", 1)
+        version, timestamp = int(raw_version), datetime.fromisoformat(raw_timestamp)
+        if (
+            not 1 <= version <= MAX_LIFECYCLE_VERSION
+            or timestamp.tzinfo is None
+            or values[0] != deletion_etag(version, timestamp)
+        ):
+            raise ValueError
+    except (ValueError, OverflowError):
+        raise APIError(
+            422, "WORKFLOW_DELETE_TOKEN_INVALID", "Use one exact workflow deletion ETag."
+        ) from None
+    return version, timestamp
+
+
+async def require_empty_command(request: Request) -> None:
+    async for chunk in request.stream():
+        if chunk:
+            raise APIError(422, "WORKFLOW_COMMAND_INVALID", "Send this command without a body.")
 
 
 def draft_view(record: DraftRecord, impacts: list[str] | None = None) -> DraftView:
@@ -433,9 +467,15 @@ def workflow_router(
             )
         ]
 
+    if_match_header = {
+        "name": "If-Match",
+        "in": "header",
+        "required": True,
+        "schema": {"type": "string"},
+    }
     lifecycle_headers = mutation_headers + [
-        {"name": name, "in": "header", "required": True, "schema": {"type": "string"}}
-        for name in ("If-Match", "Idempotency-Key")
+        if_match_header,
+        {"name": "Idempotency-Key", "in": "header", "required": True, "schema": {"type": "string"}},
     ]
 
     async def change_lifecycle(
@@ -448,11 +488,7 @@ def workflow_router(
     ) -> LifecycleView:
         security.check_csrf(request, user)
         key, version = idempotency_key(request), lifecycle_version(request)
-        async for chunk in request.stream():
-            if chunk:
-                raise APIError(
-                    422, "WORKFLOW_COMMAND_INVALID", "Send this lifecycle command without a body."
-                )
+        await require_empty_command(request)
         record = await run_in_threadpool(
             service.transition_lifecycle, user.user_id, workflow_id, version, archived, key
         )
@@ -489,6 +525,23 @@ def workflow_router(
     def metadata(workflow_id: UUID, user: Annotated[Principal, Depends(principal)]) -> WorkflowView:
         workflow, _ = service.repository.get(user.user_id, workflow_id)
         return workflow_view(workflow)
+
+    @router.delete(
+        "/workflows/{workflow_id}",
+        status_code=204,
+        response_class=Response,
+        openapi_extra={"parameters": mutation_headers + [if_match_header]},
+    )
+    async def delete(
+        request: Request, workflow_id: UUID, user: Annotated[Principal, Depends(principal)]
+    ) -> Response:
+        security.check_csrf(request, user)
+        version, updated_at = deletion_precondition(request)
+        await require_empty_command(request)
+        await run_in_threadpool(
+            service.repository.delete, user.user_id, workflow_id, version, updated_at
+        )
+        return Response(status_code=204)
 
     @router.get("/workflows/{workflow_id}/draft", response_model=DraftView)
     def draft(

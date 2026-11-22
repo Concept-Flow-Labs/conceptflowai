@@ -1005,6 +1005,25 @@ def test_archive_pauses_all_nonrevoked_triggers_and_restore_keeps_them_paused(
     assert restored.next_due_at is None
 
 
+def test_deleting_workflow_disables_its_webhook_and_timer(
+    repository: JsonTriggerRepository, actors: TriggerActors, runtime_engine: Engine
+) -> None:
+    created = create_webhook(repository, actors)
+    assert created.webhook_token is not None
+    webhook = activate(repository, actors, created.trigger)
+    timer = activate(repository, actors, create_timer(repository, actors))
+    workflows = WorkflowRepository(runtime_engine)
+    workflow, _ = workflows.get(actors.owner, actors.workflow)
+    workflows.delete(actors.owner, actors.workflow, workflow.lifecycle_version, workflow.updated_at)
+
+    for trigger in (webhook, timer):
+        stopped = repository.get(actors.owner, trigger.id)
+        assert stopped.state == "PAUSED" and stopped.next_due_at is None
+    with pytest.raises(JsonTriggerError) as error:
+        repository.webhook(webhook.id, created.webhook_token, {"value": 1}, uuid4().hex)
+    assert error.value.status == 401
+
+
 def test_archive_wins_against_webhook_waiting_for_the_workspace_lock(
     repository: JsonTriggerRepository,
     actors: TriggerActors,

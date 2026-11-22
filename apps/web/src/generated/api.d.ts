@@ -1016,7 +1016,8 @@ export interface paths {
         get: operations["metadata_api_v1_workflows__workflow_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete */
+        delete: operations["delete_api_v1_workflows__workflow_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3525,6 +3526,10 @@ export interface components {
             outputs: {
                 [key: string]: unknown;
             } | null;
+            /** Presentation */
+            presentation: {
+                [key: string]: unknown;
+            };
             /** Revision */
             revision: number;
             /** Started At */
@@ -3986,6 +3991,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Deletion Etag */
+            deletion_etag: string;
             /** Description */
             description: string;
             /**
@@ -4034,6 +4041,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Deletion Etag */
+            deletion_etag: string;
             /** Description */
             description: string;
             /**
@@ -6411,6 +6420,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkflowView"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_api_v1_workflows__workflow_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "If-Match": string;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

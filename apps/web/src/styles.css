@@ -231,6 +231,22 @@ fieldset {
 .button-danger:hover:not(:disabled) {
   background: #ffe1dc;
 }
+.panel.workflow-delete-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  margin: auto;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 1.25rem;
+  color: var(--ink);
+  background: var(--surface);
+}
+.workflow-delete-dialog::backdrop {
+  background: #172b366b;
+}
+.workflow-delete-dialog .button-row {
+  justify-content: flex-end;
+}
 .button-wide {
   width: 100%;
 }

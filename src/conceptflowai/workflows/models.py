@@ -53,6 +53,9 @@ class Workflow(Base):
             "(lifecycle_state='ARCHIVED' AND archived_at IS NOT NULL))",
             name="ck_workflows_lifecycle",
         ),
+        CheckConstraint(
+            "deleted_at IS NULL OR lifecycle_state='ARCHIVED'", name="ck_workflows_deleted"
+        ),
         Index("ix_workflows_workspace_list", "workspace_id", "id"),
     )
 
@@ -71,6 +74,7 @@ class Workflow(Base):
     )
     lifecycle_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class WorkflowLifecycleCommand(Base):

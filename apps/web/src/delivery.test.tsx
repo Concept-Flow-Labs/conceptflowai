@@ -53,6 +53,7 @@ const run: Run = {
   state_version: 4,
   execution_hash: "e".repeat(64),
   inputs: { sales_file: "input" },
+  presentation: {},
   outputs: { report: "artifact" },
   error_code: null,
   expires_at: "2026-12-19T12:00:00Z",

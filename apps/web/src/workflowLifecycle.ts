@@ -59,6 +59,30 @@ export function canManageWorkflowLifecycle(role: string): boolean {
   return ["owner", "admin", "builder"].includes(role);
 }
 
+export function canDeleteWorkflow(
+  role: string,
+  ownerId: string,
+  actorId: string,
+): boolean {
+  return (
+    role === "owner" ||
+    role === "admin" ||
+    (role === "builder" && ownerId === actorId)
+  );
+}
+
+export async function deleteWorkflow(
+  workflow: WorkflowState,
+  csrf: string,
+): Promise<void> {
+  await mutate<void>(
+    `/api/v1/workflows/${encodeURIComponent(workflow.id)}`,
+    csrf,
+    undefined,
+    { method: "DELETE", token: workflow.deletion_etag },
+  );
+}
+
 export function workflowPermissions(role: string, workflow: unknown) {
   const active = workflowMutable(workflow);
   return {

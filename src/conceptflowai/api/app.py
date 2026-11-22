@@ -125,6 +125,8 @@ from conceptflowai.workflows.documents import InstalledImplementation, WorkflowD
 from conceptflowai.workflows.lifecycle import WorkflowArchivedError, WorkflowLifecycleConflictError
 from conceptflowai.workflows.repository import (
     WorkflowConflictError,
+    WorkflowDeleteConflictError,
+    WorkflowDeletePermissionError,
     WorkflowIdempotencyConflict,
     WorkflowNotFoundError,
     WorkflowPermissionError,
@@ -755,6 +757,16 @@ def create_app(
             )
         elif isinstance(error, WorkflowNotFoundError):
             result = APIError(404, "WORKFLOW_NOT_FOUND", "Workflow or workspace not found.")
+        elif isinstance(error, WorkflowDeleteConflictError):
+            result = APIError(
+                409, "WORKFLOW_DELETE_CONFLICT", "Refresh the workflow and review deletion again."
+            )
+        elif isinstance(error, WorkflowDeletePermissionError):
+            result = APIError(
+                403,
+                "WORKFLOW_DELETE_FORBIDDEN",
+                "You do not have permission to delete this workflow.",
+            )
         elif isinstance(error, WorkflowPermissionError):
             result = APIError(
                 403, "WORKFLOW_PERMISSION_REQUIRED", "Your role cannot edit workflows."
@@ -770,6 +782,8 @@ def create_app(
     for workflow_error_type in (
         WorkflowArchivedError,
         WorkflowLifecycleConflictError,
+        WorkflowDeleteConflictError,
+        WorkflowDeletePermissionError,
         WorkflowDocumentError,
         WorkflowNotFoundError,
         WorkflowPermissionError,

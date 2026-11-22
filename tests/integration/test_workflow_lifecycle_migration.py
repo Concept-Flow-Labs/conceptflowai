@@ -13,7 +13,7 @@ from conceptflowai.auth.store import AuthStore
 from conceptflowai.db import transaction
 from conceptflowai.tenancy.repository import TenancyRepository
 from conceptflowai.workflows.models import Workflow
-from conceptflowai.workflows.repository import WorkflowRepository
+from conceptflowai.workflows.repository import WorkflowNotFoundError, WorkflowRepository
 from tests.integration.conftest import disposable_identity_database, migration_config
 from tests.integration.test_workflow_repository import definition
 
@@ -41,6 +41,50 @@ def privilege_snapshot(connection: Any) -> dict[str, Any]:
         )
     ).all()
     return {"columns": columns, "workspace_projection_execute": function, "roles": roles}
+
+
+def test_workflow_deletion_migration_preserves_existing_drafts_and_fences_downgrade() -> None:
+    with disposable_identity_database() as database:
+        actor = (
+            AuthStore(database.runtime_engine)
+            .sign_in(VerifiedIdentity("deletion-roundtrip", uuid4().hex, None, False), 600)[1]
+            .user_id
+        )
+        workspace = TenancyRepository(database.runtime_engine).list_workspaces(actor)[0].id
+        repository = WorkflowRepository(database.runtime_engine)
+        workflow, draft = repository.create(
+            actor, workspace, "Existing draft", "", definition, uuid4().hex, "a" * 64
+        )
+        config = migration_config()
+        with database.admin_engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.downgrade(config, "0019_connector_catalog")
+            assert (
+                connection.scalar(text("SELECT conceptflowai_schema_revision()"))
+                == "0019_connector_catalog"
+            )
+            assert (
+                connection.scalar(
+                    text(
+                        "SELECT has_column_privilege("
+                        ":role,'workflow_drafts','workspace_id','SELECT')"
+                    ),
+                    {"role": HELPER},
+                )
+                is True
+            )
+            command.upgrade(config, "head")
+        assert repository.get(actor, workflow.id) == (workflow, draft)
+
+        repository.delete(actor, workflow.id, workflow.lifecycle_version, workflow.updated_at)
+        with (
+            pytest.raises(DBAPIError, match="Cannot downgrade after permanent workflow deletion"),
+            database.admin_engine.begin() as connection,
+        ):
+            config.attributes["connection"] = connection
+            command.downgrade(config, "0019_connector_catalog")
+        with pytest.raises(WorkflowNotFoundError):
+            repository.get(actor, workflow.id)
 
 
 def test_empty_archive_migration_roundtrip_preserves_existing_content_and_prior_privileges() -> (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useWorkspace } from "./App";
@@ -7,6 +7,7 @@ import { ErrorNotice, shortDate, Status } from "./ui";
 import { createCompletionScope } from "./queryPolicy";
 import {
   canManageWorkflowLifecycle,
+  canDeleteWorkflow,
   transitionWorkflow,
   workflowArchived,
   workflowLifecycleChanged,
@@ -355,14 +356,19 @@ export function WorkflowLibraryCard({
   actorId,
   workspaceRole,
   action,
+  onDelete,
 }: {
   workflow: WorkflowLibraryItem;
   actorId: string;
   workspaceRole: string;
   action?: ReactNode;
+  onDelete?: (workflow: WorkflowLibraryItem) => void;
 }) {
   const archived = workflowArchived(workflow);
   const { canEdit } = workflowPermissions(workspaceRole, workflow);
+  const deleteAllowed =
+    onDelete &&
+    canDeleteWorkflow(workspaceRole, workflow.owner_user_id, actorId);
   return (
     <article className="workflow-card library-card">
       <div className="card-top">
@@ -417,7 +423,7 @@ export function WorkflowLibraryCard({
         </span>
         <span>Updated {shortDate(workflow.updated_at)}</span>
       </div>
-      {(canEdit || action) && (
+      {(canEdit || action || deleteAllowed) && (
         <div className="button-row">
           {canEdit && (
             <Link
@@ -429,8 +435,95 @@ export function WorkflowLibraryCard({
             </Link>
           )}
           {action}
+          {deleteAllowed && (
+            <button
+              className="button button-small button-secondary"
+              type="button"
+              aria-label={`Delete workflow ${workflow.name}`}
+              aria-haspopup="dialog"
+              onClick={() => onDelete(workflow)}
+            >
+              Delete workflow
+            </button>
+          )}
         </div>
       )}
     </article>
+  );
+}
+
+export function WorkflowDeleteDialog({
+  workflow,
+  pending,
+  error,
+  refreshRequired,
+  onConfirm,
+  onClose,
+}: {
+  workflow: WorkflowState;
+  pending: boolean;
+  error: unknown;
+  refreshRequired: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const headingId = useId();
+  const descriptionId = useId();
+  useEffect(() => {
+    const current = dialog.current;
+    current?.showModal();
+    return () => current?.close();
+  }, []);
+  function closeReview() {
+    dialog.current?.close();
+    onClose();
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="panel workflow-delete-dialog"
+      aria-labelledby={headingId}
+      aria-describedby={descriptionId}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!pending) closeReview();
+      }}
+    >
+      <h2 id={headingId}>Delete workflow?</h2>
+      <div id={descriptionId}>
+        <p>
+          <strong>{workflow.name}</strong> and its saved draft will be removed
+          from the library. You can’t undo this action.
+        </p>
+        {workflow.published_revision !== null && (
+          <p>
+            Schedules and triggers will stop starting runs. Accepted runs can
+            finish, and existing run links and results remain available.
+          </p>
+        )}
+      </div>
+      <ErrorNotice error={error} />
+      <div className="button-row">
+        <button
+          className="button button-secondary"
+          type="button"
+          autoFocus
+          disabled={pending}
+          onClick={closeReview}
+        >
+          {refreshRequired ? "Close and refresh" : "Cancel"}
+        </button>
+        <button
+          className="button button-danger"
+          type="button"
+          disabled={pending || refreshRequired}
+          onClick={onConfirm}
+        >
+          {pending ? "Deleting…" : "Delete permanently"}
+        </button>
+      </div>
+    </dialog>
   );
 }

@@ -284,6 +284,21 @@ other workspace members. Accepted work can finish and history remains available.
 their owners explicitly reactivate them. Unfiltered archived workflows can still
 be exported/duplicated subject to the same privacy rules.
 
+### Delete a workflow
+
+In **Workflow library**, find the workflow under any state filter, including
+**Archived**. Choose **Delete workflow**, review the named workflow and choose
+**Delete permanently**. Workspace owners and admins can delete any workflow in
+their workspace. Builders can delete workflows they own.
+
+Deletion removes the saved draft and the workflow from all library filters.
+You can no longer open, export, run or restore it. Its schedules and triggers
+stop starting runs. Accepted runs can finish, and their owners can still use
+existing run links to view results while those results are retained. The
+deleted workflow identity and published snapshots are retained internally for
+historical records. Uploaded inputs remain available under their usual access
+and retention rules.
+
 ## Use AI assistance
 
 When configured by your operator, choose **Describe a workflow** from the library,

@@ -58,6 +58,7 @@ function render(
     lifecycle_state: archived ? "ARCHIVED" : "ACTIVE",
     lifecycle_version: 1,
     lifecycle_etag: '"1"',
+    deletion_etag: '"1:2026-11-19T11:00:00.000000+00:00"',
   });
   client.setQueryData(["draft", "workflow"], {
     etag: '"draft-token"',

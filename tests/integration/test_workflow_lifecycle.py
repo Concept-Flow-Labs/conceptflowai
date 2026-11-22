@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, insert, select, text, update
 from sqlalchemy.exc import DBAPIError
 
+from conceptflowai.api.runs import view as run_view
 from conceptflowai.artifacts.generated import GeneratedArtifacts
 from conceptflowai.db import transaction
 from conceptflowai.nodes.registry import installed_kernel
@@ -21,7 +22,7 @@ from conceptflowai.planning.models import PlanningBudgetWindow, PlanningJob
 from conceptflowai.planning.repository import PlanningJobs, PlanningRepository
 from conceptflowai.runtime.kernel import KernelError
 from conceptflowai.runtime.models import Run, RuntimeOutbox, RuntimeWorkspaceCapacity
-from conceptflowai.runtime.repository import RunRepository, RuntimeJobs
+from conceptflowai.runtime.repository import RunRepository, RuntimeJobs, RuntimeNotFoundError
 from conceptflowai.runtime.service import RunAdmissionLimits
 from conceptflowai.scheduling.models import RunInputAssignment, ScheduleBinding
 from conceptflowai.scheduling.repository import (
@@ -33,7 +34,12 @@ from conceptflowai.scheduling.repository import (
 )
 from conceptflowai.tenancy.models import Membership, User
 from conceptflowai.workflows.models import Workflow, WorkflowDraft, WorkflowRevision
-from conceptflowai.workflows.repository import WorkflowRepository
+from conceptflowai.workflows.repository import (
+    WorkflowDeletePermissionError,
+    WorkflowIdempotencyConflict,
+    WorkflowNotFoundError,
+    WorkflowRepository,
+)
 from tests.integration.conftest import IdentityDatabase, disposable_identity_database
 from tests.integration.test_delivery_repository import delivery_engine as delivery_engine
 from tests.integration.test_generated_artifacts import stage
@@ -105,6 +111,158 @@ def archive_repository(
         key or uuid4().hex,
         "a" * 64,
     )
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_delete_removes_draft_and_workflow_from_every_library_state(
+    client: TestClient, runtime_engine: Engine, admin_engine: Engine, archived: bool
+) -> None:
+    identifier, draft_token, initial = create(client)
+    other, _, _ = create(client)
+    endpoint = f"/api/v1/workflows/{identifier}"
+    assert client.delete(endpoint, headers=headers(client)).status_code == 428
+    assert client.delete(endpoint, headers=headers(client, draft_token)).status_code == 422
+    changed = patch(client, identifier, draft_token, [{"op": "set_metadata", "name": "Changed"}])
+    assert changed.status_code == 200, changed.text
+    before = current(client, identifier)
+    if archived:
+        assert transition(client, identifier, before["lifecycle_etag"]).status_code == 200
+        assert (
+            client.delete(endpoint, headers=headers(client, before["deletion_etag"])).status_code
+            == 409
+        )
+        before = current(client, identifier)
+    stale = client.delete(endpoint, headers=headers(client, initial["workflow"]["deletion_etag"]))
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "WORKFLOW_DELETE_CONFLICT"
+    assert client.delete(endpoint, headers={"If-Match": before["deletion_etag"]}).status_code == 403
+
+    auth = headers(client, before["deletion_etag"])
+    assert client.request("DELETE", endpoint, headers=auth, json={}).status_code == 422
+    deleted = client.delete(endpoint, headers=auth)
+    assert deleted.status_code == 204 and not deleted.content
+    assert deleted.headers["cache-control"] == "no-store"
+    assert client.delete(endpoint, headers=auth).status_code == 204
+    for path in ("", "/draft", "/revisions", "/export", "/runs"):
+        assert client.get(endpoint + path).status_code == 404
+    assert transition(client, identifier, '"2"', archived=False).status_code == 404
+    with transaction(runtime_engine, UUID(before["owner_user_id"])) as session:
+        result = session.scalar(
+            text("SELECT workflow_set_lifecycle(:workflow,2,false,:key,:hash)"),
+            {"workflow": UUID(identifier), "key": uuid4().hex, "hash": "a" * 64},
+        )
+        assert result == {"status": "not_found"}
+    library = f"/api/v1/workspaces/{workspace(client)}/workflows"
+    for state in ("active", "draft", "published", "archived", "all"):
+        response = client.get(library, params={"state": state})
+        assert response.status_code == 200
+        assert identifier not in {item["id"] for item in response.json()}
+    assert other in {item["id"] for item in client.get(library).json()}
+    with admin_engine.connect() as connection:
+        assert connection.scalar(select(Workflow.deleted_at).where(Workflow.id == UUID(identifier)))
+        assert (
+            connection.scalar(
+                select(WorkflowDraft.workflow_id).where(
+                    WorkflowDraft.workflow_id == UUID(identifier)
+                )
+            )
+            is None
+        )
+
+
+def test_delete_checks_membership_and_role_with_current_workflow_owner(
+    runtime_engine: Engine, admin_engine: Engine, actors: Actors
+) -> None:
+    workflows = WorkflowRepository(runtime_engine)
+    workflow, _ = workflows.get(actors.owner, actors.workflow)
+    version = (workflow.lifecycle_version, workflow.updated_at)
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.delete(actors.outsider, workflow.id, *version)
+    with admin_engine.begin() as connection:
+        connection.execute(
+            insert(Membership).values(
+                workspace_id=actors.workspace, user_id=actors.outsider, role="builder"
+            )
+        )
+    with pytest.raises(WorkflowDeletePermissionError):
+        workflows.delete(actors.outsider, workflow.id, *version)
+    builder_key = uuid4().hex
+    builder_workflow, _ = workflows.create(
+        actors.outsider, actors.workspace, "Builder draft", "", definition, builder_key, "a" * 64
+    )
+    builder_version = (builder_workflow.lifecycle_version, builder_workflow.updated_at)
+    with admin_engine.begin() as connection:
+        connection.execute(
+            update(Membership)
+            .where(
+                Membership.workspace_id == actors.workspace, Membership.user_id == actors.outsider
+            )
+            .values(role="viewer")
+        )
+    with pytest.raises(WorkflowDeletePermissionError):
+        workflows.delete(actors.outsider, builder_workflow.id, *builder_version)
+    with admin_engine.begin() as connection:
+        connection.execute(
+            update(Membership)
+            .where(
+                Membership.workspace_id == actors.workspace, Membership.user_id == actors.outsider
+            )
+            .values(role="builder")
+        )
+    workflows.delete(actors.outsider, builder_workflow.id, *builder_version)
+    with pytest.raises(WorkflowIdempotencyConflict):
+        workflows.create(
+            actors.outsider,
+            actors.workspace,
+            "Builder draft",
+            "",
+            definition,
+            builder_key,
+            "a" * 64,
+        )
+    with admin_engine.begin() as connection:
+        connection.execute(
+            update(Membership)
+            .where(
+                Membership.workspace_id == actors.workspace, Membership.user_id == actors.outsider
+            )
+            .values(role="admin")
+        )
+    workflows.delete(actors.outsider, workflow.id, *version)
+
+
+def test_delete_stops_schedules_and_new_admission_but_preserves_accepted_runs(
+    runtime_engine: Engine, admin_engine: Engine, runtime_worker_engine: Engine, actors: Actors
+) -> None:
+    workflows, runs = WorkflowRepository(runtime_engine), RunRepository(runtime_engine)
+    schedules, schedule, _ = setup(runtime_engine, admin_engine, actors, attach=False)
+    assert schedule.state == "ACTIVE"
+    accepted = accept(runs, actors)
+    workflow, _ = workflows.get(actors.owner, actors.workflow)
+    workflows.delete(actors.owner, workflow.id, workflow.lifecycle_version, workflow.updated_at)
+
+    assert schedules.get_binding(actors.owner, schedule.id).state == "PAUSED"
+    with pytest.raises(RuntimeNotFoundError):
+        accept(runs, actors)
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.get_revision(actors.owner, workflow.id, 1)
+    with transaction(runtime_engine, actors.owner, actors.workspace) as session:
+        assert (
+            session.scalar(
+                select(WorkflowRevision.id).where(WorkflowRevision.workflow_id == workflow.id)
+            )
+            is None
+        )
+    jobs = RuntimeJobs(runtime_worker_engine)
+    for ordinal in range(4):
+        claim = jobs.claim("deleted-workflow-run")
+        assert claim is not None and claim.run.id == accepted.id and claim.step.ordinal == ordinal
+        assert complete(jobs, claim, final=ordinal == 3)
+    result = runs.get(actors.owner, accepted.id)
+    assert result.state == "SUCCEEDED" and result.outputs == {"report": "fixture-result"}
+    presentation = run_view(result).presentation
+    assert presentation["name"] == result.definition["name"]
+    assert presentation["outputs"]["report"]["node_id"] == "download"
+    assert all("config" not in node for node in presentation["nodes"])
 
 
 def test_archive_restore_is_guarded_metadata_only_and_old_ack_never_rearchives(

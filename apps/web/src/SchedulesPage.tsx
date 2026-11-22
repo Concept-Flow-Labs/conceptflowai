@@ -464,13 +464,16 @@ function ScheduleDetail({ scheduleId }: { scheduleId: string }) {
         )
       ).value,
   });
+  const workflowUnavailable =
+    workflow.error instanceof ApiError &&
+    workflow.error.code === "WORKFLOW_NOT_FOUND";
   const revision = useQuery({
     queryKey: [
       "revision",
       schedule.data?.value.workflow_id,
       schedule.data?.value.revision,
     ],
-    enabled: !!schedule.data,
+    enabled: !!schedule.data && !workflowUnavailable,
     queryFn: async () =>
       (
         await request<Revision>(
@@ -611,8 +614,7 @@ function ScheduleDetail({ scheduleId }: { scheduleId: string }) {
       <ErrorNotice
         error={
           change.error ||
-          workflow.error ||
-          revision.error ||
+          (!workflowUnavailable && (workflow.error || revision.error)) ||
           collection.error ||
           preview.error
         }
@@ -622,7 +624,17 @@ function ScheduleDetail({ scheduleId }: { scheduleId: string }) {
           void preview.refetch();
         }}
       />
-      {value.error_code === "WORKFLOW_ARCHIVED" ? (
+      {workflowUnavailable ? (
+        <div className="notice notice-warning" role="status">
+          <div>
+            <strong>Workflow unavailable</strong>
+            <p>
+              This schedule can’t be reactivated. You can still review past
+              occurrences below.
+            </p>
+          </div>
+        </div>
+      ) : value.error_code === "WORKFLOW_ARCHIVED" ? (
         <ArchivedSchedulePauseNotice />
       ) : value.error_code ? (
         <ErrorNotice error={new ApiError(409, value.error_code)} />
@@ -633,13 +645,19 @@ function ScheduleDetail({ scheduleId }: { scheduleId: string }) {
           <div>
             <dt>Published version</dt>
             <dd>
-              {value.revision} ·{" "}
-              <Link
-                className="text-link"
-                to={`/app/workflows/${value.workflow_id}`}
-              >
-                Open workflow
-              </Link>
+              {value.revision}
+              {!workflowUnavailable && (
+                <>
+                  {" "}
+                  ·{" "}
+                  <Link
+                    className="text-link"
+                    to={`/app/workflows/${value.workflow_id}`}
+                  >
+                    Open workflow
+                  </Link>
+                </>
+              )}
             </dd>
           </div>
           <div>

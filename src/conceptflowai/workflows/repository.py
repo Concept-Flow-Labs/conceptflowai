@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Engine, Select, and_, func, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from conceptflowai.db import transaction, verify_runtime_role
@@ -41,6 +42,14 @@ class WorkflowConflictError(Exception):
 
 
 class WorkflowIdempotencyConflict(Exception):
+    pass
+
+
+class WorkflowDeleteConflictError(Exception):
+    pass
+
+
+class WorkflowDeletePermissionError(Exception):
     pass
 
 
@@ -268,8 +277,7 @@ class WorkflowRepository:
                     Workflow.idempotency_key == idempotency_key,
                 )
             )
-            assert workflow is not None
-            if workflow.request_hash != request_hash:
+            if workflow is None or workflow.request_hash != request_hash:
                 raise WorkflowIdempotencyConflict
             if workflow.id == workflow_id:
                 session.add(
@@ -480,6 +488,30 @@ class WorkflowRepository:
                 datetime.fromisoformat(result["archived_at"]) if result["archived_at"] else None,
                 datetime.fromisoformat(result["updated_at"]),
             )
+
+    def delete(
+        self, user_id: UUID, workflow_id: UUID, expected_version: int, expected_updated_at: datetime
+    ) -> None:
+        try:
+            with self._transaction(user_id) as session:
+                result = session.scalar(
+                    text("SELECT public.workflow_delete(:workflow,:version,:updated_at)"),
+                    {
+                        "workflow": workflow_id,
+                        "version": expected_version,
+                        "updated_at": expected_updated_at,
+                    },
+                )
+        except OperationalError as error:
+            if getattr(error.orig, "sqlstate", None) == "40001":
+                raise WorkflowDeleteConflictError from error
+            raise
+        if result == "not_found":
+            raise WorkflowNotFoundError
+        if result == "permission_denied":
+            raise WorkflowDeletePermissionError
+        if result != "ok":
+            raise WorkflowDeleteConflictError
 
     def update_draft(
         self,

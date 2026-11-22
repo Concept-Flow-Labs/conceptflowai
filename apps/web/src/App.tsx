@@ -12,6 +12,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type InfiniteData,
 } from "@tanstack/react-query";
 import {
   Link,
@@ -55,11 +56,13 @@ import { runHistoryKey } from "./queryPolicy";
 import { useCommandScope } from "./useCommandScope";
 import { WorkflowPortability } from "./WorkflowPortability";
 import {
+  WorkflowDeleteDialog,
   WorkflowLibraryCard,
   WorkflowLifecycleControl,
   WorkflowLifecycleResult,
 } from "./WorkflowLifecycleViews";
 import {
+  deleteWorkflow,
   libraryEmptyTitle,
   libraryPath,
   libraryQueryKey,
@@ -647,6 +650,9 @@ function WorkflowLibrary() {
   const state = workflowFilter(params.get("state"));
   const [reviews, setReviews] = useState<Record<string, WorkflowState>>({});
   const [lastChanged, setLastChanged] = useState<WorkflowState | null>(null);
+  const [deleteReview, setDeleteReview] = useState<WorkflowState | null>(null);
+  const [deletedName, setDeletedName] = useState<string | null>(null);
+  const libraryHeading = useRef<HTMLHeadingElement>(null);
   const createIdentity = useRef<CommandIdentity | null>(null);
   const captureCompletion = useCommandScope(workspace.id);
   const workflows = useInfiniteQuery({
@@ -685,6 +691,69 @@ function WorkflowLibrary() {
       if (isCurrent()) navigate(`/app/workflows/${result.workflow.id}/build`);
     },
   });
+  const deletion = useMutation({
+    mutationFn: async (workflow: WorkflowState) => {
+      const isCurrent = captureCompletion();
+      await deleteWorkflow(workflow, session.csrf_token);
+      return { workflow, isCurrent };
+    },
+    onSuccess: async ({ workflow, isCurrent }) => {
+      const libraryKey = ["library", workflow.workspace_id];
+      await client.cancelQueries({ queryKey: libraryKey });
+      client.setQueriesData<InfiniteData<WorkflowLibraryItem[]>>(
+        { queryKey: libraryKey },
+        (cached) =>
+          cached && {
+            ...cached,
+            pages: cached.pages.map((page) =>
+              page.filter((item) => item.id !== workflow.id),
+            ),
+          },
+      );
+      for (const key of [
+        "workflow",
+        "draft",
+        "revisions",
+        "revision",
+        "runs",
+      ]) {
+        client.removeQueries({
+          queryKey: [key, workflow.id],
+          type: "inactive",
+        });
+      }
+      if (isCurrent()) {
+        setDeleteReview(null);
+        setDeletedName(workflow.name);
+        setLastChanged((current) =>
+          current?.id === workflow.id ? null : current,
+        );
+        setReviews((current) => {
+          const next = { ...current };
+          delete next[workflow.id];
+          return next;
+        });
+        requestAnimationFrame(() => libraryHeading.current?.focus());
+      }
+      await Promise.all([
+        client.invalidateQueries({ queryKey: libraryKey }),
+        client.invalidateQueries({
+          queryKey: ["schedule-workflows", workflow.workspace_id],
+        }),
+        client.invalidateQueries({
+          queryKey: ["schedules", workflow.workspace_id],
+        }),
+        client.invalidateQueries({ queryKey: ["schedule"] }),
+        client.invalidateQueries({
+          queryKey: ["workflow-picker", workflow.workspace_id],
+        }),
+      ]);
+    },
+  });
+  const deleteReviewStale =
+    deletion.error instanceof ApiError &&
+    ([404, 409, 428].includes(deletion.error.status) ||
+      deletion.error.code === "WORKFLOW_DELETE_TOKEN_INVALID");
   const canEdit = ["owner", "admin", "builder"].includes(workspace.role);
   const all = workflows.data?.pages.flat() ?? [];
   const filtered = all.filter((item) =>
@@ -813,9 +882,22 @@ function WorkflowLibrary() {
           />
         </section>
       ))}
+      {deleteReview && (
+        <WorkflowDeleteDialog
+          workflow={deleteReview}
+          error={deletion.error}
+          pending={deletion.isPending}
+          refreshRequired={deleteReviewStale}
+          onConfirm={() => deletion.mutate(deleteReview)}
+          onClose={() => {
+            setDeleteReview(null);
+            if (deleteReviewStale) void workflows.refetch();
+          }}
+        />
+      )}
       <section className="library-section" aria-labelledby="library-heading">
         <div className="section-heading">
-          <h2 id="library-heading">
+          <h2 id="library-heading" ref={libraryHeading} tabIndex={-1}>
             Saved workflows{" "}
             <span className="count">
               {all.length}
@@ -849,6 +931,11 @@ function WorkflowLibrary() {
             />
           </label>
         </div>
+        {deletedName && (
+          <p role="status" className="muted">
+            <strong>{deletedName}</strong> was deleted.
+          </p>
+        )}
         <ErrorNotice
           error={workflows.error}
           onRetry={() => void workflows.refetch()}
@@ -863,6 +950,11 @@ function WorkflowLibrary() {
                 workflow={item}
                 actorId={session.user_id}
                 workspaceRole={workspace.role}
+                onDelete={(workflow) => {
+                  deletion.reset();
+                  setDeletedName(null);
+                  setDeleteReview(workflow);
+                }}
                 action={
                   canEdit && (
                     <button

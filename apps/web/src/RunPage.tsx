@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import {
   activeRun,
+  ApiError,
   errorLocation,
   failureMessage,
   filterCounts,
@@ -17,7 +18,6 @@ import {
   type Run,
   type Step,
   type StepDetail,
-  type Revision,
   type Workflow,
 } from "./api";
 import { useWorkspace } from "./App";
@@ -56,21 +56,7 @@ function RunDetails({ runId }: { runId: string }) {
         )
       ).value,
   });
-  const revision = useQuery({
-    queryKey: [
-      "revision",
-      run.data?.value.workflow_id,
-      run.data?.value.revision,
-    ],
-    enabled: !!run.data,
-    queryFn: async () =>
-      (
-        await request<Revision>(
-          `/api/v1/workflows/${run.data?.value.workflow_id}/revisions/${run.data?.value.revision}`,
-        )
-      ).value,
-  });
-  const definition = revision.data?.definition as
+  const definition = run.data?.value.presentation as
     WorkflowDefinition | undefined;
   const steps = useQuery({
     queryKey: ["run-steps", runId],
@@ -176,6 +162,8 @@ function RunDetails({ runId }: { runId: string }) {
   if (run.error || !run.data)
     return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
   const record = run.data.value;
+  const workflowUnavailable =
+    workflow.error instanceof ApiError && workflow.error.status === 404;
   const metricValues = detail.data?.output?.metrics;
   const metrics = Array.isArray(metricValues)
     ? metricValues.filter(
@@ -189,9 +177,13 @@ function RunDetails({ runId }: { runId: string }) {
     <>
       <Link
         className="text-link breadcrumb"
-        to={`/app/workflows/${record.workflow_id}`}
+        to={
+          workflowUnavailable
+            ? "/app/workflows"
+            : `/app/workflows/${record.workflow_id}`
+        }
       >
-        Back to workflow
+        {workflowUnavailable ? "Back to workflow library" : "Back to workflow"}
       </Link>
       <PageHeading
         eyebrow={`RUN · VERSION ${record.revision}`}
@@ -247,11 +239,10 @@ function RunDetails({ runId }: { runId: string }) {
           </section>
         )}
       <ErrorNotice
-        error={cancel.error || steps.error || revision.error || downloadError}
+        error={cancel.error || steps.error || downloadError}
         onRetry={() => {
           void run.refetch();
           void steps.refetch();
-          void revision.refetch();
           cancel.reset();
         }}
       />

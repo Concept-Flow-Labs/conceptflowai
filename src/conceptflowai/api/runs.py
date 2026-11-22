@@ -35,6 +35,7 @@ class RunSummary(BaseModel):
 class RunView(RunSummary):
     inputs: dict[str, Any]
     outputs: dict[str, Any] | None
+    presentation: dict[str, Any]
 
 
 class StepView(BaseModel):
@@ -85,7 +86,38 @@ def summary(record: RunRecord) -> RunSummary:
 
 
 def view(record: RunRecord) -> RunView:
-    return RunView(**summary(record).model_dump(), inputs=record.inputs, outputs=record.outputs)
+    definition = record.definition
+
+    def node_references(values: dict[str, Any], *ports: str) -> dict[str, Any]:
+        return {
+            port: {"source": "node", "node_id": reference["node_id"]}
+            for port in ports
+            if isinstance(reference := values.get(port), dict) and reference.get("source") == "node"
+        }
+
+    # Render retained runs from their own snapshot without returning node configuration.
+    presentation = {
+        "name": definition["name"],
+        "entry_node_id": definition["entry_node_id"],
+        "edges": [
+            {key: edge[key] for key in ("from", "to", "port")} for edge in definition["edges"]
+        ],
+        "nodes": [
+            {
+                **{key: node[key] for key in ("id", "type", "label")},
+                "inputs": node_references(node["inputs"], "artifact_id", "metrics"),
+            }
+            for node in definition["nodes"]
+        ],
+        "outputs": node_references(definition["outputs"], "report"),
+        "ui": {"result_download_format": definition.get("ui", {}).get("result_download_format")},
+    }
+    return RunView(
+        **summary(record).model_dump(),
+        inputs=record.inputs,
+        outputs=record.outputs,
+        presentation=presentation,
+    )
 
 
 def state_version(request: Request) -> int:

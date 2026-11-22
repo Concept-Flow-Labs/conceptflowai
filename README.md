@@ -72,6 +72,7 @@ new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workf
 | Read from an external service or review an action before it writes | [Connector catalog and permissions](docs/connectors.md) |
 | Import mailbox attachments | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) |
 | Copy or archive a workflow, or use an available template | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
+| Permanently remove a workflow and its draft from the library | [Delete a workflow](docs/workflows.md#delete-a-workflow) |
 
 ## Configure AI assistance
 

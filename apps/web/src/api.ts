@@ -156,6 +156,14 @@ const fallbackMessages: Record<string, string> = {
     "Refresh this workflow to obtain its current archive or restore token.",
   WORKFLOW_LIFECYCLE_VERSION_INVALID:
     "Refresh this workflow and use its current archive or restore token.",
+  WORKFLOW_DELETE_CONFLICT:
+    "This workflow changed or is busy. Refresh the library and review it again before deleting.",
+  WORKFLOW_DELETE_FORBIDDEN:
+    "You do not have permission to delete this workflow.",
+  WORKFLOW_DELETE_TOKEN_REQUIRED:
+    "Refresh the library and review this workflow before deleting.",
+  WORKFLOW_DELETE_TOKEN_INVALID:
+    "Refresh the library and review this workflow before deleting.",
   TEMPLATE_NOT_FOUND:
     "This template version is unavailable. Refresh the template catalog and choose a listed version.",
   TEMPLATE_REVIEW_CHANGED:
@@ -660,7 +668,11 @@ export async function mutate<T>(
   path: string,
   csrf: string,
   payload?: unknown,
-  options: { method?: "POST" | "PATCH"; token?: string; key?: string } = {},
+  options: {
+    method?: "POST" | "PATCH" | "DELETE";
+    token?: string;
+    key?: string;
+  } = {},
 ): Promise<Versioned<T>> {
   return request<T>(path, {
     method: options.method ?? "POST",

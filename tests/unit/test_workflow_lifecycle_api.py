@@ -60,11 +60,12 @@ def test_lifecycle_version_rejects_missing_weak_duplicate_or_draft_tokens(
     )
 
 
-@pytest.mark.parametrize("action", ["archive", "unarchive"])
+@pytest.mark.parametrize("action", ["archive", "unarchive", "delete"])
 def test_lifecycle_commands_require_login_and_keep_errors_private(action: str) -> None:
     probe = Probe()
     with TestClient(create_app(settings(), probe)) as client:
-        response = client.post(f"/api/v1/workflows/00000000-0000-4000-8000-000000000001/{action}")
+        path = "/api/v1/workflows/00000000-0000-4000-8000-000000000001"
+        response = client.delete(path) if action == "delete" else client.post(f"{path}/{action}")
     assert response.status_code == 401
     assert response.headers["cache-control"] == "no-store"
     assert probe.calls == 0
