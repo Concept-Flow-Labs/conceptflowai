@@ -190,7 +190,9 @@ describe("function authoring and admission views", () => {
     const html = render("settings", false, [provider]);
     expect(html).toContain('<option value="hosted" selected="">');
     expect(html).toContain('<option value="standard" selected="">');
-    expect(html).toMatch(/<input type="checkbox"\/>Allow this provider/);
+    expect(html).toContain(
+      '<label class="consent"><input type="checkbox"/><span>Allow this provider',
+    );
   });
   it("alerts in global settings when the app has no provider", () => {
     const html = render("settings");

@@ -187,7 +187,7 @@ export function AiSettingsPage() {
               </select>
             </label>
             {ai.provider?.external_processing && (
-              <label>
+              <label className="consent">
                 <input
                   type="checkbox"
                   checked={ai.allowExternal}
@@ -199,9 +199,12 @@ export function AiSettingsPage() {
                     })
                   }
                 />
-                Allow this provider to process Action requirements,
-                clarification answers and declared schemas for the Action and
-                connected values. Keep secrets out of descriptions and schemas.
+                <span>
+                  Allow this provider to process Action requirements,
+                  clarification answers and declared schemas for the Action and
+                  connected values. Keep secrets out of descriptions and
+                  schemas.
+                </span>
               </label>
             )}
             {!ai.blocker && (
