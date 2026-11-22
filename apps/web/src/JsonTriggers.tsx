@@ -315,44 +315,48 @@ function TriggerControls({
       />
       {secret && (
         <div className="notice notice-warning" role="status">
-          <strong>Copy your webhook token now</strong>
-          <p>
-            It is shown only after creation. Keep it private; if lost, revoke
-            this trigger and create another.
-          </p>
-          <label htmlFor="webhook-token">One-time webhook token</label>
-          <input
-            id="webhook-token"
-            type={reveal ? "text" : "password"}
-            value={secret.token}
-            readOnly
-            autoComplete="off"
-          />
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => setReveal((value) => !value)}
-          >
-            {reveal ? "Hide token" : "Reveal token"}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => setSecret(null)}
-          >
-            Dismiss token
-          </button>
-          <p>
-            Endpoint:{" "}
-            <code>
-              {location.origin}/api/v1/hooks/{secret.id}
-            </code>
-          </p>
-          <p>
-            Send the token in the Authorization Bearer header, a unique
-            Idempotency-Key, and the workflow input object as JSON. Activate the
-            reviewed trigger first.
-          </p>
+          <div className="webhook-token-content">
+            <strong>Copy your webhook token now</strong>
+            <p>
+              It is shown only after creation. Keep it private; if lost, revoke
+              this trigger and create another.
+            </p>
+            <label htmlFor="webhook-token">One-time webhook token</label>
+            <input
+              id="webhook-token"
+              type={reveal ? "text" : "password"}
+              value={secret.token}
+              readOnly
+              autoComplete="off"
+            />
+            <div className="button-row">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setReveal((value) => !value)}
+              >
+                {reveal ? "Hide token" : "Reveal token"}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setSecret(null)}
+              >
+                Dismiss token
+              </button>
+            </div>
+            <p>
+              Endpoint:{" "}
+              <code>
+                {location.origin}/api/v1/hooks/{secret.id}
+              </code>
+            </p>
+            <p>
+              Send the token in the Authorization Bearer header, a unique
+              Idempotency-Key, and the workflow input object as JSON. Activate
+              the reviewed trigger first.
+            </p>
+          </div>
         </div>
       )}
       {triggers.data?.map((trigger) => {
@@ -409,7 +413,7 @@ function TriggerControls({
                   />
                   I reviewed this revision, typed input scope and recurrence.
                 </label>
-                <div className="heading-actions">
+                <div className="button-row">
                   <button
                     type="button"
                     className="button button-secondary"
@@ -452,23 +456,25 @@ function TriggerControls({
                       Permanent revocation disables this token and future
                       occurrences. Accepted runs can finish.
                     </p>
-                    <button
-                      type="button"
-                      className="button button-danger"
-                      disabled={transition.isPending}
-                      onClick={() =>
-                        transition.mutate({ trigger, action: "revoke" })
-                      }
-                    >
-                      Revoke permanently
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={() => setRevoke(null)}
-                    >
-                      Keep trigger
-                    </button>
+                    <div className="button-row">
+                      <button
+                        type="button"
+                        className="button button-danger"
+                        disabled={transition.isPending}
+                        onClick={() =>
+                          transition.mutate({ trigger, action: "revoke" })
+                        }
+                      >
+                        Revoke permanently
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => setRevoke(null)}
+                      >
+                        Keep trigger
+                      </button>
+                    </div>
                   </div>
                 )}
               </>

@@ -318,16 +318,18 @@ export function InputItemRow({
               queue after the server's safety checks.
             </span>
           </label>
-          <button
-            className="button button-secondary"
-            type="button"
-            disabled={
-              !canRelease || pending || confirmation !== inputReleaseKey(item)
-            }
-            onClick={onRelease}
-          >
-            {pending ? "Releasing…" : "Release unconsumed input"}
-          </button>
+          <div className="button-row">
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={
+                !canRelease || pending || confirmation !== inputReleaseKey(item)
+              }
+              onClick={onRelease}
+            >
+              {pending ? "Releasing…" : "Release unconsumed input"}
+            </button>
+          </div>
         </div>
       )}
     </article>

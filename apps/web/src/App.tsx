@@ -699,7 +699,7 @@ function WorkflowLibrary() {
       />
       <WorkflowPortability />
       <nav
-        className="heading-actions workflow-library-tabs"
+        className="button-row workflow-library-tabs"
         aria-label="Workflow sections"
       >
         {(

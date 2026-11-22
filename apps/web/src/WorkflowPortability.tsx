@@ -231,15 +231,6 @@ function PortabilityEditor({ source }: { source?: SavedSource }) {
         </p>
       )}
       <ErrorNotice error={error} />
-      {captured && !preview && !busy && (
-        <button
-          className="button button-secondary"
-          type="button"
-          onClick={() => void retryPreview()}
-        >
-          Retry package review
-        </button>
-      )}
       {preview && captured && (
         <ImportReview
           preview={preview}
@@ -261,13 +252,24 @@ function PortabilityEditor({ source }: { source?: SavedSource }) {
         </p>
       )}
       {captured && !busy && (
-        <button
-          className="button button-secondary"
-          type="button"
-          onClick={reset}
-        >
-          {command.current ? "Start another review" : "Clear review"}
-        </button>
+        <div className="button-row">
+          {!preview && (
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => void retryPreview()}
+            >
+              Retry package review
+            </button>
+          )}
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={reset}
+          >
+            {command.current ? "Start another review" : "Clear review"}
+          </button>
+        </div>
       )}
     </section>
   );
@@ -354,18 +356,20 @@ export function ImportReview({
         Creates an unpublished draft. Files, connections, schedules, approvals
         and run history are not imported.
       </p>
-      <button
-        className="button"
-        type="button"
-        disabled={pending || (disabled && !retry) || !importNameValid(name)}
-        onClick={onImport}
-      >
-        {pending
-          ? "Creating draft…"
-          : retry
-            ? "Retry draft import"
-            : "Import as draft"}
-      </button>
+      <div className="button-row">
+        <button
+          className="button"
+          type="button"
+          disabled={pending || (disabled && !retry) || !importNameValid(name)}
+          onClick={onImport}
+        >
+          {pending
+            ? "Creating draft…"
+            : retry
+              ? "Retry draft import"
+              : "Import as draft"}
+        </button>
+      </div>
     </div>
   );
 }

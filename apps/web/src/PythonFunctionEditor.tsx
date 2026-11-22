@@ -143,7 +143,7 @@ export function PythonFunctionEditor({
               placeholder="Generate this function from the Action’s requirements."
               readOnly
             />
-            <label>
+            <label className="checkbox-label">
               <input
                 type="checkbox"
                 checked={reviewed}

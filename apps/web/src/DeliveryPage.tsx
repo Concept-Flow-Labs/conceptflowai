@@ -227,7 +227,7 @@ function DeliveryDetail({ deliveryId }: { deliveryId: string }) {
               processing by {value.provider}.
             </span>
           </label>
-          <div className="heading-actions">
+          <div className="button-row">
             <button
               className="button"
               type="button"

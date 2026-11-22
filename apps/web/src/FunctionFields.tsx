@@ -163,56 +163,58 @@ export function SchemaEditor({
                   ))}
                 </select>
               </label>
-              <label>
-                <input
-                  type="checkbox"
+              <div className="button-row">
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    disabled={disabled}
+                    checked={
+                      Array.isArray(schema.required) &&
+                      schema.required.includes(name)
+                    }
+                    onChange={(event) =>
+                      update({
+                        ...schema,
+                        required: event.target.checked
+                          ? [
+                              ...new Set([
+                                ...(Array.isArray(schema.required)
+                                  ? schema.required
+                                  : []),
+                                name,
+                              ]),
+                            ]
+                          : (Array.isArray(schema.required)
+                              ? schema.required
+                              : []
+                            ).filter((value) => value !== name),
+                      })
+                    }
+                  />
+                  Required {name}
+                </label>
+                <button
+                  type="button"
+                  className="button button-small button-secondary"
                   disabled={disabled}
-                  checked={
-                    Array.isArray(schema.required) &&
-                    schema.required.includes(name)
-                  }
-                  onChange={(event) =>
+                  onClick={() =>
                     update({
                       ...schema,
-                      required: event.target.checked
-                        ? [
-                            ...new Set([
-                              ...(Array.isArray(schema.required)
-                                ? schema.required
-                                : []),
-                              name,
-                            ]),
-                          ]
-                        : (Array.isArray(schema.required)
-                            ? schema.required
-                            : []
-                          ).filter((value) => value !== name),
+                      properties: Object.fromEntries(
+                        Object.entries(properties).filter(
+                          ([key]) => key !== name,
+                        ),
+                      ),
+                      required: (Array.isArray(schema.required)
+                        ? schema.required
+                        : []
+                      ).filter((value) => value !== name),
                     })
                   }
-                />
-                Required {name}
-              </label>
-              <button
-                type="button"
-                className="button button-small button-secondary"
-                disabled={disabled}
-                onClick={() =>
-                  update({
-                    ...schema,
-                    properties: Object.fromEntries(
-                      Object.entries(properties).filter(
-                        ([key]) => key !== name,
-                      ),
-                    ),
-                    required: (Array.isArray(schema.required)
-                      ? schema.required
-                      : []
-                    ).filter((value) => value !== name),
-                  })
-                }
-              >
-                Remove {name}
-              </button>
+                >
+                  Remove {name}
+                </button>
+              </div>
             </div>
           ))}
           <label htmlFor={`${id}-new-name`}>
@@ -358,7 +360,7 @@ function ValueField({
     );
   if (schema.type === "null")
     return (
-      <label>
+      <label className="checkbox-label">
         <input
           type="checkbox"
           disabled={disabled}

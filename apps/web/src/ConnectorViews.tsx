@@ -171,7 +171,7 @@ export function ConnectorGrant({
       {connection.state !== "REVOKED" && (
         <>
           {["DRAFT", "PAUSED"].includes(connection.state) && (
-            <label>
+            <label className="checkbox-label">
               <input
                 type="checkbox"
                 checked={reviewed === review}
@@ -310,7 +310,7 @@ export function ConnectorEffectReview({
       </details>
       {effectPending(effect) && (
         <>
-          <label>
+          <label className="checkbox-label">
             <input
               type="checkbox"
               disabled={approvalDisabled || command.isPending}

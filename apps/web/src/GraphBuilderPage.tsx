@@ -1655,33 +1655,35 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               </div>
               <fieldset className="graph-move" disabled={graphLocked}>
                 <legend>Move step without dragging</legend>
-                {(
-                  [
-                    [-40, 0, "Left"],
-                    [40, 0, "Right"],
-                    [0, -40, "Up"],
-                    [0, 40, "Down"],
-                  ] as const
-                ).map(([x, y, label]) => (
-                  <button
-                    key={label}
-                    className="button button-small button-secondary"
-                    type="button"
-                    onClick={() =>
-                      act(() => {
-                        const position = projection.nodes.find(
-                          (node) => node.id === selected.id,
-                        )!.position;
-                        move(selected.id, {
-                          x: position.x + x,
-                          y: position.y + y,
-                        });
-                      })
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
+                <div className="button-row">
+                  {(
+                    [
+                      [-40, 0, "Left"],
+                      [40, 0, "Right"],
+                      [0, -40, "Up"],
+                      [0, 40, "Down"],
+                    ] as const
+                  ).map(([x, y, label]) => (
+                    <button
+                      key={label}
+                      className="button button-small button-secondary"
+                      type="button"
+                      onClick={() =>
+                        act(() => {
+                          const position = projection.nodes.find(
+                            (node) => node.id === selected.id,
+                          )!.position;
+                          move(selected.id, {
+                            x: position.x + x,
+                            y: position.y + y,
+                          });
+                        })
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </fieldset>
               {settingsDirty && (
                 <p className="field-help">

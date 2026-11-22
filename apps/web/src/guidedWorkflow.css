@@ -10,7 +10,7 @@
 }
 
 .guided-header {
-  grid-template-columns: minmax(0, 26rem) auto;
+  grid-template-columns: minmax(0, 26rem) minmax(0, max-content);
   align-items: end;
   justify-content: space-between;
 }
@@ -51,10 +51,18 @@
 .guided-steps {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--action-gap);
   list-style: none;
   padding: 0;
   margin: 0;
+}
+
+.guided-steps > li {
+  min-width: 0;
+}
+
+.guided-header label {
+  margin-block-start: 0.75rem;
 }
 
 .guided-node > button {
@@ -82,8 +90,8 @@
   overflow: auto;
 }
 
-.workflow-library-tabs {
-  margin-block: 1rem;
+.guided-builder .heading-actions {
+  justify-content: flex-start;
 }
 
 @media (max-width: 760px) {
@@ -97,5 +105,16 @@
     max-height: 35vh;
     overflow: auto;
     z-index: 2;
+  }
+}
+
+@media (max-width: 480px) {
+  .guided-header {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .guided-header > div {
+    width: 100%;
   }
 }

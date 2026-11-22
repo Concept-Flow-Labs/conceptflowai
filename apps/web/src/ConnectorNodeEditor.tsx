@@ -262,7 +262,7 @@ export function ConnectorNodeEditor({
                 before projection.
               </p>
               {entry && (
-                <label>
+                <label className="checkbox-label">
                   <input
                     type="checkbox"
                     checked={useAsInput}

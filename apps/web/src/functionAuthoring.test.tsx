@@ -477,6 +477,19 @@ describe("accessible function forms", () => {
     expect(html).toContain("JSON array");
     expect(html).not.toContain("<script>");
   });
+  it("groups a schema field's required checkbox and remove action", () => {
+    const html = renderToStaticMarkup(
+      <SchemaEditor
+        id="schema"
+        label="Input schema"
+        text={JSON.stringify(object({ name: { type: "string" } }))}
+        onChange={() => {}}
+      />,
+    );
+    expect(html).toMatch(
+      /<div class="button-row"><label class="checkbox-label"><input[^>]*type="checkbox"[^>]*\/>Required name<\/label><button[^>]*>Remove name<\/button><\/div>/,
+    );
+  });
   it("explains unsupported schemas without installing executable expressions", () => {
     const html = renderToStaticMarkup(
       <SchemaEditor

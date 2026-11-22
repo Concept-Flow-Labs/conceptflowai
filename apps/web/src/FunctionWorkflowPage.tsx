@@ -298,44 +298,46 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
               <pre>{inputExample(schema)}</pre>
             </details>
           )}
-        {!guided && (
+        <div className="button-row">
+          {!guided && (
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={
+                !revision.data ||
+                !permissions.canRun ||
+                (definition?.nodes.some(
+                  (node) => node.type === "python.function",
+                ) &&
+                  !capabilities.features.custom_python) ||
+                preflight.isPending ||
+                valueIssues(schema, inputs).length > 0
+              }
+              onClick={() => preflight.mutate()}
+            >
+              {preflight.isPending ? "Validating…" : "Validate before Run"}
+            </button>
+          )}
           <button
             type="button"
-            className="button button-secondary"
+            className="button"
             disabled={
-              !revision.data ||
+              (guided
+                ? !revision.data || !!valueIssues(schema, inputs).length
+                : !ready) ||
               !permissions.canRun ||
-              (definition?.nodes.some(
-                (node) => node.type === "python.function",
-              ) &&
-                !capabilities.features.custom_python) ||
-              preflight.isPending ||
-              valueIssues(schema, inputs).length > 0
+              run.isPending ||
+              preflight.isPending
             }
-            onClick={() => preflight.mutate()}
+            onClick={() => run.mutate()}
           >
-            {preflight.isPending ? "Validating…" : "Validate before Run"}
+            {run.isPending
+              ? "Starting…"
+              : guided
+                ? "Run Workflow"
+                : "Run validated version"}
           </button>
-        )}
-        <button
-          type="button"
-          className="button"
-          disabled={
-            (guided
-              ? !revision.data || !!valueIssues(schema, inputs).length
-              : !ready) ||
-            !permissions.canRun ||
-            run.isPending ||
-            preflight.isPending
-          }
-          onClick={() => run.mutate()}
-        >
-          {run.isPending
-            ? "Starting…"
-            : guided
-              ? "Run Workflow"
-              : "Run validated version"}
-        </button>
+        </div>
         <ErrorNotice error={preflight.error || run.error} />
         {preflight.data?.key === key && (
           <>
