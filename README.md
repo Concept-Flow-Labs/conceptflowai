@@ -138,6 +138,7 @@ endpoint and models. Restart with `conceptflowai start` to apply the changes.
 | **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
 | No AI provider appears in **Settings** | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false`. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
+| **Generate code** reports `PYTHON_GENERATION_INVALID` | Retry **Generate code** on the same Action. If generation still fails, clarify what the Action should receive from the preceding step and what it should return. |
 | AI generation says the planning worker could not verify the request | Retry from the saved draft. If the contributor stack was running while you updated the code, run `./infra/compose/dev.sh restart planning`. If the update includes a database migration, first run `./infra/compose/dev.sh up-python --no-build` to apply it using existing images. |
 
 This release supports single-user local workflows with steps connected in a

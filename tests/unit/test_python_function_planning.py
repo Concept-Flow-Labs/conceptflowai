@@ -20,6 +20,7 @@ from conceptflowai.planning.functions import (
     DIRECT_FUNCTION_VERSION,
     FUNCTION_PROMPT_VERSION,
     FUNCTION_REVIEW_VERSION,
+    GUIDED_FUNCTION_V2,
     GUIDED_FUNCTION_VERSION,
     LEGACY_REQUIREMENTS_VERSION,
     LEGACY_REVIEW_VERSION,
@@ -105,6 +106,21 @@ def state_with_function() -> Any:
         prompt="Increment the declared integer field.",
     )
     return state
+
+
+def connect_upstream(state: Any, output_schema: dict[str, Any]) -> dict[str, Any]:
+    upstream: dict[str, Any] = copy.deepcopy(state.current["nodes"][0])
+    upstream["id"] = "upstream"
+    upstream["config"]["output_schema"] = output_schema
+    state.current["entry_node_id"] = upstream["id"]
+    state.current["nodes"].insert(0, upstream)
+    state.current["nodes"][1]["inputs"]["value"] = {
+        "source": "node",
+        "node_id": upstream["id"],
+        "pointer": "/value",
+    }
+    state.current["edges"] = [{"from": "upstream", "to": "code", "port": "success"}]
+    return upstream
 
 
 def proposed(state: Any, candidate: dict[str, Any] = CANDIDATE) -> tuple[dict[str, Any], Any]:
@@ -571,8 +587,34 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
     )
 
 
-def test_worker_repairs_schema_question_into_function_proposal() -> None:
+@pytest.mark.parametrize("failure", ["schema_question", "scalar_signature"])
+def test_worker_repairs_invalid_function_proposal(failure: str) -> None:
     state = state_with_function()
+    valid = CANDIDATE
+    expected_error, expected_issue, expected_path = (
+        "ACTION_PROPOSAL_REQUIRED",
+        "ACTION_PROPOSAL_REQUIRED",
+        "/",
+    )
+    if failure == "scalar_signature":
+        connect_upstream(state, {"type": "string"})
+        state.value = state.value.model_copy(
+            update={
+                "purpose": "guided_python_function",
+                "prompt": "Count the characters in the previous step's text.",
+            }
+        )
+        valid = {
+            "source": "def main(inputs):\n    return len(inputs)\n",
+            "input_schema": {"type": "string"},
+            "output_schema": {"type": "integer"},
+            "label": "Count characters",
+        }
+        expected_error, expected_issue, expected_path = (
+            "PYTHON_GENERATION_INVALID",
+            "PYTHON_SIGNATURE_INVALID",
+            "/source/line/1/column/1",
+        )
     submission = submit(state, state.value)
     payload = submission.input_payload
     job = cast(
@@ -591,17 +633,29 @@ def test_worker_repairs_schema_question_into_function_proposal() -> None:
     jobs.heartbeat.return_value = jobs.mark_dispatched.return_value = True
     provider = MagicMock()
     provider.capabilities.native_streaming = False
-    question = envelope(None, mode="patch", token=state.token)
-    question.update(
-        kind="clarification",
-        proposed_change=None,
-        questions=[
-            {"id": "input", "label": "What is the input schema?", "choices": [], "required": True}
-        ],
-    )
+    if failure == "scalar_signature":
+        invalid = envelope(
+            {**valid, "source": "def main(text):\n    return len(text)\n"},
+            mode="patch",
+            token=state.token,
+        )
+    else:
+        invalid = envelope(None, mode="patch", token=state.token)
+        invalid.update(
+            kind="clarification",
+            proposed_change=None,
+            questions=[
+                {
+                    "id": "input",
+                    "label": "What is the input schema?",
+                    "choices": [],
+                    "required": True,
+                }
+            ],
+        )
     provider.generate.side_effect = [
         ModelReply(json.dumps(candidate), Usage(10, 10, 20), "fixture", submission.model)
-        for candidate in (question, envelope(CANDIDATE, mode="patch", token=state.token))
+        for candidate in (invalid, envelope(valid, mode="patch", token=state.token))
     ]
     settings = SimpleNamespace(
         **vars(state.service.settings), planning_lease_seconds=90, planning_heartbeat_seconds=5
@@ -613,19 +667,24 @@ def test_worker_repairs_schema_question_into_function_proposal() -> None:
     assert worker.once()
     jobs.complete.assert_not_called()
     args, retry = jobs.fail.call_args
-    assert args == (job.id, claim.lease_token, "ACTION_PROPOSAL_REQUIRED")
+    assert args == (job.id, claim.lease_token, expected_error)
     assert retry["retryable"] is True
     jobs.claim.return_value = replace(claim, checkpoint=retry["checkpoint"], lease_epoch=2)
 
     assert worker.once()
     repair = provider.generate.call_args.args[0]
     assert json.loads(repair.messages[-1].content) == {
-        "issues": [{"code": "ACTION_PROPOSAL_REQUIRED", "path": "/"}]
+        "issues": [{"code": expected_issue, "path": expected_path}]
     }
     completed = jobs.complete.call_args.args
     assert completed[2] == "PROPOSAL" and not completed[3]["questions"]
     changes = completed[3]["proposal"]["operations"][0]["changes"]
-    assert changes == {**GENERATED_CONFIG, "approved_source_hash": ""}
+    assert changes == {key: value for key, value in valid.items() if key != "label"} | {
+        "approved_source_hash": ""
+    }
+    if failure == "scalar_signature":
+        assert "def main(inputs):" in repair.instructions
+        assert json.loads(repair.messages[0].content)["connections"]["input"] == {"type": "string"}
 
 
 @pytest.mark.parametrize(
@@ -949,29 +1008,26 @@ def test_guided_requirements_retries_implementation_questions(
     assert compile_function_candidate(json.dumps(reply), legacy).kind == "clarification"
 
 
-def test_later_action_uses_the_upstream_output_when_generating_code() -> None:
+@pytest.mark.parametrize("version", [GUIDED_FUNCTION_V2, GUIDED_FUNCTION_VERSION])
+def test_later_action_uses_the_upstream_output_when_generating_code(version: str) -> None:
     state = state_with_function()
-    upstream = copy.deepcopy(state.current["nodes"][0])
-    upstream["id"] = "upstream"
-    state.current["entry_node_id"] = upstream["id"]
-    state.current["nodes"].insert(0, upstream)
-    state.current["nodes"][1]["inputs"]["value"] = {
-        "source": "node",
-        "node_id": upstream["id"],
-        "pointer": "/value",
-    }
-    state.current["edges"] = [{"from": "upstream", "to": "code", "port": "success"}]
+    upstream = connect_upstream(state, SCHEMA)
     state.value = state.value.model_copy(update={"purpose": "python_requirements"})
     requirements = submit(state, state.value).input_payload
     wire = request_for(requirements, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
     assert json.loads(wire.messages[0].content)["receives_previous_step_output"] is True
     assert "input_schema" not in wire.messages[0].content
     state.value = state.value.model_copy(update={"purpose": "guided_python_function"})
-    payload, result = proposed(state)
+    payload = submit(state, state.value).input_payload
+    payload["function_prompt_version"] = version
+    result = compile_function_candidate(
+        json.dumps(envelope(CANDIDATE, mode="patch", token=state.token)), payload
+    )
     wire = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
     packet = json.loads(wire.messages[0].content)
     assert packet["connections"]["input"] == upstream["config"]["output_schema"]
     assert "output_schema" not in packet
+    assert ("def main(inputs):" in wire.instructions) == (version == GUIDED_FUNCTION_VERSION)
     assert result.proposal is not None
     assert result.proposal.definition["nodes"][0] == upstream
     assert result.proposal.definition["nodes"][1]["config"]["input_schema"] == SCHEMA

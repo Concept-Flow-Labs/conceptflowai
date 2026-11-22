@@ -25,8 +25,8 @@ from conceptflowai.planning.domain import (
 )
 from conceptflowai.planning.environment import API_CREDENTIAL_MARKER
 from conceptflowai.planning.functions import (
+    BATCH_GUIDED_FUNCTION_VERSIONS,
     FUNCTION_REVIEW_VERSIONS,
-    GUIDED_FUNCTION_VERSION,
     REQUIREMENTS_PROMPT_VERSION,
     captured_function,
     compile_function_candidate,
@@ -237,7 +237,8 @@ class PlanningWorker:
             # Guided Actions display the validated result after generation.
             if (
                 function_job
-                and version not in {REQUIREMENTS_PROMPT_VERSION, GUIDED_FUNCTION_VERSION}
+                and version != REQUIREMENTS_PROMPT_VERSION
+                and version not in BATCH_GUIDED_FUNCTION_VERSIONS
                 and provider.capabilities.native_streaming
             ):
                 chunks: list[str] = []

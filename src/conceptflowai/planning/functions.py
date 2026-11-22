@@ -50,7 +50,8 @@ FUNCTION_PROMPT_VERSION = "python-function-generator-v5"
 LEGACY_REQUIREMENTS_VERSION = "python-function-requirements-v1"
 REQUIREMENTS_PROMPT_VERSION = "python-function-requirements-v2"
 LEGACY_GUIDED_FUNCTION_VERSION = "python-guided-function-v1"
-GUIDED_FUNCTION_VERSION = "python-guided-function-v2"
+GUIDED_FUNCTION_V2 = "python-guided-function-v2"
+GUIDED_FUNCTION_VERSION = "python-guided-function-v3"
 MAX_ACTION_LABEL_LENGTH = 80
 _IMPLEMENTATION_QUESTION = re.compile(
     r"\b(?:schemas?|(?:field|key|property|variable)\s+names?|"
@@ -147,7 +148,8 @@ or guessing intended behavior, use kind=unsupported with concrete blockers and n
 """
 
 REQUIREMENTS_VERSIONS = {LEGACY_REQUIREMENTS_VERSION, REQUIREMENTS_PROMPT_VERSION}
-GUIDED_FUNCTION_VERSIONS = {LEGACY_GUIDED_FUNCTION_VERSION, GUIDED_FUNCTION_VERSION}
+BATCH_GUIDED_FUNCTION_VERSIONS = {GUIDED_FUNCTION_V2, GUIDED_FUNCTION_VERSION}
+GUIDED_FUNCTION_VERSIONS = {LEGACY_GUIDED_FUNCTION_VERSION, *BATCH_GUIDED_FUNCTION_VERSIONS}
 NAMED_FUNCTION_VERSIONS = {
     FUNCTION_PROMPT_VERSION,
     FUNCTION_REVIEW_VERSION,
@@ -181,6 +183,19 @@ as-is. Preserve types, values, units, and meaning when resolving connection issu
 Return an explicit blocker for a connection that needs an unconfirmed value conversion.
 """
 )
+
+GUIDED_FUNCTION_V2_INSTRUCTIONS = (
+    LEGACY_GUIDED_FUNCTION_INSTRUCTIONS
+    + """
+Make the technical choices yourself. For a new Action attached to an earlier step, start
+with that step's actual declared output in connections.input and make this Action accept it.
+Read its existing keys and value types. Infer this Action's output independently from the
+confirmed behavior. A later connected Action can consume that output. If an existing consumer
+has a declared input, make this Action's output compatible with it. Preserve connected values,
+units and meaning. Ask no questions about schema or names.
+"""
+)
+
 
 FUNCTION_INSTRUCTION_VERSIONS = {
     LEGACY_REQUIREMENTS_VERSION: """Clarify the requirements for one workflow Action.
@@ -223,14 +238,13 @@ Never write code. Return schema version 1.0 and proposed_change=null in every ca
     )
     + ACTION_LABEL_INSTRUCTIONS,
     LEGACY_GUIDED_FUNCTION_VERSION: LEGACY_GUIDED_FUNCTION_INSTRUCTIONS,
-    GUIDED_FUNCTION_VERSION: LEGACY_GUIDED_FUNCTION_INSTRUCTIONS
+    GUIDED_FUNCTION_V2: GUIDED_FUNCTION_V2_INSTRUCTIONS,
+    GUIDED_FUNCTION_VERSION: GUIDED_FUNCTION_V2_INSTRUCTIONS
     + """
-Make the technical choices yourself. For a new Action attached to an earlier step, start
-with that step's actual declared output in connections.input and make this Action accept it.
-Read its existing keys and value types. Infer this Action's output independently from the
-confirmed behavior. A later connected Action can consume that output. If an existing consumer
-has a declared input, make this Action's output compatible with it. Preserve connected values,
-units and meaning. Ask no questions about schema or names.
+For a scalar or array, define def main(inputs): with one positional parameter literally named
+inputs and no default or other parameters. The runtime passes the whole value into inputs.
+If repairing PYTHON_SIGNATURE_INVALID for one of these inputs, fix the parameter name and its
+references in the function body. Keep the input schema compatible with the upstream value.
 """,
     FUNCTION_REVIEW_VERSION: REVIEW_INSTRUCTIONS.replace(
         '{"source":"reviewed Python source"}',
@@ -475,7 +489,7 @@ def function_request(
                 "review_source" if review else "prompt"
             ]
         }
-        if version != GUIDED_FUNCTION_VERSION:
+        if version not in BATCH_GUIDED_FUNCTION_VERSIONS:
             packet.update(
                 input_schema=captured["input_schema"], output_schema=captured["output_schema"]
             )
@@ -604,9 +618,9 @@ def compile_function_candidate(text: str, payload: dict[str, Any]) -> PlanningRe
         issues = source_issues(
             proposed["source"], proposed.get("input_schema", captured["input_schema"])
         )
-        if issues and review:
+        if issues:
             raise PlanningCompileError(
-                "PYTHON_REVIEW_INVALID",
+                "PYTHON_REVIEW_INVALID" if review else "PYTHON_GENERATION_INVALID",
                 tuple(
                     ValidationIssue(
                         issue["code"],
@@ -616,8 +630,6 @@ def compile_function_candidate(text: str, payload: dict[str, Any]) -> PlanningRe
                     for issue in issues
                 ),
             )
-        if issues:
-            raise ValueError
         guided = version in GUIDED_FUNCTION_VERSIONS
         if "connections" in payload and not guided:
             _check_connection_schemas(
