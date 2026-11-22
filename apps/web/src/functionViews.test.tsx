@@ -43,6 +43,7 @@ function render(
   kind: "workflow" | "inspector" | "card",
   archived = false,
   providers: PlanningProvider[] = [],
+  saveDraft?: () => Promise<string>,
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -91,7 +92,8 @@ function render(
             node={definition.nodes[0]}
             workflowId="workflow"
             draftToken="draft-token"
-            saved
+            saved={!saveDraft}
+            saveDraft={saveDraft}
             disabled={false}
             onGeneratedApply={async () => {}}
           />
@@ -163,6 +165,14 @@ describe("function authoring and admission views", () => {
     expect(html).toContain('<option value="standard" selected="">');
     expect(html).toMatch(/<input type="checkbox"\/>Allow this provider/);
     expect(html).toMatch(/disabled="">Generate source proposal/);
+  });
+  it("offers to save a new function before generation and displays the schemas for consent", () => {
+    context.capabilities.features.ai_planning = true;
+    const html = render("card", false, [provider], async () => "saved-token");
+    expect(html).toContain("Save draft and generate source");
+    expect(html).toContain("Review function schemas");
+    expect(html).toContain("Reset AI options");
+    expect(html).toMatch(/disabled="">Save draft and generate source/);
   });
   it("explains an empty workspace policy and disables the provider selection", () => {
     context.capabilities.features.ai_planning = true;

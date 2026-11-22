@@ -50,6 +50,7 @@ export function FunctionGeneration({
   workflowId,
   draftToken,
   saved,
+  saveDraft,
   disabled,
   onGeneratedApply,
 }: {
@@ -57,6 +58,7 @@ export function FunctionGeneration({
   workflowId: string;
   draftToken: string;
   saved: boolean;
+  saveDraft?: () => Promise<string>;
   disabled: boolean;
   onGeneratedApply: () => Promise<void>;
 }) {
@@ -113,7 +115,7 @@ export function FunctionGeneration({
   }, [displayedJobId]);
   const generate = useMutation({
     mutationFn: async () => {
-      if (!saved || !provider || !model || !prompt.trim())
+      if ((!saved && !saveDraft) || !provider || !model || !prompt.trim())
         throw new Error(
           "Save this function and choose a model before generation.",
         );
@@ -122,10 +124,13 @@ export function FunctionGeneration({
           "Review the exact generation context and allow external processing.",
         );
       const isCurrent = capture();
+      const token = saveDraft ? await saveDraft() : draftToken;
+      if (!isCurrent())
+        throw new Error("Open this function again to generate source.");
       const body = functionGenerationCommand({
         nodeId: node.id,
         workflowId,
-        draftToken,
+        draftToken: token,
         provider: provider.id,
         model: model.id,
         prompt,
@@ -320,9 +325,10 @@ export function FunctionGeneration({
         disabled={disabled}
         onChange={(event) => setPrompt(event.target.value)}
       />
-      {!saved && (
+      {!saved && !saveDraft && (
         <p className="field-help">
-          Apply any step settings and save the draft to generate code.
+          Apply or revert pending step settings and resolve any draft errors to
+          generate code.
         </p>
       )}
       <label>
@@ -374,12 +380,12 @@ export function FunctionGeneration({
         </select>
       </label>
       <p className="field-help">
-        Only this description and the saved function's declared schemas are
-        sent. Save changes first. Generated code is a proposal requiring review.
+        Only this description and the function’s displayed schemas are sent.
+        Generated code is a proposal requiring review.
       </p>
-      {saved && (
+      {(saved || saveDraft) && (
         <details>
-          <summary>Review saved schemas</summary>
+          <summary>Review function schemas</summary>
           <strong>Input schema</strong>
           <pre>{JSON.stringify(node.config.input_schema, null, 2)}</pre>
           <strong>Output schema</strong>
@@ -396,7 +402,7 @@ export function FunctionGeneration({
               setConsent(event.target.checked ? contextKey : "")
             }
           />
-          Allow this provider to process the displayed description and saved
+          Allow this provider to process the displayed description and function
           schemas.
         </label>
       )}
@@ -405,7 +411,7 @@ export function FunctionGeneration({
         className="button button-secondary"
         disabled={
           disabled ||
-          !saved ||
+          (!saved && !saveDraft) ||
           !provider ||
           !model ||
           !prompt.trim() ||
@@ -417,7 +423,24 @@ export function FunctionGeneration({
         }
         onClick={() => generate.mutate()}
       >
-        Generate source proposal
+        {saveDraft
+          ? "Save draft and generate source"
+          : "Generate source proposal"}
+      </button>
+      <button
+        type="button"
+        className="button button-small button-secondary"
+        disabled={
+          disabled ||
+          generate.isPending ||
+          !(selection.provider || selection.model || consent)
+        }
+        onClick={() => {
+          setSelection({ provider: "", model: "" });
+          setConsent("");
+        }}
+      >
+        Reset AI options
       </button>
       {!capabilities.features.ai_planning && (
         <p className="field-help">

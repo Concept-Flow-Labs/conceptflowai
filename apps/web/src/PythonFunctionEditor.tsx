@@ -204,7 +204,8 @@ export function PythonFunctionEditor({
         </button>
         {!saved && (
           <p className="field-help">
-            Save the node before testing or generating code.
+            Save the draft before testing. You can save and generate from AI
+            instructions.
           </p>
         )}
         <ErrorNotice error={test.error} />

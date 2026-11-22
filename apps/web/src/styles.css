@@ -1527,7 +1527,7 @@ tbody tr:last-child td {
   padding: 0;
   border: 1px solid var(--control-border);
   border-radius: var(--radius);
-  background: var(--rail);
+  background: #091923;
   box-shadow: 0 3px 12px #172b3612;
 }
 .graph-canvas .react-flow__node.selected {
@@ -1545,14 +1545,14 @@ tbody tr:last-child td {
   position: relative;
   padding: 0.625rem;
   min-height: 118px;
-  color: var(--surface-soft);
+  color: #fff;
 }
 .graph-canvas .react-flow__node:has(.graph-generation[open]) {
   width: 340px;
 }
 .graph-generation {
   margin-top: 0.5rem;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
 }
 .graph-generation > summary {
   --focus: var(--accent);
@@ -1587,16 +1587,34 @@ tbody tr:last-child td {
   margin: 0;
   padding: 0.5rem;
   border-radius: var(--radius);
-  background: var(--rail);
-  color: var(--surface-soft);
-  font-size: 0.75rem;
+  background: #091923;
+  color: #fff;
+  font-size: 0.71875rem;
   line-height: 1.5;
 }
 .graph-step > strong {
   display: block;
   margin: 0.25rem 0 0.375rem;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   line-height: 1.35;
+}
+.graph-step-remove {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: #fff;
+  font-size: 1.125rem;
+  line-height: 1;
+  --focus: var(--accent);
+}
+.graph-step-remove:hover:not(:disabled) {
+  background: var(--rail-active);
 }
 .graph-step-type {
   font-size: 0.75rem;
@@ -1605,7 +1623,7 @@ tbody tr:last-child td {
 }
 .graph-step-warning {
   position: absolute;
-  right: 0.75rem;
+  right: 2rem;
   top: 0.625rem;
   font-size: 0.75rem;
   color: var(--warning-bg);
@@ -1615,7 +1633,7 @@ tbody tr:last-child td {
   grid-template-columns: 1fr 1fr;
   gap: 0.5rem;
   font-size: 0.75rem;
-  color: var(--rail-muted);
+  color: #e2edf4;
 }
 .graph-port {
   display: flex;

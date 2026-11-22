@@ -90,8 +90,12 @@ library, or open **AI instructions** inside a **Python function** canvas item, t
 choose the provider you want for each request. Manual workflows work without
 an AI key. [All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
 
-To generate a function, enter its instructions in the item, save the draft, and
-choose **Generate source proposal**. For external providers, review the schemas
+Use the **×** on a canvas item to remove the step. **Revert unsaved changes**
+restores the saved draft, including removed steps and their connections.
+
+To generate a function, enter its instructions in the item and choose **Save
+draft and generate source** or, for a saved draft, **Generate source proposal**.
+**Reset AI options** restores the default provider and model and clears consent. For external providers, review the schemas
 and allow processing first. The dark code preview in the canvas item follows
 the newest lines as Python source arrives. Providers that return one complete
 response show the code at completion. Review the

@@ -76,7 +76,7 @@ import { draftNeedsReload } from "./queryPolicy";
 import { ErrorNotice, Loading, PageHeading, Status } from "./ui";
 
 type CanvasNode = Node<
-  GraphNodeData & { generation?: ReactNode },
+  GraphNodeData & { generation?: ReactNode; onRemove?: () => void },
   "workflowStep"
 >;
 interface EditableDraft {
@@ -140,6 +140,20 @@ function editable(result: Versioned<Draft>): EditableDraft {
 function StepNode({ data, isConnectable }: NodeProps<CanvasNode>) {
   return (
     <div className="graph-step">
+      <button
+        type="button"
+        className="graph-step-remove nodrag nopan"
+        aria-label={`Remove ${data.label}`}
+        title={`Remove ${data.label}`}
+        disabled={!data.onRemove}
+        onKeyDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          data.onRemove?.();
+        }}
+      >
+        ×
+      </button>
       <span className="graph-step-type">
         {palette[data.type as InstalledNodeType]?.icon ?? "STEP"}
       </span>
@@ -207,6 +221,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   }, []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  const [resetVersion, setResetVersion] = useState(0);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [localError, setLocalError] = useState<unknown>(null);
   const [sourceId, setSourceId] = useState("");
@@ -330,6 +345,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     type: "workflowStep",
     data: {
       ...node.data,
+      onRemove: graphLocked ? undefined : () => removeStep(node.id),
       generation: node.data.type === "python.function" && editing && (
         <details
           id={`ai-instructions-${node.id}`}
@@ -343,6 +359,11 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             workflowId={workflowId}
             draftToken={draft.data?.value.draft_edit_token ?? ""}
             saved={!dirty && !settingsDirty}
+            saveDraft={
+              dirty && pending.patch && !graphLocked
+                ? async () => (await save.mutateAsync()).value.draft_edit_token
+                : undefined
+            }
             disabled={graphLocked}
             onGeneratedApply={async () => {
               await reload();
@@ -350,15 +371,6 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               setPanel("settings");
             }}
           />
-          {dirty && (
-            <button
-              className="button button-secondary"
-              disabled={graphLocked || !pending.patch}
-              onClick={() => save.mutate()}
-            >
-              Save draft
-            </button>
-          )}
         </details>
       ),
     },
@@ -405,6 +417,14 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     setSelectedId(id);
     setSelectedEdge(null);
     if (id && showSettings) setPanel("settings");
+  }
+  function removeStep(id: string) {
+    if (!editing || graphLocked) return;
+    act(() => {
+      commit(removeNodeOperations(editing.value, id));
+      if (id === selectedId) setSelectedId(null);
+      setSelectedEdge(null);
+    });
   }
   function move(id: string, position: { x: number; y: number }) {
     if (!editing || graphLocked) return;
@@ -563,6 +583,27 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                     : "DRAFT_SAVED"
               }
             />
+            <button
+              className="button button-secondary"
+              disabled={
+                save.isPending ||
+                publish.isPending ||
+                (!dirty && !settingsDirty)
+              }
+              onClick={() => {
+                if (!draft.data) return;
+                replaceEditing(editable(draft.data));
+                setSettingsDirty(false);
+                setResetVersion((version) => version + 1);
+                setSelectedId(null);
+                setSelectedEdge(null);
+                setLocalError(null);
+                save.reset();
+                publish.reset();
+              }}
+            >
+              Revert unsaved changes
+            </button>
             <button
               className="button"
               disabled={locked || settingsDirty || !dirty || !pending.patch}
@@ -880,7 +921,11 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             </p>
           </div>
         </section>
-        <aside className="graph-inspector panel" aria-label="Step settings">
+        <aside
+          key={resetVersion}
+          className="graph-inspector panel"
+          aria-label="Step settings"
+        >
           <p className="eyebrow">INSPECT AND CONFIGURE</p>
           {selected ? (
             <>
@@ -1048,12 +1093,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                   type="button"
                   className="button button-small button-danger"
                   disabled={graphLocked}
-                  onClick={() =>
-                    act(() => {
-                      commit(removeNodeOperations(editing.value, selected.id));
-                      setSelectedId(null);
-                    })
-                  }
+                  onClick={() => removeStep(selected.id)}
                 >
                   Delete step
                 </button>
