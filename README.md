@@ -51,6 +51,10 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
    version and start the run. The run page shows each step’s status and the
    workflow’s result.
 
+Choose **Full screen** in the builder to give the canvas more room. Open the
+step palette, settings, connections or draft validation as floating panels.
+Choose **Exit full screen** or press **Esc** to return to the standard layout.
+
 To edit an existing workflow, open **Workflows** and choose **Edit draft** on
 its card. Change a step or open **Workflow details** to edit the name and
 description, then choose **Save draft**. Publish when you want runs to use a

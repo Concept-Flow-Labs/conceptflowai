@@ -5,9 +5,25 @@ import { PublishedExecutionNotice, ReportSettings } from "./ReportSettings";
 import { AttemptHistoryContent, MetricResults } from "./RunPage";
 
 import { GraphStepList } from "./GraphBuilderPage";
+import { GraphFullscreenTools } from "./GraphFullscreenTools";
 import { createNode } from "./graph";
 
 describe("graph inspection", () => {
+  it.each([null, "palette", "steps", "settings", "draft"] as const)(
+    "exposes the floating canvas controls and their expanded state for %s",
+    (active) => {
+      const html = renderToStaticMarkup(
+        <GraphFullscreenTools active={active} onToggle={vi.fn()} />,
+      );
+      expect(html).toContain('role="group" aria-label="Canvas tools"');
+      for (const tool of ["palette", "steps", "settings", "draft"]) {
+        expect(html).toContain(
+          `aria-controls="graph-panel-${tool}" aria-expanded="${active === tool}"`,
+        );
+      }
+    },
+  );
+
   it.each([true, false])(
     "shows actionable step controls when editing is %s",
     (canEdit) => {

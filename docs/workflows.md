@@ -31,6 +31,15 @@ connection selectors and move buttons throughout the editor.
 On smaller screens, switch between **Canvas**, **Step list** and **Step settings**.
 On desktop, the settings panel scrolls independently.
 
+Choose **Full screen** to expand the canvas. The toolbar keeps **Save draft**
+and **Revert changes** available. Use **Add steps**, **Step list**, **Settings**
+or **Draft** to open a floating panel. Select its button again to close it.
+**Step list** includes connection controls. **Draft** includes validation,
+**Workflow details** and publishing. Choose **Exit full screen** or press **Esc**
+to return to the standard editor. Draft edits and the canvas zoom carry across
+both views. If the browser blocks native full screen, the editor fills the
+browser viewport.
+
 ## Edit an existing workflow
 
 1. Open **Workflows**, find the workflow, and choose **Edit draft** on its card.

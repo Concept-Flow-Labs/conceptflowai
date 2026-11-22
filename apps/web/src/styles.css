@@ -1369,6 +1369,14 @@ tbody tr:last-child td {
 .graph-builder .page-heading {
   margin-bottom: 0.5rem;
 }
+.graph-fullscreen-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
 .draft-details {
   margin-bottom: 0.5rem;
 }
@@ -1815,6 +1823,180 @@ tbody tr:last-child td {
 }
 .graph-accessible-list button[aria-pressed="true"] strong {
   color: var(--primary);
+}
+
+/* Give floating panels their own scroll area over the full-size canvas. */
+html:has(.graph-builder-fullscreen) {
+  overflow: hidden;
+}
+body:has(.graph-builder-fullscreen)
+  :is(
+    .skip-link,
+    .app-shell > .sidebar,
+    .app-content > .topbar,
+    .app-footer,
+    .main-content > :not(.graph-builder)
+  ) {
+  visibility: hidden;
+}
+.graph-builder-fullscreen {
+  --graph-panel-gap: 0.75rem;
+  position: fixed;
+  z-index: 101;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--surface-soft);
+}
+.graph-builder-fullscreen .page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 1rem;
+  margin: 0;
+  padding: 0.5rem var(--graph-panel-gap);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.graph-builder-fullscreen .page-heading h1 {
+  overflow: hidden;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-builder-fullscreen .page-heading .heading-actions {
+  margin: 0;
+  justify-content: flex-start;
+}
+.graph-builder-fullscreen
+  :is(
+    .breadcrumb,
+    .page-heading .eyebrow,
+    .page-description,
+    .graph-canvas-help,
+    [hidden]
+  ) {
+  display: none;
+}
+.graph-builder-fullscreen .graph-draft-notices {
+  grid-row: 2;
+  max-height: min(22dvh, 12rem);
+  overflow: auto;
+}
+.graph-builder-fullscreen .graph-draft-notices:not(:empty) {
+  padding-inline: var(--graph-panel-gap);
+}
+.graph-fullscreen-tools {
+  grid-row: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0.375rem var(--graph-panel-gap);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.graph-fullscreen-tools button[aria-expanded="true"] {
+  border-color: var(--primary);
+  background: var(--selection);
+  color: var(--primary-hover);
+}
+.graph-builder-fullscreen
+  :is(.graph-builder-grid, .graph-palette, .graph-validation) {
+  grid-row: 4;
+  grid-column: 1;
+}
+.graph-builder-fullscreen .graph-builder-grid {
+  position: relative;
+  display: block;
+}
+.graph-builder-fullscreen .graph-workspace {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.graph-builder-fullscreen :is(.graph-canvas-view, .graph-canvas) {
+  height: 100%;
+}
+.graph-builder-fullscreen .graph-canvas {
+  isolation: isolate;
+}
+.graph-builder-fullscreen
+  :is(.graph-palette, .graph-step-tools, .graph-inspector, .graph-validation) {
+  z-index: 1;
+  width: min(24rem, calc(100% - 2 * var(--graph-panel-gap)));
+  max-height: calc(100% - 4.25rem);
+  margin: var(--graph-panel-gap);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 6px 24px rgb(23 43 54 / 16%);
+}
+.graph-builder-fullscreen :is(.graph-palette, .graph-validation) {
+  align-self: start;
+}
+.graph-builder-fullscreen .graph-palette {
+  width: min(18rem, calc(100% - 2 * var(--graph-panel-gap)));
+  align-content: start;
+  margin-bottom: var(--graph-panel-gap);
+}
+.graph-builder-fullscreen :is(.graph-palette-items, .graph-connect-row) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.graph-builder-fullscreen :is(.graph-step-tools, .graph-inspector) {
+  position: absolute;
+  top: 0;
+}
+.graph-builder-fullscreen .graph-step-tools {
+  left: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.graph-builder-fullscreen .graph-inspector {
+  right: 0;
+}
+.graph-builder-fullscreen .graph-validation {
+  justify-self: end;
+}
+
+@media (max-width: 760px) {
+  .graph-builder-fullscreen .page-heading {
+    position: relative;
+  }
+  .graph-builder-fullscreen .page-heading > div:first-child {
+    flex-basis: 100%;
+    min-height: 26px;
+    padding-right: 9rem;
+  }
+  .graph-builder-fullscreen .page-heading .status {
+    position: absolute;
+    top: 0.5rem;
+    right: var(--graph-panel-gap);
+  }
+  .graph-builder-fullscreen
+    :is(.page-heading .heading-actions, .graph-fullscreen-tools)
+    .button {
+    padding-inline: 0.5rem;
+  }
+  .graph-builder-fullscreen
+    :is(
+      .graph-palette,
+      .graph-step-tools,
+      .graph-inspector,
+      .graph-validation
+    ) {
+    top: auto;
+    bottom: 3.25rem;
+    align-self: end;
+    width: calc(100% - 2 * var(--graph-panel-gap));
+    max-height: min(56%, calc(100% - 4.25rem));
+  }
+  .graph-builder-fullscreen :is(.graph-palette, .graph-validation) {
+    margin-bottom: 4rem;
+  }
 }
 
 /* Planning and effect approvals keep every review and consent visible. */

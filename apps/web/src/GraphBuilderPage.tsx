@@ -75,6 +75,7 @@ import {
 } from "./graphCommands";
 import { draftNeedsReload } from "./queryPolicy";
 import { ErrorNotice, Loading, PageHeading, Status } from "./ui";
+import { GraphFullscreenTools, type GraphTool } from "./GraphFullscreenTools";
 
 type CanvasNode = Node<
   GraphNodeData & { generation?: ReactNode; onRemove?: () => void },
@@ -228,9 +229,99 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const [sourceId, setSourceId] = useState("");
   const [targetId, setTargetId] = useState("");
   const [panel, setPanel] = useState<"canvas" | "steps" | "settings">("canvas");
+  const [fullscreen, setFullscreen] = useState(false);
+  const [floatingTool, setFloatingTool] = useState<GraphTool | null>(null);
+  const builderRef = useRef<HTMLDivElement>(null);
+  const fullscreenButton = useRef<HTMLButtonElement>(null);
+  const stepsVisible = fullscreen
+    ? floatingTool === "steps"
+    : panel === "steps";
   const [flow, setFlow] = useState<ReactFlowInstance<CanvasNode, Edge> | null>(
     null,
   );
+  const leaveFullscreen = useCallback(() => {
+    setFullscreen(false);
+    fullscreenButton.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (!fullscreen) return;
+    function syncFullscreen(event: Event) {
+      if (
+        event.target === builderRef.current &&
+        document.fullscreenElement !== builderRef.current
+      )
+        leaveFullscreen();
+    }
+    function escapeFullscreen(event: KeyboardEvent) {
+      if (event.key === "Escape" && !document.fullscreenElement) {
+        event.preventDefault();
+        leaveFullscreen();
+      }
+    }
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    document.addEventListener("keydown", escapeFullscreen, true);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+      document.removeEventListener("keydown", escapeFullscreen, true);
+    };
+  }, [fullscreen, leaveFullscreen]);
+
+  async function toggleFullscreen() {
+    const builder = builderRef.current;
+    if (!builder) return;
+    if (fullscreen) {
+      if (document.fullscreenElement === builder) {
+        try {
+          await document.exitFullscreen();
+        } catch {
+          if (document.fullscreenElement === builder) return;
+        }
+      }
+      leaveFullscreen();
+      return;
+    }
+    if (document.fullscreenEnabled && !document.fullscreenElement) {
+      try {
+        await builder.requestFullscreen();
+      } catch {
+        // Expand within the browser viewport when native fullscreen is denied.
+      }
+    }
+    if (builder.isConnected) {
+      setFloatingTool(null);
+      setFullscreen(true);
+      fullscreenButton.current?.focus({ preventScroll: true });
+    }
+  }
+
+  function showPanel(view: "canvas" | "settings") {
+    const nextTool = view === "canvas" ? null : view;
+    if (
+      fullscreen &&
+      floatingTool &&
+      floatingTool !== nextTool &&
+      document
+        .getElementById(`graph-panel-${floatingTool}`)
+        ?.contains(document.activeElement)
+    )
+      document
+        .getElementById(`graph-tool-${nextTool ?? floatingTool}`)
+        ?.focus();
+    setPanel(view);
+    setFloatingTool(nextTool);
+  }
+
+  function toggleFloatingTool(tool: GraphTool) {
+    const nextTool = floatingTool === tool ? null : tool;
+    setFloatingTool(nextTool);
+    if (nextTool) {
+      requestAnimationFrame(() => {
+        document
+          .getElementById(`graph-panel-${nextTool}`)
+          ?.focus({ preventScroll: true });
+      });
+    }
+  }
   const publishIdentity = useRef<CommandIdentity | null>(null);
   const metadata = useQuery({
     queryKey: ["workflow", workflowId],
@@ -401,7 +492,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             onApplyProposal={async (job) => {
               await applyGeneration.mutateAsync(job);
               setSelectedId(node.id);
-              setPanel("settings");
+              showPanel("settings");
             }}
           />
         </details>
@@ -449,7 +540,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     }
     setSelectedId(id);
     setSelectedEdge(null);
-    if (id && showSettings) setPanel("settings");
+    if (id && showSettings) showPanel("settings");
   }
   function removeStep(id: string) {
     if (!editing || graphLocked) return;
@@ -489,7 +580,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     commit(addNodeOperations(editing.value, type, id, position));
     setSelectedId(id);
     setSelectedEdge(null);
-    setPanel(type === "python.function" ? "canvas" : "settings");
+    showPanel(type === "python.function" ? "canvas" : "settings");
   }
   function connect(connection: Connection) {
     if (!editing || graphLocked) return;
@@ -594,8 +685,43 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const resultBinding = editing.value.outputs.report;
   const resultId =
     resultBinding?.source === "node" ? resultBinding.node_id : "";
+  const workflowDetails = (
+    <details className="draft-details">
+      <summary>Workflow details</summary>
+      <div className="settings-row">
+        <div>
+          <label htmlFor="draft-name">Name</label>
+          <input
+            id="draft-name"
+            value={editing.value.name}
+            onChange={(event) => editMetadata("name", event.target.value)}
+            maxLength={200}
+            required
+            aria-invalid={!editing.value.name.trim()}
+            readOnly={locked}
+          />
+        </div>
+        <div>
+          <label htmlFor="draft-description">Description</label>
+          <textarea
+            id="draft-description"
+            value={editing.value.description}
+            onChange={(event) =>
+              editMetadata("description", event.target.value)
+            }
+            maxLength={2000}
+            rows={2}
+            readOnly={locked}
+          />
+        </div>
+      </div>
+    </details>
+  );
   return (
-    <div className="graph-builder">
+    <div
+      ref={builderRef}
+      className={`graph-builder${fullscreen ? " graph-builder-fullscreen" : ""}`}
+    >
       <Link
         className="text-link breadcrumb"
         to={`/app/workflows/${workflowId}`}
@@ -636,7 +762,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 publish.reset();
               }}
             >
-              Revert unsaved changes
+              {fullscreen ? "Revert changes" : "Revert unsaved changes"}
             </button>
             <button
               className="button"
@@ -645,63 +771,62 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             >
               {save.isPending ? "Saving…" : "Save draft"}
             </button>
+            <button
+              ref={fullscreenButton}
+              type="button"
+              className="button button-secondary graph-fullscreen-toggle"
+              onClick={() => void toggleFullscreen()}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d={
+                    fullscreen
+                      ? "M3 9h6V3m6 0v6h6m0 6h-6v6M9 21v-6H3"
+                      : "M9 3H3v6m12-6h6v6m0 6v6h-6M3 15v6h6"
+                  }
+                />
+              </svg>
+              {fullscreen ? "Exit full screen" : "Full screen"}
+            </button>
           </div>
         }
       >
         Add and connect steps. Save your draft and resolve validation issues
         before publishing.
       </PageHeading>
-      <details className="draft-details">
-        <summary>Workflow details</summary>
-        <div className="settings-row">
-          <div>
-            <label htmlFor="draft-name">Name</label>
-            <input
-              id="draft-name"
-              value={editing.value.name}
-              onChange={(event) => editMetadata("name", event.target.value)}
-              maxLength={200}
-              required
-              aria-invalid={!editing.value.name.trim()}
-              readOnly={locked}
-            />
+      {!fullscreen && workflowDetails}
+      <div className="graph-draft-notices">
+        {archived && <ArchivedWorkflowNotice />}
+        <ErrorNotice
+          error={localError || pending.error || save.error || publish.error}
+        />
+        {(conflict || staleCommand) && (
+          <div className="notice notice-warning" role="alert">
+            <div>
+              <strong>This draft changed in another session.</strong>
+              <p>Reloading replaces your unsaved graph and step settings.</p>
+            </div>
+            <button
+              className="button button-secondary"
+              onClick={() => void reload()}
+            >
+              Reload saved draft
+            </button>
           </div>
-          <div>
-            <label htmlFor="draft-description">Description</label>
-            <textarea
-              id="draft-description"
-              value={editing.value.description}
-              onChange={(event) =>
-                editMetadata("description", event.target.value)
-              }
-              maxLength={2000}
-              rows={2}
-              readOnly={locked}
-            />
-          </div>
-        </div>
-      </details>
-      {archived && <ArchivedWorkflowNotice />}
-      <ErrorNotice
-        error={localError || pending.error || save.error || publish.error}
-      />
-      {(conflict || staleCommand) && (
-        <div className="notice notice-warning" role="alert">
-          <div>
-            <strong>This draft changed in another session.</strong>
-            <p>Reloading replaces your unsaved graph and step settings.</p>
-          </div>
-          <button
-            className="button button-secondary"
-            onClick={() => void reload()}
-          >
-            Reload saved draft
-          </button>
-        </div>
+        )}
+      </div>
+      {fullscreen && (
+        <GraphFullscreenTools
+          active={floatingTool}
+          onToggle={toggleFloatingTool}
+        />
       )}
       <section
+        id="graph-panel-palette"
         className="graph-palette panel"
         aria-labelledby="palette-heading"
+        hidden={fullscreen && floatingTool !== "palette"}
+        tabIndex={fullscreen ? -1 : undefined}
       >
         <div className="graph-palette-heading">
           <h2 id="palette-heading">Available steps</h2>
@@ -770,7 +895,12 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
           ))}
         </div>
       </section>
-      <div className="graph-tabs" role="group" aria-label="Builder views">
+      <div
+        className="graph-tabs"
+        role="group"
+        aria-label="Builder views"
+        hidden={fullscreen}
+      >
         {(["canvas", "steps", "settings"] as const).map((view) => (
           <button
             key={view}
@@ -787,23 +917,25 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
           </button>
         ))}
       </div>
-      <div className={`graph-builder-grid graph-panel-${panel}`}>
+      <div
+        className={
+          fullscreen
+            ? "graph-builder-grid"
+            : `graph-builder-grid graph-panel-${panel}`
+        }
+      >
         <section
           className="graph-workspace panel"
           aria-label={
-            panel === "steps" ? "Workflow step list" : "Workflow canvas"
+            !fullscreen && stepsVisible
+              ? "Workflow step list"
+              : "Workflow canvas"
           }
         >
-          {panel === "steps" && (
-            <GraphStepList
-              canEdit={canEdit}
-              nodes={orderedNodes(editing.value)}
-              selectedId={selectedId}
-              entryId={editing.value.entry_node_id}
-              onSelect={(id) => select(id, true)}
-            />
-          )}
-          <div hidden={panel === "steps"}>
+          <div
+            className="graph-canvas-view"
+            hidden={!fullscreen && stepsVisible}
+          >
             <div
               className="graph-canvas"
               onDrop={drop}
@@ -850,7 +982,10 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 ariaLabelConfig={{ "controls.ariaLabel": "Canvas controls" }}
               >
                 <Background gap={20} size={1} />
-                <Controls showInteractive={false} />
+                <Controls
+                  showInteractive={false}
+                  orientation={fullscreen ? "horizontal" : "vertical"}
+                />
               </ReactFlow>
               {!editing.value.nodes.length && (
                 <div className="graph-empty">
@@ -870,95 +1005,115 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               keyboard-only editing.
             </p>
           </div>
-          <div className="graph-connection-controls">
-            <h3>Connect steps</h3>
-            <div className="graph-connect-row">
-              <div>
-                <label htmlFor="connect-source">From step</label>
-                <select
-                  id="connect-source"
-                  value={sourceId}
-                  disabled={graphLocked}
-                  onChange={(event) => setSourceId(event.target.value)}
-                >
-                  <option value="">Choose source</option>
-                  {orderedNodes(editing.value).map((node, index) => (
-                    <option key={node.id} value={node.id}>
-                      {index + 1}. {node.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="connect-target">To step</label>
-                <select
-                  id="connect-target"
-                  value={targetId}
-                  disabled={graphLocked}
-                  onChange={(event) => setTargetId(event.target.value)}
-                >
-                  <option value="">Choose next step</option>
-                  {orderedNodes(editing.value).map((node, index) => (
-                    <option key={node.id} value={node.id}>
-                      {index + 1}. {node.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button
-                className="button button-secondary"
-                disabled={graphLocked || !sourceId || !targetId}
-                onClick={() =>
-                  act(() =>
-                    commit(
-                      connectionOperations(editing.value, sourceId, targetId),
-                    ),
-                  )
-                }
-              >
-                Connect
-              </button>
-            </div>
-            {projection.edges.length > 0 && (
-              <ul className="graph-connections">
-                {projection.edges.map((edge) => (
-                  <li key={edge.id}>
-                    <span>
-                      {
-                        editing.value.nodes.find(
-                          (node) => node.id === edge.source,
-                        )?.label
-                      }{" "}
-                      →{" "}
-                      {
-                        editing.value.nodes.find(
-                          (node) => node.id === edge.target,
-                        )?.label
-                      }
-                    </span>
-                    <button
-                      type="button"
-                      className="text-link"
-                      disabled={graphLocked}
-                      onClick={() => act(() => disconnect(edge.id))}
-                    >
-                      Disconnect
-                    </button>
-                  </li>
-                ))}
-              </ul>
+          <section
+            id="graph-panel-steps"
+            className="graph-step-tools"
+            aria-label="Step list and connections"
+            hidden={fullscreen && !stepsVisible}
+            tabIndex={fullscreen ? -1 : undefined}
+          >
+            {stepsVisible && (
+              <GraphStepList
+                canEdit={canEdit}
+                nodes={orderedNodes(editing.value)}
+                selectedId={selectedId}
+                entryId={editing.value.entry_node_id}
+                onSelect={(id) => select(id, true)}
+              />
             )}
-            <p className="field-help">
-              Connections set both the control order and the matching data
-              binding. One incoming and outgoing connection per step; no
-              branches or loops.
-            </p>
-          </div>
+            <div className="graph-connection-controls">
+              <h3>Connect steps</h3>
+              <div className="graph-connect-row">
+                <div>
+                  <label htmlFor="connect-source">From step</label>
+                  <select
+                    id="connect-source"
+                    value={sourceId}
+                    disabled={graphLocked}
+                    onChange={(event) => setSourceId(event.target.value)}
+                  >
+                    <option value="">Choose source</option>
+                    {orderedNodes(editing.value).map((node, index) => (
+                      <option key={node.id} value={node.id}>
+                        {index + 1}. {node.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="connect-target">To step</label>
+                  <select
+                    id="connect-target"
+                    value={targetId}
+                    disabled={graphLocked}
+                    onChange={(event) => setTargetId(event.target.value)}
+                  >
+                    <option value="">Choose next step</option>
+                    {orderedNodes(editing.value).map((node, index) => (
+                      <option key={node.id} value={node.id}>
+                        {index + 1}. {node.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  className="button button-secondary"
+                  disabled={graphLocked || !sourceId || !targetId}
+                  onClick={() =>
+                    act(() =>
+                      commit(
+                        connectionOperations(editing.value, sourceId, targetId),
+                      ),
+                    )
+                  }
+                >
+                  Connect
+                </button>
+              </div>
+              {projection.edges.length > 0 && (
+                <ul className="graph-connections">
+                  {projection.edges.map((edge) => (
+                    <li key={edge.id}>
+                      <span>
+                        {
+                          editing.value.nodes.find(
+                            (node) => node.id === edge.source,
+                          )?.label
+                        }{" "}
+                        →{" "}
+                        {
+                          editing.value.nodes.find(
+                            (node) => node.id === edge.target,
+                          )?.label
+                        }
+                      </span>
+                      <button
+                        type="button"
+                        className="text-link"
+                        disabled={graphLocked}
+                        onClick={() => act(() => disconnect(edge.id))}
+                      >
+                        Disconnect
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="field-help">
+                Connections set both the control order and the matching data
+                binding. One incoming and outgoing connection per step; no
+                branches or loops.
+              </p>
+            </div>
+          </section>
         </section>
         <aside
           key={resetVersion}
+          id="graph-panel-settings"
           className="graph-inspector panel"
           aria-label="Step settings"
+          hidden={fullscreen && floatingTool !== "settings"}
+          tabIndex={fullscreen ? -1 : undefined}
         >
           <p className="eyebrow">INSPECT AND CONFIGURE</p>
           {selected ? (
@@ -1049,7 +1204,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                         ])
                       }
                       onShowGeneration={() => {
-                        setPanel("canvas");
+                        showPanel("canvas");
                         const card = document.getElementById(
                           `ai-instructions-${selected.id}`,
                         );
@@ -1305,9 +1460,13 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         </aside>
       </div>
       <section
+        id="graph-panel-draft"
         className="panel graph-validation"
         aria-labelledby="graph-validation-heading"
+        hidden={fullscreen && floatingTool !== "draft"}
+        tabIndex={fullscreen ? -1 : undefined}
       >
+        {fullscreen && workflowDetails}
         <div>
           <h2 id="graph-validation-heading">Draft validation</h2>
           <p className="muted">
