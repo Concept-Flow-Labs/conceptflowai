@@ -92,8 +92,9 @@ an AI key. [All supported keys and Azure setup](docs/operations/local-release.md
 
 To generate a function, enter its instructions in the item, save the draft, and
 choose **Generate source proposal**. For external providers, review the schemas
-and allow processing first. The item shows Python source as it arrives. Providers
-that return one complete response show the code at completion. Review the
+and allow processing first. The dark code preview in the canvas item follows
+the newest lines as Python source arrives. Providers that return one complete
+response show the code at completion. Review the
 proposal and choose **Apply source proposal to saved draft**. Approve the exact
 source in step settings before publishing.
 

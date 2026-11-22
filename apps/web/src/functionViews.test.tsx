@@ -121,11 +121,12 @@ describe("function authoring and admission views", () => {
     expect(renderToStaticMarkup(<LivePythonPreview />)).toContain(
       "Waiting for source",
     );
-    expect(
-      renderToStaticMarkup(
-        <LivePythonPreview source={'def main(x):\n    return "<x>"'} />,
-      ),
-    ).toContain("&lt;x&gt;");
+    const preview = renderToStaticMarkup(
+      <LivePythonPreview source={'def main(x):\n    return "<x>"'} />,
+    );
+    expect(preview).toContain("&lt;x&gt;");
+    expect(preview).toMatch(/<pre[^>]+aria-label="Live Python preview"/);
+    expect(preview.toLowerCase()).toContain('tabindex="0"');
   });
   it("keeps Run disabled without a matching current preflight, even for an installed revision", () => {
     const html = render("workflow");

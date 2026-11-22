@@ -1527,11 +1527,11 @@ tbody tr:last-child td {
   padding: 0;
   border: 1px solid var(--control-border);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--rail);
   box-shadow: 0 3px 12px #172b3612;
 }
 .graph-canvas .react-flow__node.selected {
-  border-color: var(--primary);
+  border-color: var(--accent);
   box-shadow: 0 0 0 2px #0f766e40;
 }
 .graph-canvas .react-flow__edge-path {
@@ -1545,14 +1545,17 @@ tbody tr:last-child td {
   position: relative;
   padding: 0.625rem;
   min-height: 118px;
-  color: var(--ink);
+  color: var(--surface-soft);
 }
 .graph-canvas .react-flow__node:has(.graph-generation[open]) {
   width: 340px;
 }
 .graph-generation {
   margin-top: 0.5rem;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+}
+.graph-generation > summary {
+  --focus: var(--accent);
 }
 .graph-generation summary {
   cursor: pointer;
@@ -1561,6 +1564,11 @@ tbody tr:last-child td {
   display: grid;
   gap: 0.4rem;
   margin-top: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--surface-soft);
+  color: var(--ink);
   max-height: 340px;
   overflow: auto;
 }
@@ -1575,30 +1583,39 @@ tbody tr:last-child td {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.graph-generation .generation-source {
+  margin: 0;
+  padding: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--rail);
+  color: var(--surface-soft);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
 .graph-step > strong {
   display: block;
   margin: 0.25rem 0 0.375rem;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   line-height: 1.35;
 }
 .graph-step-type {
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  color: var(--primary);
+  color: var(--accent);
 }
 .graph-step-warning {
   position: absolute;
   right: 0.75rem;
   top: 0.625rem;
   font-size: 0.75rem;
-  color: var(--warning);
+  color: var(--warning-bg);
 }
 .graph-step-ports {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.5rem;
-  font-size: 0.8125rem;
-  color: var(--muted);
+  font-size: 0.75rem;
+  color: var(--rail-muted);
 }
 .graph-port {
   display: flex;

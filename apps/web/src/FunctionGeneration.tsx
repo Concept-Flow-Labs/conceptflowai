@@ -32,7 +32,12 @@ export function LivePythonPreview({ source }: { source?: string | null }) {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [source]);
   return source ? (
-    <pre ref={box} aria-label="Live Python preview" tabIndex={0}>
+    <pre
+      className="generation-source"
+      ref={box}
+      aria-label="Live Python preview"
+      tabIndex={0}
+    >
       {source}
     </pre>
   ) : (
@@ -62,9 +67,6 @@ export function FunctionGeneration({
   const [consent, setConsent] = useState("");
   const [jobId, setJobId] = useState("");
   const panelRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (panelRef.current) panelRef.current.scrollTop = 0;
-  }, [jobId]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const clarificationIdentity = useRef<CommandIdentity | null>(null);
   const identity = useRef<CommandIdentity | null>(null);
@@ -105,6 +107,10 @@ export function FunctionGeneration({
         ? 500
         : false,
   });
+  const displayedJobId = job.data?.value.id;
+  useEffect(() => {
+    if (displayedJobId && panelRef.current) panelRef.current.scrollTop = 0;
+  }, [displayedJobId]);
   const generate = useMutation({
     mutationFn: async () => {
       if (!saved || !provider || !model || !prompt.trim())
@@ -281,7 +287,7 @@ export function FunctionGeneration({
               </label>
               <textarea
                 id={`proposed-source-${node.id}`}
-                className="mono"
+                className="mono generation-source"
                 rows={10}
                 readOnly
                 value={proposedSource}
