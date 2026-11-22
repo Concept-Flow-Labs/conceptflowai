@@ -161,6 +161,9 @@ services:
     # Older Compose engines resolve the secret owner before the container starts.
     user: root
     profiles: [openai]
+    labels:
+      # Compose normally ignores changes to environment-backed secret contents.
+      org.conceptflowai.openai-key-revision: ${CFA_DEV_OPENAI_KEY_REVISION:-}
     command:
       - sh
       - -ec

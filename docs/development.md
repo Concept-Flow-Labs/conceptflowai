@@ -41,8 +41,12 @@ launcher and macOS sandbox testing.
 ```
 
 This builds the Python runner, pins its image ID, and starts the isolated broker
-before the API and runtime worker. Use `up-python` again whenever you want Python
-enabled. The Docker socket is mounted only in the broker and defaults to
+before the API and runtime worker. Repeating `up-python` reuses the same project,
+its containers where possible, and its data volumes. Compose can rerun migration
+and object-store initialization on startup. Docker checks its build cache on a
+regular startup. For a faster startup with existing, up-to-date images, run
+`./infra/compose/dev.sh up-python --no-build`. The plain `up` mode also accepts
+`--no-build`. The Docker socket is mounted only in the broker and defaults to
 `/var/run/docker.sock`. Set `CFA_DEV_DOCKER_SOCKET` if your local Docker installation
 uses a different socket path. The broker checks engine confinement before
 enabling Python. Use the broker profile only on a trusted local Docker engine.
@@ -57,7 +61,8 @@ Set `OPENAI_API_KEY` in the repository root's private `.env` and rerun
 preset using a public marker, and the planning worker receives the real key as
 a Compose secret. Keep `PLANNING_ENABLED` and
 `PLANNING_EXTERNAL_PROCESSING_ALLOWED` unset or `true` to list the provider.
-To apply key changes, rerun the same startup command.
+To apply key changes, rerun the same startup command. Compose replaces the
+planning worker when the key changes and keeps it running on an unchanged startup.
 
 Open **Settings** to choose the provider and model for Action Nodes and
 workflow planning. Allow external Action processing in Settings to use OpenAI

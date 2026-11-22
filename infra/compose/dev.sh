@@ -23,14 +23,28 @@ compose_python() {
 start() {
     compose_command=$1
     shift
-    previous_planner=
     if [ "$openai_profile" = enabled ]; then
-        previous_planner=$("$compose_command" ps --all --quiet planning)
+        # Use Compose's .env parsing and shell precedence without printing the key.
+        # Only the digest enters the running service's configuration.
+        credential_hash=$(docker compose --env-file "$dotenv" -f - config --hash=credential <<'EOF'
+services:
+  credential:
+    image: scratch
+    environment:
+      - OPENAI_API_KEY
+EOF
+        )
+        CFA_DEV_OPENAI_KEY_REVISION=${credential_hash#credential }
+        export CFA_DEV_OPENAI_KEY_REVISION
     fi
     "$compose_command" up --no-build --wait --remove-orphans "$@"
-    if [ -n "$previous_planner" ] && [ "$("$compose_command" ps --quiet planning)" = "$previous_planner" ]; then
-        # Compose keeps the existing container when only the secret's contents change.
-        "$compose_command" up --no-build --no-deps --wait --force-recreate planning
+    printf '\nOpen http://localhost:8000/app/\n'
+}
+
+require_local_images() {
+    if ! docker image inspect "$@" >/dev/null; then
+        printf 'Contributor images are missing. Rerun without --no-build.\n' >&2
+        exit 1
     fi
 }
 
@@ -38,6 +52,18 @@ action=${1:-up}
 if [ "$#" -gt 0 ]; then
     shift
 fi
+
+build_images=true
+case "$action" in
+    up|up-python)
+        for option do
+            case "$option" in
+                --no-build|--no-build=true) build_images=false ;;
+                --) break ;;
+            esac
+        done
+        ;;
+esac
 
 case "$action" in
     up|up-python|logs|ps|restart)
@@ -53,17 +79,26 @@ esac
 
 case "$action" in
     up)
-        compose build web
+        if [ "$build_images" = true ]; then
+            compose build web
+        else
+            require_local_images conceptflowai-contributor:local
+        fi
         start compose "$@"
-        printf '\nOpen http://localhost:8000/app/\n'
         ;;
     up-python)
-        docker build -f infra/images/python-function.Dockerfile -t conceptflowai-contributor-python:local .
-        CFA_SANDBOX_IMAGE_ID=$(docker image inspect conceptflowai-contributor-python:local --format '{{.Id}}')
+        runner_image=conceptflowai-contributor-python:local
+        if [ "$build_images" = true ]; then
+            docker build -f infra/images/python-function.Dockerfile -t "$runner_image" .
+        else
+            require_local_images conceptflowai-contributor:local conceptflowai-contributor-broker:local "$runner_image"
+        fi
+        CFA_SANDBOX_IMAGE_ID=$(docker image inspect "$runner_image" --format '{{.Id}}')
         export CFA_SANDBOX_IMAGE_ID
-        compose_python build web sandbox
+        if [ "$build_images" = true ]; then
+            compose_python build web sandbox
+        fi
         start compose_python "$@"
-        printf '\nOpen http://localhost:8000/app/\n'
         ;;
     check)
         compose build web

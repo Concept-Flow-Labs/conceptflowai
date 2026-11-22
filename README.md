@@ -148,7 +148,10 @@ development stack with isolated Python functions enabled:
 ```
 
 Open [the development app](http://localhost:8000/app/) and sign in with `admin` /
-`admin`. Use `./infra/compose/dev.sh up` for development without the Python broker.
+`admin`. Repeating `up-python` reuses the same Docker Compose project and checks
+the images with Docker's build cache. Run `./infra/compose/dev.sh up-python --no-build`
+to skip image builds when the local images are up to date. Use
+`./infra/compose/dev.sh up` for development without the Python broker.
 Run `./infra/compose/dev.sh check` to run contributor checks and
 `./infra/compose/dev.sh down` to stop the stack while keeping its data.
 
