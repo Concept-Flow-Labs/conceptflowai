@@ -15,7 +15,7 @@ export function PythonFunctionEditor({
   disabled,
   onApply,
   onDirty,
-  onShowGeneration,
+  onShowCode,
 }: {
   node: WorkflowNode;
   workflowId: string;
@@ -23,18 +23,18 @@ export function PythonFunctionEditor({
   disabled: boolean;
   onApply: (changes: Record<string, unknown>) => void;
   onDirty: (dirty: boolean) => void;
-  onShowGeneration: () => void;
+  onShowCode: () => void;
 }) {
   const { session } = useWorkspace();
-  const [source, setSource] = useState(String(node.config.source ?? ""));
+  const source = String(node.config.source ?? "");
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
   const [input, setInput] = useState(
     JSON.stringify(node.config.input_schema, null, 2),
   );
   const [output, setOutput] = useState(
     JSON.stringify(node.config.output_schema, null, 2),
   );
-  const sourceRef = useRef(source);
-  sourceRef.current = source;
   const [approved, setApproved] = useState(
     String(node.config.approved_source_hash ?? ""),
   );
@@ -60,16 +60,12 @@ export function PythonFunctionEditor({
       approved_source_hash: approved,
     };
   }
-  function change(action: () => void, sourceChanged = false) {
+  function change(action: () => void) {
     action();
     setDirty(true);
     onDirty(true);
     setError(null);
     test.reset();
-    if (sourceChanged) {
-      setApproved("");
-      setReviewed(false);
-    }
   }
   const test = useMutation({
     mutationFn: async () => {
@@ -135,7 +131,9 @@ export function PythonFunctionEditor({
             />
           </details>
           <div>
-            <label htmlFor={`function-source-${node.id}`}>Python source</label>
+            <label htmlFor={`function-source-${node.id}`}>
+              Saved Python source
+            </label>
             <textarea
               id={`function-source-${node.id}`}
               className="mono"
@@ -143,9 +141,7 @@ export function PythonFunctionEditor({
               value={source}
               spellCheck={false}
               placeholder="Generate this function from the Action’s requirements."
-              onChange={(event) =>
-                change(() => setSource(event.target.value), true)
-              }
+              readOnly
             />
             <label>
               <input
@@ -228,9 +224,9 @@ export function PythonFunctionEditor({
       <button
         type="button"
         className="button button-secondary"
-        onClick={onShowGeneration}
+        onClick={onShowCode}
       >
-        Open Action requirements on canvas
+        Edit Python on canvas
       </button>
     </div>
   );

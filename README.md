@@ -45,14 +45,14 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
    name** and select **Create workflow** to open the canvas.
 3. Under **Available steps**, add an **Action Node**. Enter its **Requirements**
    and choose **Generate function**. The app saves the draft, checks connected
-   steps, infers the input and output schemas, and applies the function. Use
-   **View or edit code** to review it.
+   steps, infers the input and output schemas, and displays the editable
+   **Python code** in the Action. Use **Review & save with AI** after editing.
 4. Add further Actions or choose a connector in a **Connection Node**. The
    canvas appends each node to the workflow. **AI activity** tracks generation,
    schema checks and application to the draft.
-5. Approve the reviewed source, save the draft and resolve **Draft validation**
-   issues. Choose **Publish saved draft**, then **Open workflow and runs** to
-   supply inputs and run the published version.
+5. Open **Schemas, approval & testing** to test and approve the saved source.
+   Save the draft, resolve **Draft validation** issues and choose **Publish
+   saved draft**. Open the workflow to supply inputs and run it.
 
 Choose **Full screen** in the builder to give the canvas more room. The full
 screen toolbar keeps workflow actions visible and opens the step palette,
@@ -113,8 +113,11 @@ and saved reports remain available to run without AI.
 Action generation infers input and output schemas, checks compatibility with
 connected steps, and sets up the run form when the first Action starts with
 blank inputs. A connector mismatch can add an editable Action to transform the
-data. Any missing values become runtime inputs. Generation updates the draft.
-Source approval, connector permissions and publication are separate.
+data. Any missing values become runtime inputs. **Review & save with AI**
+sends edited Python and its declared schemas to the configured model. The app
+checks the reviewed code for Python syntax and a compatible function signature.
+You can inspect suggested changes before saving. Test the saved code with
+representative inputs and approve it before publication.
 
 Use the **×** on a canvas item to remove it. **Revert unsaved changes** restores
 the saved draft. [Action Nodes, connectors and publishing](docs/workflows.md)

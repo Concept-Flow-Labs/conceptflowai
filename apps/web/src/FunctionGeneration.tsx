@@ -15,9 +15,13 @@ import { useCommandScope } from "./useCommandScope";
 import {
   functionGenerationCommand,
   functionProposalCurrent,
+  functionReviewSource,
 } from "./functionRuns";
 import { ErrorNotice } from "./ui";
 import type { useAiSettings } from "./AiSettings";
+
+const reviewPrefix = "review:";
+const reviewSourceLimit = 16_384;
 
 export function LivePythonPreview({ source }: { source?: string | null }) {
   const box = useRef<HTMLPreElement>(null);
@@ -45,14 +49,16 @@ export function FunctionGeneration({
   saved,
   requirements,
   saveDraft,
+  saveReviewDraft,
   disabled,
   ai,
   autoGenerate,
   onApplyProposal,
   onBusy,
+  onCodeEditing,
   onActivity,
   onAutomaticSettled,
-  onShowSource,
+  onShowSettings,
 }: {
   node: WorkflowNode;
   workflowId: string;
@@ -60,6 +66,7 @@ export function FunctionGeneration({
   saved: boolean;
   requirements: string;
   saveDraft: (requirements: string) => Promise<string>;
+  saveReviewDraft: () => Promise<string>;
   disabled: boolean;
   ai: Pick<
     ReturnType<typeof useAiSettings>,
@@ -68,32 +75,43 @@ export function FunctionGeneration({
   autoGenerate: boolean;
   onApplyProposal: (job: Versioned<PlanningJob>) => Promise<void>;
   onBusy: (id: string, busy: boolean) => void;
+  onCodeEditing: (id: string, dirty: boolean) => void;
   onActivity: (id: string, message: string) => void;
   onAutomaticSettled: (id: string) => void;
-  onShowSource: () => void;
+  onShowSettings: () => void;
 }) {
   const { session, workspace } = useWorkspace();
   const capture = useCommandScope(workspace.id);
   const [prompt, setPrompt] = useState(requirements);
+  const [sourceEdit, setSourceEdit] = useState<string | null>(null);
+  const storedSource = String(node.config.source ?? "");
+  const source = sourceEdit ?? storedSource;
+  const edited = source !== storedSource;
+  const reviewSizeExceeded =
+    edited && new TextEncoder().encode(source).length > reviewSourceLimit;
   const jobKey = `conceptflow.action.${session.user_id}.${workflowId}.${node.id}`;
-  const [jobId, setJobId] = useState(() => {
+  const [storedJob, setStoredJob] = useState(() => {
     try {
       return window.sessionStorage.getItem(jobKey) ?? "";
     } catch {
       return "";
     }
   });
-  function showJob(id: string) {
+  const reviewing = storedJob.startsWith(reviewPrefix);
+  const jobId = reviewing ? storedJob.slice(reviewPrefix.length) : storedJob;
+  function showJob(id: string, review = false) {
+    const value = review ? reviewPrefix + id : id;
     try {
-      window.sessionStorage.setItem(jobKey, id);
+      window.sessionStorage.setItem(jobKey, value);
     } catch {
       // Poll the job in memory if session storage is unavailable.
     }
-    setJobId(id);
+    setStoredJob(value);
   }
   const identity = useRef<CommandIdentity | null>(null);
   const appliedAttempt = useRef("");
   const autoStarted = useRef(false);
+  const submittedSource = useRef<string | null>(null);
   const job = useQuery({
     queryKey: ["python-generation", jobId],
     enabled: !!jobId,
@@ -105,25 +123,46 @@ export function FunctionGeneration({
   });
   const current = job.data?.value;
   const generate = useMutation({
-    mutationFn: async () => {
-      if (disabled || ai.blocker || !ai.provider || !ai.model || !prompt.trim())
-        throw new Error("Enter requirements and configure AI in Settings.");
-      onActivity(node.id, "Saving requirements and current draft.");
+    mutationFn: async (reviewSource: string | undefined) => {
+      const review = reviewSource !== undefined;
+      if (disabled || ai.blocker || !ai.provider || !ai.model)
+        throw new Error("Configure AI in Settings.");
+      if (review) {
+        if (
+          !reviewSource.trim() ||
+          new TextEncoder().encode(reviewSource).length > reviewSourceLimit
+        )
+          throw new Error("Use Python source within 16 KiB for AI review.");
+      } else if (!prompt.trim() || edited) {
+        throw new Error(
+          "Enter requirements and resolve any unsaved code edits.",
+        );
+      }
+      onActivity(
+        node.id,
+        review
+          ? "Preparing Python code for review."
+          : "Saving requirements and current draft.",
+      );
       const isCurrent = capture();
-      const token = await saveDraft(prompt);
+      const token = review ? await saveReviewDraft() : await saveDraft(prompt);
       if (!isCurrent())
-        throw new Error("Open this Action again to generate its function.");
+        throw new Error(
+          "Open this Action again to resume work on its function.",
+        );
+      submittedSource.current = reviewSource ?? null;
       const body = functionGenerationCommand({
         nodeId: node.id,
         workflowId,
         draftToken: token,
         provider: ai.provider.id,
         model: ai.model.id,
-        prompt,
+        prompt: review ? "Review Python source." : prompt,
         allowExternalProcessing: ai.allowExternal,
+        reviewSource,
       });
       identity.current = commandIdentity(
-        current && !planningActive(current.state) ? null : identity.current,
+        identity.current,
         JSON.stringify(body),
       );
       const { value } = await mutate<PlanningJob>(
@@ -132,18 +171,24 @@ export function FunctionGeneration({
         body,
         { key: identity.current.key },
       );
-      return { value, isCurrent };
+      return { value, isCurrent, review };
     },
-    onSuccess: ({ value, isCurrent }) => {
+    onSuccess: ({ value, isCurrent, review }) => {
       if (isCurrent()) {
-        showJob(value.id);
-        onActivity(node.id, "Sent requirements and connected schemas to AI.");
+        identity.current = null;
+        showJob(value.id, review);
+        onActivity(
+          node.id,
+          review
+            ? "Sent the edited code and its declared schemas for AI review."
+            : "Sent requirements and connected schemas to AI.",
+        );
       }
     },
     onError: () => {
       onActivity(
         node.id,
-        "Could not start generation. Review the Action for details.",
+        "Could not start the AI request. Review the Action for details.",
       );
       onAutomaticSettled(node.id);
     },
@@ -157,7 +202,7 @@ export function FunctionGeneration({
         !functionProposalCurrent(job.data.value, draftToken)
       )
         throw new Error(
-          "The draft has changed. Generate again against its current schemas.",
+          "The draft changed. Start a new request against its current schemas.",
         );
       const updatedWorkflowInputs =
         current?.result?.proposal?.operations.some(
@@ -167,6 +212,12 @@ export function FunctionGeneration({
       return updatedWorkflowInputs;
     },
     onSuccess: (updatedWorkflowInputs) => {
+      if (reviewing) {
+        setSourceEdit(null);
+        onCodeEditing(node.id, false);
+        onActivity(node.id, "Saved reviewed Python code to the draft.");
+        return;
+      }
       if (updatedWorkflowInputs)
         onActivity(
           node.id,
@@ -202,7 +253,16 @@ export function FunctionGeneration({
     !!jobId && (job.isPending || (!!current && planningActive(current.state)));
   const applicable = functionProposalCurrent(current, draftToken);
   const busy = generate.isPending || active || apply.isPending;
-  const ready = !disabled && !ai.blocker && !!prompt.trim();
+  const suggestion =
+    reviewing && applicable ? functionReviewSource(current, node.id) : null;
+  const codeChangedByAi =
+    suggestion !== null && suggestion !== submittedSource.current;
+  const ready =
+    !disabled &&
+    !ai.blocker &&
+    !!prompt.trim() &&
+    !edited &&
+    suggestion === null;
   useEffect(() => {
     onBusy(node.id, busy);
     return () => onBusy(node.id, false);
@@ -212,7 +272,7 @@ export function FunctionGeneration({
   useEffect(() => {
     if (autoGenerate && ready && !busy && !autoStarted.current) {
       autoStarted.current = true;
-      start();
+      start(undefined);
     }
   }, [autoGenerate, busy, ready, start]);
 
@@ -223,23 +283,30 @@ export function FunctionGeneration({
       saved &&
       !disabled &&
       current &&
+      (reviewing ? suggestion !== null && !codeChangedByAi : !edited) &&
       appliedAttempt.current !== current.id
     ) {
       appliedAttempt.current = current.id;
       onActivity(
         node.id,
-        "Validated the Python and connected input and output schemas.",
+        reviewing
+          ? "AI review passed. Saving the validated Python code."
+          : "Validated the Python and connected input and output schemas.",
       );
       applyProposal();
     }
   }, [
     applicable,
     applyProposal,
+    codeChangedByAi,
     current,
     disabled,
+    edited,
     node.id,
     onActivity,
+    reviewing,
     saved,
+    suggestion,
   ]);
 
   const state = current?.state;
@@ -250,7 +317,10 @@ export function FunctionGeneration({
       return;
     reported.current = `${current.id}:${state}`;
     if (state === "RUNNING") {
-      onActivity(node.id, "Generating the function.");
+      onActivity(
+        node.id,
+        reviewing ? "Reviewing Python code." : "Generating the function.",
+      );
     } else if (
       state === "FAILED" ||
       state === "CANCELLED" ||
@@ -261,12 +331,30 @@ export function FunctionGeneration({
         kind === "clarification"
           ? "Generate this Action again to infer its input and output schemas."
           : state === "CANCELLED"
-            ? "Generation cancelled."
-            : "Generation needs attention. Review the Action for details.",
+            ? reviewing
+              ? "Code review cancelled."
+              : "Generation cancelled."
+            : "AI request needs attention. Review the Action for details.",
       );
       onAutomaticSettled(node.id);
     }
-  }, [current, kind, node.id, onActivity, onAutomaticSettled, state]);
+  }, [
+    current,
+    kind,
+    node.id,
+    onActivity,
+    onAutomaticSettled,
+    reviewing,
+    state,
+  ]);
+
+  function editSource(value: string) {
+    setSourceEdit(value === storedSource ? null : value);
+    onCodeEditing(node.id, value !== storedSource);
+    if (reviewing) showJob("");
+    generate.reset();
+    apply.reset();
+  }
 
   return (
     <section aria-label={`${node.label} requirements`}>
@@ -285,7 +373,7 @@ export function FunctionGeneration({
           type="button"
           className="button button-small"
           disabled={!ready || busy}
-          onClick={() => generate.mutate()}
+          onClick={() => generate.mutate(undefined)}
         >
           {busy
             ? "Working…"
@@ -296,12 +384,110 @@ export function FunctionGeneration({
         <button
           type="button"
           className="button button-small button-secondary"
-          onClick={onShowSource}
+          onClick={onShowSettings}
         >
-          View or edit code
+          Schemas, approval & testing
         </button>
       </div>
-      {current?.state === "RUNNING" && (
+      <div className="action-python-editor">
+        <label htmlFor={`action-source-${node.id}`}>
+          {codeChangedByAi ? "Python · AI suggestion" : "Python code"}
+        </label>
+        <textarea
+          id={`action-source-${node.id}`}
+          className="mono"
+          rows={9}
+          value={codeChangedByAi ? (suggestion ?? source) : source}
+          readOnly={disabled || busy || codeChangedByAi}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          wrap="off"
+          placeholder="Generate a function or write Python here."
+          onChange={(event) => editSource(event.target.value)}
+        />
+      </div>
+      {codeChangedByAi ? (
+        <>
+          <p role="status">Check the suggested changes before saving.</p>
+          <div className="action-node-controls">
+            <button
+              type="button"
+              className="button button-small"
+              disabled={disabled || busy || !saved}
+              onClick={() => apply.mutate()}
+            >
+              Save reviewed code
+            </button>
+            <button
+              type="button"
+              className="button button-small button-secondary"
+              disabled={busy}
+              onClick={() => {
+                showJob("");
+                apply.reset();
+              }}
+            >
+              Keep editing
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {edited && (
+            <p className="field-help">
+              {reviewSizeExceeded
+                ? "Use Python code within 16 KiB for AI review."
+                : ai.blocker ||
+                  (ai.provider?.external_processing
+                    ? `Review sends this code and its declared schemas to ${ai.provider.label}.`
+                    : "AI reviews this code against its declared schemas before saving.")}
+              {!reviewSizeExceeded &&
+                !ai.blocker &&
+                !saved &&
+                " Pending workflow changes are saved before the review starts."}
+            </p>
+          )}
+          <div className="action-node-controls">
+            <button
+              type="button"
+              className="button button-small"
+              disabled={
+                disabled ||
+                busy ||
+                !edited ||
+                !source.trim() ||
+                reviewSizeExceeded ||
+                !!ai.blocker
+              }
+              onClick={() => generate.mutate(source)}
+            >
+              {busy &&
+              (generate.isPending
+                ? generate.variables !== undefined
+                : reviewing)
+                ? "Reviewing code…"
+                : "Review & save with AI"}
+            </button>
+            {edited && (
+              <button
+                type="button"
+                className="button button-small button-secondary"
+                disabled={busy}
+                onClick={() => editSource(storedSource)}
+              >
+                Discard code edits
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {reviewing && current?.applied_workflow_id && !edited && (
+        <p className="success-text" role="status">
+          Reviewed code saved.
+        </p>
+      )}
+      {!reviewing && current?.state === "RUNNING" && (
         <LivePythonPreview source={current.preview_source} />
       )}
       {active && current && (
@@ -311,7 +497,7 @@ export function FunctionGeneration({
           disabled={cancel.isPending}
           onClick={() => cancel.mutate()}
         >
-          Cancel generation
+          {reviewing ? "Cancel code review" : "Cancel generation"}
         </button>
       )}
       {current?.error_code && (
@@ -335,17 +521,17 @@ export function FunctionGeneration({
         !current.applied_workflow_id &&
         !applicable && (
           <p className="field-help">
-            The draft changed. Generate again against the current schemas.
+            The draft changed. Start a new request against the current schemas.
           </p>
         )}
-      {apply.isError && applicable && (
+      {apply.isError && applicable && !codeChangedByAi && (
         <button
           type="button"
           className="button button-small button-secondary"
           disabled={disabled || busy || !saved}
           onClick={() => apply.mutate()}
         >
-          Retry applying function
+          {reviewing ? "Retry saving reviewed code" : "Retry applying function"}
         </button>
       )}
       <ErrorNotice

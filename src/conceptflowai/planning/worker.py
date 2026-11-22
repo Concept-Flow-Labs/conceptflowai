@@ -25,6 +25,7 @@ from conceptflowai.planning.domain import (
 )
 from conceptflowai.planning.environment import API_CREDENTIAL_MARKER
 from conceptflowai.planning.functions import (
+    FUNCTION_REVIEW_VERSION,
     captured_function,
     compile_function_candidate,
     function_prompt_hash,
@@ -185,6 +186,13 @@ class PlanningWorker:
                     or payload["catalog"] != catalog_snapshot(self.implementations)
                     or claim.job.workflow_id != UUID(payload["context"]["workflow_id"])
                     or claim.job.expected_draft_edit_token != payload["context"]["draft_edit_token"]
+                )
+                or function_job
+                and function_version(payload) == FUNCTION_REVIEW_VERSION
+                and (
+                    claim.job.consent_scope.get("function_source_and_schemas") is not True
+                    or provider_policy.external_processing
+                    and claim.job.consent_scope.get("external_processing") is not True
                 )
             ):
                 raise PlanningCompileError("PLANNING_CONTEXT_CHANGED")

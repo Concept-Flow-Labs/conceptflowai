@@ -16,9 +16,13 @@ export function functionGenerationCommand(value: {
   model: string;
   prompt: string;
   allowExternalProcessing: boolean;
+  reviewSource?: string;
 }) {
   return {
-    purpose: "python_function" as const,
+    purpose:
+      value.reviewSource === undefined
+        ? ("python_function" as const)
+        : ("python_source_review" as const),
     node_id: value.nodeId,
     workflow_id: value.workflowId,
     draft_edit_token: value.draftToken,
@@ -26,7 +30,25 @@ export function functionGenerationCommand(value: {
     model: value.model,
     prompt: value.prompt,
     allow_external_processing: value.allowExternalProcessing,
+    ...(value.reviewSource === undefined
+      ? {}
+      : { review_source: value.reviewSource }),
   };
+}
+
+export function functionReviewSource(job: PlanningJob | undefined, id: string) {
+  const operation = job?.result?.proposal?.operations[0];
+  if (
+    operation?.op === "update_node_config" &&
+    operation.node_id === id &&
+    operation.changes &&
+    typeof operation.changes === "object" &&
+    "source" in operation.changes &&
+    typeof operation.changes.source === "string"
+  ) {
+    return operation.changes.source;
+  }
+  return null;
 }
 
 export function functionProposalCurrent(

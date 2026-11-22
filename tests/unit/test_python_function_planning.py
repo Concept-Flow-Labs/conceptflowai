@@ -18,6 +18,7 @@ from conceptflowai.planning.domain import PlanningCompileError, model_output_sch
 from conceptflowai.planning.functions import (
     CONNECTED_FUNCTION_VERSION,
     FUNCTION_PROMPT_VERSION,
+    FUNCTION_REVIEW_VERSION,
     SCHEMA_INFERENCE_VERSION,
     compile_function_candidate,
     function_prompt_hash,
@@ -99,26 +100,26 @@ def state_with_function() -> Any:
     return state
 
 
-def proposed(state: Any) -> tuple[dict[str, Any], Any]:
+def proposed(state: Any, candidate: dict[str, Any] = CANDIDATE) -> tuple[dict[str, Any], Any]:
     submission = submit(state, state.value)
     payload = submission.input_payload
     result = compile_function_candidate(
-        json.dumps(envelope(CANDIDATE, mode="patch", token=state.token)), payload
+        json.dumps(envelope(candidate, mode="patch", token=state.token)), payload
     )
     return payload, result
 
 
-def application(state: Any = None) -> Any:
+def application(state: Any = None, candidate: dict[str, Any] = CANDIDATE) -> Any:
     state = state or state_with_function()
-    state.payload, state.result = proposed(state)
+    state.payload, state.result = proposed(state, candidate)
     state.stored = state.result.model_dump()
     state.expected_hash = result_hash(state.result)
     state.job_id = uuid4()
     state.job = SimpleNamespace(
         workflow_id=state.workflow_id,
         target_workflow_id=state.workflow_id,
-        prompt_version=FUNCTION_PROMPT_VERSION,
-        prompt_hash=function_prompt_hash(),
+        prompt_version=function_version(state.payload),
+        prompt_hash=function_prompt_hash(function_version(state.payload)),
         schema_hash=canonical_hash(model_output_schema()),
         catalog_hash=state.payload["catalog"]["registry_hash"],
         context_hash=canonical_hash(state.payload["context"]),
@@ -183,6 +184,92 @@ def test_generation_applies_source_and_schemas_and_clears_approval() -> None:
     assert state.result.proposal.definition_hash == workflow_definition_hash(expected)
     assert len(state.writes) == 1
     assert state.current["nodes"][0]["config"]["source"] != SOURCE
+
+
+def review_state() -> Any:
+    state = state_with_function()
+    state.value = state.value.model_copy(
+        update={"purpose": "python_source_review", "review_source": "def main(x)\n return {'x':x}"}
+    )
+    return state
+
+
+def test_review_only_sends_submitted_code_and_declared_schemas() -> None:
+    state = review_state()
+    submission = submit(state, state.value)
+    outgoing = request_for(
+        submission.input_payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10
+    )
+    assert json.loads(outgoing.messages[0].content) == {
+        "source": state.value.review_source,
+        "input_schema": SCHEMA,
+        "output_schema": SCHEMA,
+        "draft_edit_token": state.token,
+    }
+    assert "PRIVATE_" not in str(outgoing)
+    assert state.value.prompt not in str(outgoing)
+    assert submission.prompt_version == FUNCTION_REVIEW_VERSION
+    assert submission.consent_scope["function_source_and_schemas"] is True
+    assert submission.consent_scope["function_description_and_schemas"] is False
+    assert submission.consent_scope["prompt"] is False
+    assert submission.consent_scope["current_draft"] is False
+    state.artifacts.get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "changes, code",
+    [
+        ({"allow_external_processing": False}, "PLANNING_CONSENT_REQUIRED"),
+        ({"purpose": "python_function"}, "PYTHON_REVIEW_CONTEXT_INVALID"),
+        ({"review_source": None}, "PYTHON_REVIEW_CONTEXT_INVALID"),
+        ({"draft_edit_token": "stale"}, "PLANNING_DRAFT_CONFLICT"),
+    ],
+)
+def test_review_rejects_unconsented_or_stale_context(changes: Any, code: str) -> None:
+    state = review_state()
+    with pytest.raises(PlanningServiceError, match=code):
+        submit(state, state.value.model_copy(update=changes))
+    state.repository.accept.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "source", [" ", "å" * 8193, "-----BEGIN PRIVATE KEY-----", "sk-" + "a" * 20]
+)
+def test_review_rejects_empty_oversized_or_credential_shaped_source(source: str) -> None:
+    state = review_state()
+    with pytest.raises(ValueError):
+        type(state.value).model_validate({**state.value.model_dump(), "review_source": source})
+
+
+@pytest.mark.parametrize(
+    "candidate, code",
+    [
+        ({"source": "def main(x)\n return x"}, "PYTHON_REVIEW_INVALID"),
+        ({"source": "def main(y):\n    return y\n"}, "PYTHON_REVIEW_INVALID"),
+        (CANDIDATE, "PYTHON_GENERATION_INVALID"),
+        ({"source": SOURCE, "approved_source_hash": "a" * 64}, "PYTHON_GENERATION_INVALID"),
+    ],
+)
+def test_review_cannot_save_invalid_code_change_schemas_or_grant_approval(
+    candidate: dict[str, Any], code: str
+) -> None:
+    state = review_state()
+    submission = submit(state, state.value)
+    with pytest.raises(PlanningCompileError, match=code):
+        compile_function_candidate(
+            json.dumps(envelope(candidate, mode="patch", token=state.token)),
+            submission.input_payload,
+        )
+
+
+def test_apply_review_saves_only_checked_source_and_clears_approval() -> None:
+    reviewed = "def main(x):\n    return {'x': x}\n"
+    state = application(review_state(), {"source": reviewed})
+    saved = state.service.apply(state.user_id, state.job_id, 1, state.expected_hash)
+    expected = copy.deepcopy(state.current)
+    expected["nodes"][0]["config"].update(source=reviewed, approved_source_hash="")
+    assert saved == expected
+    assert len(state.writes) == 1
 
 
 @pytest.mark.parametrize(
@@ -337,11 +424,12 @@ def test_partial_source_decodes_only_the_nested_python_string() -> None:
     assert partial_function_source(json.dumps(envelope({"source": "bad\x00"}))) is None
 
 
-@pytest.mark.parametrize("streaming", [True, False])
+@pytest.mark.parametrize("mode", ["streaming", "batch", "review"])
 def test_worker_generates_function_without_sending_saved_source_or_other_graph_data(
-    streaming: bool,
+    mode: str,
 ) -> None:
-    state = state_with_function()
+    review, streaming = mode == "review", mode == "streaming"
+    state = review_state() if review else state_with_function()
     submission = submit(state, state.value)
     settings = PlanningWorkerSettings(
         _env_file=None,
@@ -370,7 +458,9 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
     provider = MagicMock()
     provider.capabilities.native_streaming = streaming
     reply = ModelReply(
-        json.dumps(envelope(CANDIDATE, mode="patch", token=state.token)),
+        json.dumps(
+            envelope({"source": SOURCE} if review else CANDIDATE, mode="patch", token=state.token)
+        ),
         Usage(10, 10, 20),
         "synthetic",
         "exact-synthetic-model",
@@ -395,6 +485,9 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
     assert "PRIVATE_" not in str(
         (provider.stream if streaming else provider.generate).call_args.args[0]
     )
+    if review:
+        sent = provider.generate.call_args.args[0]
+        assert json.loads(sent.messages[0].content)["source"] == state.value.review_source
     assert (
         jobs.complete.call_args.args[3]["proposal"]["operations"][0]["changes"][
             "approved_source_hash"
@@ -524,10 +617,18 @@ def test_function_clarification_keeps_purpose_and_exact_captured_schema_pins(
 
 
 @pytest.mark.parametrize(
-    "field", ["input_hash", "prompt_version", "prompt_hash", "catalog_hash", "context_hash"]
+    "field",
+    [
+        "input_hash",
+        "prompt_version",
+        "prompt_hash",
+        "catalog_hash",
+        "context_hash",
+        "consent_scope",
+    ],
 )
 def test_function_worker_rejects_changed_durable_context_before_dispatch(field: str) -> None:
-    state = state_with_function()
+    state = review_state() if field == "consent_scope" else state_with_function()
     submission = submit(state, state.value)
     job = SimpleNamespace(
         **vars(submission),
@@ -536,7 +637,7 @@ def test_function_worker_rejects_changed_durable_context_before_dispatch(field: 
         workflow_id=state.workflow_id,
         input_hash=canonical_hash(submission.input_payload),
     )
-    setattr(job, field, "stale")
+    setattr(job, field, {} if field == "consent_scope" else "stale")
     claim = PlanningClaim(
         cast(PlanningJobRecord, job), uuid4(), uuid4(), 1, submission.input_payload
     )

@@ -30,6 +30,8 @@ from conceptflowai.planning.domain import (
 from conceptflowai.planning.functions import (
     FUNCTION_INSTRUCTION_VERSIONS,
     FUNCTION_PROMPT_VERSION,
+    FUNCTION_REVIEW_VERSION,
+    MAX_REVIEW_SOURCE_BYTES,
     captured_function,
     compile_function_candidate,
     function_connections,
@@ -84,7 +86,7 @@ def _require_supported_filter_context(definition: Any) -> None:
 
 
 class PlanningRequest(StrictModel):
-    purpose: Literal["workflow", "python_function"] = "workflow"
+    purpose: Literal["workflow", "python_function", "python_source_review"] = "workflow"
     node_id: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
     provider: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     model: str = Field(min_length=1, max_length=200)
@@ -95,6 +97,7 @@ class PlanningRequest(StrictModel):
     allow_external_processing: bool = False
     sheet_name: str | None = Field(default=None, min_length=1, max_length=31)
     header_row: int = Field(default=1, ge=1, le=20)
+    review_source: str | None = Field(default=None, max_length=MAX_REVIEW_SOURCE_BYTES, repr=False)
 
     @field_validator("prompt")
     @classmethod
@@ -102,6 +105,19 @@ class PlanningRequest(StrictModel):
         if not value.strip() or "\x00" in value or _SECRET.search(value):
             raise ValueError("Describe the task without credentials")
         value.encode("utf-8")
+        return value
+
+    @field_validator("review_source")
+    @classmethod
+    def valid_review_source(cls, value: str | None) -> str | None:
+        if value is not None and (
+            not value.strip()
+            or len(value.encode()) > MAX_REVIEW_SOURCE_BYTES
+            or "\x00" in value
+            or _SECRET.search(value)
+            or re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----", value)
+        ):
+            raise ValueError("Use Python source within 16 KiB and remove credentials.")
         return value
 
 
@@ -126,7 +142,9 @@ class ApplyRequest(StrictModel):
 def planning_command(request: PlanningRequest) -> dict[str, Any]:
     # New default source-selection fields must not change an old CSV command's
     # idempotency fingerprint after an additive API upgrade.
-    command = request.model_dump(mode="json", exclude={"sheet_name", "header_row"})
+    command = request.model_dump(mode="json", exclude={"sheet_name", "header_row", "review_source"})
+    if request.review_source is not None:
+        command["review_source"] = request.review_source
     if request.purpose == "workflow" and request.node_id is None:
         command.pop("purpose", None)
         command.pop("node_id", None)
@@ -201,7 +219,13 @@ class PlanningService:
                 "Review and allow sending the selected planning context to this provider.",
                 403,
             )
-        if request.purpose == "python_function" and (
+        review = request.purpose == "python_source_review"
+        function = request.purpose in {"python_function", "python_source_review"}
+        if review != (request.review_source is not None):
+            raise PlanningServiceError(
+                "PYTHON_REVIEW_CONTEXT_INVALID", "Provide source only for a Python review."
+            )
+        if function and (
             request.workflow_id is None
             or request.node_id is None
             or request.artifact_id is not None
@@ -227,7 +251,7 @@ class PlanningService:
                     "PLANNING_DRAFT_CONFLICT", "Reload the current draft.", 409
                 )
             definition = draft.definition
-            if request.purpose != "python_function":
+            if not function:
                 _require_supported_filter_context(definition)
         elif request.draft_edit_token is not None:
             raise PlanningServiceError(
@@ -315,7 +339,7 @@ class PlanningService:
             "model_policy_hash": policy_hash(provider, model),
             "clarifications": [],
         }
-        if request.purpose == "python_function":
+        if function:
             node = next(
                 (
                     item
@@ -327,16 +351,21 @@ class PlanningService:
             if definition is None or node is None:
                 raise PlanningServiceError(
                     "PYTHON_GENERATION_CONTEXT_INVALID",
-                    "Save and select an enabled Python function before generating source.",
+                    "Save and select an enabled Python function.",
                 )
             payload["purpose"] = "python_function"
-            payload["function_prompt_version"] = FUNCTION_PROMPT_VERSION
-            payload["infer_schemas"] = True
+            payload["function_prompt_version"] = (
+                FUNCTION_REVIEW_VERSION if review else FUNCTION_PROMPT_VERSION
+            )
             payload["function"] = {
                 "node_id": request.node_id,
                 "input_schema": copy.deepcopy(node["config"]["input_schema"]),
                 "output_schema": copy.deepcopy(node["config"]["output_schema"]),
             }
+            if review:
+                payload["review_source"] = request.review_source
+            else:
+                payload["infer_schemas"] = True
             try:
                 captured_function(payload)
             except ValueError:
@@ -344,7 +373,8 @@ class PlanningService:
                     "PYTHON_GENERATION_CONTEXT_INVALID",
                     "Review the selected function's declared input and output schemas.",
                 ) from None
-            payload["connections"] = function_connections(definition, node)
+            if not review:
+                payload["connections"] = function_connections(definition, node)
         elif request.node_id is not None:
             raise PlanningServiceError(
                 "PLANNING_CONTEXT_INVALID", "Select a function generation purpose."
@@ -404,14 +434,17 @@ class PlanningService:
             "file_rows": False,
         }
         if is_function_job(payload):
+            review = function_version(payload) == FUNCTION_REVIEW_VERSION
             consent_scope.update(
                 current_draft=False,
                 csv_columns=False,
                 file_columns=False,
                 worksheet_metadata=False,
-                function_description_and_schemas=True,
+                function_description_and_schemas=not review,
                 connected_schemas="connections" in payload,
             )
+            if review:
+                consent_scope.update(prompt=False, function_source_and_schemas=True)
         # A price ceiling is meaningful only with a configured, versioned price.
         priced = model.input_microusd_per_million is not None
         attempt_cost = self.settings.planning_attempt_cost_microusd if priced else None

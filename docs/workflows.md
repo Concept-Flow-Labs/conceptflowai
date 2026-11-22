@@ -63,11 +63,14 @@ Action Nodes run Python in isolation. To generate and test one:
 1. Add an **Action Node**, enter its **Requirements** and choose **Generate
    function**. Add further Actions for each transformation. The editor passes
    the preceding step’s JSON output into each new Action.
-2. Choose **View or edit code**. Review the source and its **Input and output
-   schemas**. You can edit the source or schemas and choose **Apply function
-   settings** and **Save draft**. Use `main(**kwargs)` for named object fields
-   or `main(inputs)` for the whole value. Return a JSON-compatible value.
-3. Enter **Test input (JSON value)** and choose **Test function**. The test
+2. Edit **Python code** in the Action and choose **Review & save with AI**.
+   If AI suggests corrections, inspect them and choose **Save reviewed code**
+   or **Keep editing**. Use `main(**kwargs)` for named object fields or
+   `main(inputs)` for the whole value. Return a JSON-compatible value.
+3. Choose **Schemas, approval & testing** to see the declared schemas and
+   saved source. To change schemas, choose **Apply function settings** and
+   **Save draft** after editing them. Enter **Test input (JSON value)** and
+   choose **Test function**. The test
    executes the source in isolation and validates the result for those inputs.
 4. Select the source review checkbox and choose **Approve reviewed source**,
    **Apply function settings** and **Save draft**. Editing or regenerating the
@@ -119,10 +122,10 @@ and that the proposed output satisfies existing consumers. A first Action with
 blank inputs also sets up the manual run form.
 
 The app applies a validated function proposal to the draft. Follow the steps in
-**AI activity** and use **View or edit code** to inspect or change the generated
-source. Input and output schemas are available in that editor. If a connector
-contract differs from its neighbor, the canvas can add an Action that adapts
-the data. The generator treats missing values as runtime inputs. When a
+**AI activity** and edit the generated source under **Python code** on the
+Action. Its input and output schemas are in **Schemas, approval & testing**.
+If a connector contract differs from its neighbor, the canvas can add an
+Action that adapts the data. The generator treats missing values as runtime inputs. When a
 connection or available capability prevents generation, the Action shows the
 blocker.
 
@@ -130,10 +133,16 @@ Resolve **Draft validation** issues and approve the exact source before
 publishing. Draft generation does not publish or run the workflow.
 
 Action generation sends requirements, saved Action schemas and declared schemas
-of connected values, including schema enums and constants. Existing source,
-account credentials and run inputs
-stay private. Use **Settings** to change the model or external-processing
-permission. Report planning asks for consent to its own context.
+of connected values, including schema enums and constants. When you choose
+**Review & save with AI**, the app sends the edited source and its two declared
+schemas to the configured model. Keep credentials out of code sent for review.
+AI review accepts up to 16 KiB of source. The review keeps the schemas fixed and
+checks formatting, syntax, the `main` signature and likely runtime issues. The
+server compiles the response and verifies the signature before it can be saved.
+**Test function** runs saved source with inputs you supply.
+
+Use **Settings** to change the model or external-processing permission.
+Report planning asks for consent to its own context.
 
 ## Validate before running
 

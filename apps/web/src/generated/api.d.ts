@@ -7916,7 +7916,9 @@ export interface operations {
                      * @default workflow
                      * @enum {string}
                      */
-                    purpose?: "workflow" | "python_function";
+                    purpose?: "workflow" | "python_function" | "python_source_review";
+                    /** Review Source */
+                    review_source?: string | null;
                     /** Sheet Name */
                     sheet_name?: string | null;
                     /** Workflow Id */

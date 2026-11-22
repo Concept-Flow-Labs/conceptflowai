@@ -298,6 +298,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const [resetVersion, setResetVersion] = useState(0);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [connectorEditing, setConnectorEditing] = useState<string | null>(null);
+  const [codeEditing, setCodeEditing] = useState<string | null>(null);
   const [localError, setLocalError] = useState<unknown>(null);
   const [activeAction, setActiveAction] = useState<string | null>(null);
   const [automaticActions, setAutomaticActions] = useState<string[]>([]);
@@ -324,6 +325,11 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const trackAction = useCallback((id: string, busy: boolean) => {
     setActiveAction((previous) =>
       busy ? id : previous === id ? null : previous,
+    );
+  }, []);
+  const trackCodeEdits = useCallback((id: string, dirty: boolean) => {
+    setCodeEditing((previous) =>
+      dirty ? id : previous === id ? null : previous,
     );
   }, []);
   const finishAutomatic = useCallback((id: string) => {
@@ -577,7 +583,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     applyGeneration.isPending ||
     conflict ||
     staleCommand;
-  const graphLocked = locked || settingsDirty || !!activeAction;
+  const graphLocked =
+    locked || settingsDirty || !!activeAction || !!codeEditing;
   const selected = editing?.value.nodes.find((node) => node.id === selectedId);
   const canvasNodes: CanvasNode[] = projection.nodes.map((node) => ({
     ...node,
@@ -589,7 +596,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
       controls: jsonNode(node.data.type) && editing && (
         <div
           id={`canvas-controls-${node.id}`}
-          className="graph-node-controls nodrag nopan nowheel"
+          className={`graph-node-controls nodrag nopan nowheel${node.data.type === "python.function" ? " graph-python-controls" : ""}`}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
         >
@@ -607,9 +614,19 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               saveDraft={(requirements) =>
                 saveActionRequirements(node.id, requirements)
               }
+              saveReviewDraft={async () => {
+                const current = editingRef.current;
+                if (!current || !draft.data)
+                  throw new Error("Open the current draft first.");
+                return dirty
+                  ? (await save.mutateAsync(current.value)).value
+                      .draft_edit_token
+                  : draft.data.value.draft_edit_token;
+              }}
               disabled={
                 locked ||
                 settingsDirty ||
+                (!!codeEditing && codeEditing !== node.id) ||
                 (!!activeAction && activeAction !== node.id) ||
                 (!!automaticActions[0] && automaticActions[0] !== node.id)
               }
@@ -619,9 +636,10 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 await applyGeneration.mutateAsync(job);
               }}
               onBusy={trackAction}
+              onCodeEditing={trackCodeEdits}
               onActivity={recordActivity}
               onAutomaticSettled={finishAutomatic}
-              onShowSource={() => select(node.id, true)}
+              onShowSettings={() => select(node.id, true)}
             />
           ) : (
             <ConnectorNodeEditor
@@ -631,6 +649,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               disabled={
                 locked ||
                 !!activeAction ||
+                !!codeEditing ||
                 (settingsDirty && connectorEditing !== node.id)
               }
               onDirty={(dirty) => {
@@ -845,12 +864,14 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     );
     focusCanvasControls(id);
   }
-  function focusCanvasControls(id: string) {
+  function focusCanvasControls(id: string, code = false) {
     requestAnimationFrame(() => {
       void flow?.fitView({ nodes: [{ id }], padding: 0.15, maxZoom: 1 });
       document
         .getElementById(`canvas-controls-${id}`)
-        ?.querySelector<HTMLElement>("textarea, select")
+        ?.querySelector<HTMLElement>(
+          code ? ".action-python-editor textarea" : "textarea, select",
+        )
         ?.focus({ preventScroll: true });
     });
   }
@@ -945,6 +966,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
       setSelectedId(null);
       setSettingsDirty(false);
       setConnectorEditing(null);
+      setCodeEditing(null);
       setAutomaticActions([]);
       setResetVersion((version) => version + 1);
       setLocalError(null);
@@ -1014,7 +1036,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               state={
                 archived
                   ? "ARCHIVED"
-                  : dirty || settingsDirty
+                  : dirty || settingsDirty || codeEditing
                     ? "UNSAVED_CHANGES"
                     : "DRAFT_SAVED"
               }
@@ -1026,6 +1048,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 publish.isPending ||
                 applyGeneration.isPending ||
                 !!activeAction ||
+                !!codeEditing ||
                 (!dirty && !settingsDirty)
               }
               onClick={() => {
@@ -1520,7 +1543,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                             WorkflowDefinition | undefined
                         )?.nodes.find((node) => node.id === selected.id)
                       }
-                      disabled={locked || !!activeAction}
+                      disabled={locked || !!activeAction || !!codeEditing}
                       onDirty={setSettingsDirty}
                       onApply={(changes) =>
                         commit([
@@ -1531,9 +1554,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                           },
                         ])
                       }
-                      onShowGeneration={() => {
+                      onShowCode={() => {
                         showPanel("canvas");
-                        focusCanvasControls(selected.id);
+                        focusCanvasControls(selected.id, true);
                       }}
                     />
                   )}
@@ -1542,7 +1565,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 <NodeConfigEditor
                   key={`${selected.id}:${selected.type_version}`}
                   node={selected}
-                  disabled={locked}
+                  disabled={locked || !!activeAction || !!codeEditing}
                   onDirty={setSettingsDirty}
                   onUpgrade={() =>
                     act(() =>
@@ -1682,7 +1705,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               <WorkflowInputEditor
                 key={JSON.stringify(editing.value.input_schema)}
                 schema={editing.value.input_schema}
-                disabled={locked}
+                disabled={locked || !!activeAction || !!codeEditing}
                 onDirty={setSettingsDirty}
                 onApply={(schema) =>
                   commit([{ op: "set_input_schema", schema }])

@@ -1596,6 +1596,49 @@ tbody tr:last-child td {
   font-size: 0.75rem;
   line-height: 1.5;
 }
+.graph-canvas .react-flow__node:has(.graph-python-controls) {
+  width: 384px;
+}
+.graph-python-controls {
+  max-height: none;
+}
+.action-python-editor {
+  overflow: hidden;
+  border: 1px solid #2d4961;
+  border-radius: 7px;
+  background: #0d1c2b;
+}
+.action-python-editor:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.action-python-editor label {
+  display: block;
+  margin: 0;
+  padding: 0.35rem 0.65rem;
+  border-bottom: 1px solid #2d4961;
+  background: #182c40;
+  color: #deebf7;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.action-python-editor textarea {
+  display: block;
+  min-height: 8rem;
+  max-height: 24rem;
+  padding: 0.65rem;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  color: #e0eefb;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  tab-size: 4;
+}
+.action-python-editor textarea::placeholder {
+  color: #a9bfd3;
+}
 .action-node-controls {
   display: flex;
   flex-wrap: wrap;

@@ -379,6 +379,10 @@ const fallbackMessages: Record<string, string> = {
     "AI could not match the connected steps. Check what each connection passes, then generate again.",
   ACTION_PROPOSAL_REQUIRED:
     "AI did not return a function. Try generating again with a brief description of what this Action should do.",
+  PYTHON_REVIEW_INVALID:
+    "The reviewed code did not pass Python syntax or function signature checks. Edit the code and try again.",
+  PYTHON_REVIEW_PROPOSAL_REQUIRED:
+    "AI could not complete the code review. Review the code and try again.",
   PLANNING_POLICY_CHANGED:
     "The model configuration changed. Start a new planning request with the current configuration.",
   PLANNING_RESULT_CONFLICT:

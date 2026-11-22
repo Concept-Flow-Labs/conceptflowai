@@ -46,6 +46,7 @@ function render(
   providers: PlanningProvider[] = [],
   requirements = "",
   previousQuestion = false,
+  source = "",
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -109,12 +110,16 @@ function render(
           <FunctionWorkflowPage workflowId="workflow" />
         ) : kind === "card" ? (
           <FunctionGeneration
-            node={definition.nodes[0]}
+            node={{
+              ...definition.nodes[0],
+              config: { ...definition.nodes[0].config, source },
+            }}
             workflowId="workflow"
             draftToken="draft-token"
             saved
             requirements={requirements}
             saveDraft={async () => "saved-token"}
+            saveReviewDraft={async () => "saved-token"}
             disabled={false}
             ai={{
               ...resolveAiSettings(providers, {
@@ -127,9 +132,10 @@ function render(
             autoGenerate={false}
             onApplyProposal={async () => {}}
             onBusy={() => {}}
+            onCodeEditing={() => {}}
             onActivity={() => {}}
             onAutomaticSettled={() => {}}
-            onShowSource={() => {}}
+            onShowSettings={() => {}}
           />
         ) : kind === "settings" ? (
           <AiSettingsPage />
@@ -141,7 +147,7 @@ function render(
             disabled={false}
             onApply={() => {}}
             onDirty={() => {}}
-            onShowGeneration={() => {}}
+            onShowCode={() => {}}
           />
         )}
       </MemoryRouter>
@@ -182,16 +188,31 @@ describe("function authoring and admission views", () => {
     expect(html).toMatch(/disabled="">Run validated version/);
     expect(html).toContain("archived");
   });
-  it("shows requirements on the Action and makes generated source editable in settings", () => {
+  it("shows requirements and editable Python in the Action with approval in settings", () => {
     const inspector = render("inspector");
     const card = render("card");
     expect(card).toContain("Requirements");
-    expect(card).toContain("View or edit code");
+    expect(card).toContain("Schemas, approval &amp; testing");
+    expect(card).toContain('id="action-source-main"');
+    expect(card).toMatch(/disabled="">Review &amp; save with AI/);
     expect(card).toMatch(/disabled="">Generate function/);
-    expect(inspector).toContain("Open Action requirements on canvas");
+    expect(inspector).toContain("Edit Python on canvas");
+    expect(inspector).toMatch(
+      /<textarea[^>]+id="function-source-main"[^>]+readonly=""/i,
+    );
     expect(inspector).toContain("Generated function");
     expect(inspector).toContain("Source is not approved");
     expect(inspector).toMatch(/disabled="">Approve reviewed source/);
+  });
+  it("shows saved generated code as editable plain text inside the canvas Action", () => {
+    const source = 'def main(inputs):\n    return "<result>"\n';
+    const html = render("card", false, [provider], "", false, source);
+    const editor = html.match(
+      /<textarea[^>]+id="action-source-main"[^>]*>[^<]*<\/textarea>/,
+    )?.[0];
+    expect(editor).toContain("&lt;result&gt;");
+    expect(editor).not.toContain("readonly");
+    expect(html).toContain("action-python-editor");
   });
   it("enables generation with requirements and globally configured AI", () => {
     const html = render(
