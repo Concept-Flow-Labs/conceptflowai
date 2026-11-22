@@ -131,6 +131,7 @@ endpoint and models. Restart with `conceptflowai start` to apply the changes.
 | **Python function** is disabled in the Compose development stack | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
 | My AI provider does not appear | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false` if you want to enable AI. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
+| AI generation says the planning worker could not verify the request | Start a new request from the current draft. If it fails again, restart the app. In the contributor stack, run `./infra/compose/dev.sh restart planning` before retrying. |
 
 This release supports single-user local workflows with steps connected in a
 line. We tested reports and isolated Python steps on macOS with CPython 3.13,

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useWorkspace } from "./App";
 import {
+  ApiError,
   commandIdentity,
   mutate,
   request,
@@ -253,10 +254,7 @@ export function FunctionGeneration({
             </button>
           )}
           {job.data.value.error_code && (
-            <p role="alert">
-              Generation could not complete: {job.data.value.error_code}. Review
-              configuration or usage before starting another job.
-            </p>
+            <ErrorNotice error={new ApiError(400, job.data.value.error_code)} />
           )}
           <p>{job.data.value.result?.summary}</p>
           {job.data.value.result?.kind === "clarification" && (

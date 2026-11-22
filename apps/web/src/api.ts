@@ -365,6 +365,8 @@ const fallbackMessages: Record<string, string> = {
     "Choose a saved workflow and validated CSV from your workspace.",
   PLANNING_CONTEXT_TOO_LARGE:
     "The selected draft and column context is too large. Reduce the context before trying again.",
+  PLANNING_CONTEXT_CHANGED:
+    "The planning worker could not verify this request. Start a new request from the current draft. If it fails again, restart the local app or planning worker.",
   PLANNING_POLICY_CHANGED:
     "The model configuration changed. Start a new planning request with the current configuration.",
   PLANNING_RESULT_CONFLICT:

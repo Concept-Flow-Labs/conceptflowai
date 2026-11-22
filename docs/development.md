@@ -62,7 +62,10 @@ To apply key changes, rerun the same startup command.
 Open **Describe a workflow** in the library or **AI instructions** in a Python
 function to choose the provider and model. Use
 `./infra/compose/dev.sh logs -f planning` to inspect the worker's status.
-After editing planning worker code, run `./infra/compose/dev.sh restart planning`.
+The API reloads Python source automatically. After changing shared planning
+code, prompts, or the node registry, run `./infra/compose/dev.sh restart planning`
+so the worker loads the same code. If a request already failed with
+`PLANNING_CONTEXT_CHANGED`, submit a new request after the restart.
 For custom provider policies or endpoints, see
 [the host-process integration setup](#configure-ai-providers).
 

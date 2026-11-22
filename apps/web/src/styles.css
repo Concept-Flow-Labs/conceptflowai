@@ -1564,6 +1564,7 @@ tbody tr:last-child td {
 }
 .graph-generation > summary {
   --focus: var(--accent);
+  color: var(--accent);
 }
 .graph-generation summary {
   cursor: pointer;

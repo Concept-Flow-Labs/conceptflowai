@@ -32,6 +32,13 @@ describe("safe API requests", () => {
       "This step version is not registered. Reload available steps and review the draft.",
     );
   });
+  it("provides recovery steps when the planning worker rejects the captured context", () => {
+    const error = new ApiError(400, "PLANNING_CONTEXT_CHANGED");
+    expect(error.message).toContain(
+      "Start a new request from the current draft",
+    );
+    expect(error.message).toContain("restart the local app or planning worker");
+  });
   it("keeps cookie auth same-origin, disables caching and preserves exact ETags", async () => {
     const fetcher = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ id: "resource" }), {
