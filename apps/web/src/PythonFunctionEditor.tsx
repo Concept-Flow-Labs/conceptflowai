@@ -51,7 +51,7 @@ export function PythonFunctionEditor({
       );
     if (!source.trim() || new TextEncoder().encode(source).length > 65536)
       throw new Error(
-        "Use function source within 64 KiB, defining main(inputs).",
+        "Use function source within 64 KiB, defining main(inputs) or main(**kwargs).",
       );
     return {
       source,
@@ -118,10 +118,10 @@ export function PythonFunctionEditor({
         <fieldset disabled={disabled}>
           <legend>Python function</legend>
           <p className="field-help">
-            Define main(inputs) returning JSON. Runs use an isolated runner with
-            no network or credentials; authoring works while the runner is
-            unavailable. Libraries must already be installed in its approved
-            image.
+            Use main(**kwargs) for object fields or main(inputs) for the full
+            JSON value. Return JSON. Runs use an isolated runner with no network
+            or credentials; authoring works while the runner is unavailable.
+            Libraries must already be installed in its approved image.
           </p>
           <SchemaEditor
             id={`function-input-${node.id}`}

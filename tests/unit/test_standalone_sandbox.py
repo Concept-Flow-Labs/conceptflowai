@@ -86,6 +86,15 @@ def test_policy_version_is_explicit_and_old_default_is_preserved(tmp_path: Path)
 
 
 @NATIVE
+def test_object_values_bind_to_keyword_parameters(runner: NativeRunner) -> None:
+    assert runner.execute("def main(x, *, scale=2): return x * scale", {"x": 4}) == 8
+    assert runner.execute("def main(**fields): return fields", {"space key": None}) == {
+        "space key": None
+    }
+    assert runner.execute("def main(inputs): return inputs", [1, 2]) == [1, 2]
+
+
+@NATIVE
 def test_real_probe_and_general_stdlib_transformation(runner: NativeRunner) -> None:
     runner.ready()
     assert runner.ready_checked and runner.image.startswith("sha256:")

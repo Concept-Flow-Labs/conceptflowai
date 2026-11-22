@@ -65,7 +65,7 @@ each function receives one JSON value and returns one JSON value.
    required field; later functions receive their predecessor's output. The
    producer's schema must fit the consumer's schema. Required fields, types,
    declared fields and bounds are checked before publication.
-3. Write `main(inputs)` under **Advanced: source and explicit review**, or save
+3. Write `main(**kwargs)` for object fields or `main(inputs)` for the whole value under **Advanced: source and explicit review**, or save
    the function and use [natural-language generation](#generate-a-function-with-ai).
    The function must return a JSON-compatible value satisfying its output schema.
    Functions can use the supported Python standard-library modules. Use a connector
@@ -118,12 +118,18 @@ Custom-source workflows currently block portable export, import and duplication.
 
 ### Generate a function with AI
 
-Enable [AI assistance](operations/local-release.md#configure-an-integration) to generate a function proposal. Apply any schema edits first. Inside the Python function’s canvas item, open **AI instructions** and explain its intended behavior, choose an approved **Provider** and
-**Model**, review the displayed processing context and consent when required.
-Choose **Save draft and generate source** for an edited draft or **Generate source proposal** for a saved draft to see the Python preview in the item.
-Providers without streaming display the complete proposal when ready. Review the
-finished source before applying it. Apply saves a proposal; it never approves, publishes
-or runs code. Reopen the function, test it and approve the reviewed source yourself.
+Enable [AI assistance](operations/local-release.md#configure-an-integration) and open
+**AI instructions** inside the Python function's canvas item. Describe the inputs,
+the intended behavior and the expected result. The model proposes source and both
+JSON schemas together. Choose a provider and model, review the information to
+be shared, and allow processing when required.
+
+Choose **Save draft and generate source** for an edited draft or **Generate
+source proposal** for a saved draft. The item shows code as it arrives.
+Review the finished source and both schemas, then choose **Apply function
+proposal to saved draft**. For a first step bound to the whole empty workflow
+input object, applying the proposal also populates the manual run form.
+Test the function and approve the reviewed source before publishing.
 
 Generation sends the description, saved input/output schemas and any explicitly
 approved clarification answers. It does not send existing source, surrounding

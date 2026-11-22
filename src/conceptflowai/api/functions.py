@@ -290,7 +290,11 @@ def function_router(
                         )
                     )
             issues.extend(
-                CheckIssue.model_validate(issue) for issue in source_issues(config["source"])
+                CheckIssue.model_validate(issue)
+                for issue in source_issues(
+                    config["source"],
+                    config["input_schema"] if isinstance(config["input_schema"], dict) else None,
+                )
             )
             if issues:
                 return PreflightView(valid=False, issues=issues, issue_count=len(issues))

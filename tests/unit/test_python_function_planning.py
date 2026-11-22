@@ -31,13 +31,16 @@ from tests.unit.test_planning_domain import definition
 from tests.unit.test_planning_xlsx_service import draft, harness, request, submit
 
 IMAGE = "sha256:" + "a" * 64
-SOURCE = "def main(inputs):\n    return {'x': inputs['x'] + 1}\n"
+SOURCE = "def main(**kwargs):\n    return kwargs['x'] + 1\n"
 SCHEMA = {
     "type": "object",
     "properties": {"x": {"type": "integer"}},
     "required": ["x"],
     "additionalProperties": False,
 }
+
+
+CANDIDATE = {"source": SOURCE, "input_schema": SCHEMA, "output_schema": {"type": "integer"}}
 
 
 def state_with_function() -> Any:
@@ -94,13 +97,13 @@ def proposed(state: Any) -> tuple[dict[str, Any], Any]:
     submission = submit(state, state.value)
     payload = submission.input_payload
     result = compile_function_candidate(
-        json.dumps(envelope({"source": SOURCE}, mode="patch", token=state.token)), payload
+        json.dumps(envelope(CANDIDATE, mode="patch", token=state.token)), payload
     )
     return payload, result
 
 
-def application() -> Any:
-    state = state_with_function()
+def application(state: Any = None) -> Any:
+    state = state or state_with_function()
     state.payload, state.result = proposed(state)
     state.stored = state.result.model_dump()
     state.expected_hash = result_hash(state.result)
@@ -161,11 +164,11 @@ def test_generation_wire_contains_only_approved_description_schemas_and_token() 
     assert submission.consent_scope["file_rows"] is False
 
 
-def test_generation_applies_only_source_and_clears_approval_without_publication() -> None:
+def test_generation_applies_source_and_schemas_and_clears_approval() -> None:
     state = application()
     actual = state.service.apply(state.user_id, state.job_id, 1, state.expected_hash)
     expected = copy.deepcopy(state.current)
-    expected["nodes"][0]["config"].update(source=SOURCE, approved_source_hash="")
+    expected["nodes"][0]["config"].update(**CANDIDATE, approved_source_hash="")
     expected = admit_draft(expected, state.workflow_id)
     assert actual == expected
     assert len(state.writes) == 1
@@ -256,7 +259,10 @@ def test_generation_rejects_wrong_scope_before_file_capture_or_budget(
 @pytest.mark.parametrize(
     "candidate",
     [
-        {"source": "def main(: PRIVATE"},
+        {"source": SOURCE},
+        {**CANDIDATE, "input_schema": {"type": "string"}},
+        {**CANDIDATE, "output_schema": {"$ref": "file:///private"}},
+        {**CANDIDATE, "source": "def main(: PRIVATE"},
         {"source": SOURCE, "approved_source_hash": "a" * 64},
         [{"op": "remove_node", "node_id": "code"}],
         {"source": "async def main(inputs): pass"},
@@ -340,7 +346,7 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
     provider = MagicMock()
     provider.capabilities.native_streaming = streaming
     reply = ModelReply(
-        json.dumps(envelope({"source": SOURCE}, mode="patch", token=state.token)),
+        json.dumps(envelope(CANDIDATE, mode="patch", token=state.token)),
         Usage(10, 10, 20),
         "synthetic",
         "exact-synthetic-model",
@@ -492,3 +498,32 @@ def test_report_submission_boundary_rejects_private_code_before_wire_constructio
         )
     assert failure.value.code == "PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED"
     build.assert_not_called()
+
+
+def test_inferred_entry_fields_populate_a_blank_manual_run_form() -> None:
+    state = state_with_function()
+    graph = state.current
+    graph["input_schema"] = {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": False,
+    }
+    graph["nodes"][0]["config"]["input_schema"] = graph["input_schema"]
+    graph["nodes"][0]["inputs"]["value"]["pointer"] = ""
+    state = application(state)
+    applied = state.service.apply(state.user_id, state.job_id, 1, state.expected_hash)
+    assert applied["input_schema"] == SCHEMA
+    assert state.result.proposal.operations[1] == {"op": "set_input_schema", "schema": SCHEMA}
+
+
+def test_preexisting_function_job_still_compiles_its_pinned_source_only_response() -> None:
+    state = state_with_function()
+    payload = submit(state, state.value).input_payload
+    del payload["infer_schemas"]
+    legacy = {"source": "def main(inputs): return inputs"}
+    result = compile_function_candidate(
+        json.dumps(envelope(legacy, mode="patch", token=state.token)), payload
+    )
+    assert result.proposal is not None
+    assert result.proposal.operations[0]["changes"] == {**legacy, "approved_source_hash": ""}

@@ -94,7 +94,7 @@ const fallbackMessages: Record<string, string> = {
   PYTHON_SYNTAX_INVALID:
     "Correct the Python syntax at the reported line and column, then validate again.",
   PYTHON_SIGNATURE_INVALID:
-    "Define one synchronous main(inputs) function accepting the declared JSON value.",
+    "Define main(**kwargs) for object fields or main(inputs) for the full JSON value.",
   SANDBOX_UNAVAILABLE:
     "The isolated runner is unavailable. Ask the operator to check its configured broker and image.",
   SANDBOX_POLICY_INVALID:
@@ -110,7 +110,7 @@ const fallbackMessages: Record<string, string> = {
   SANDBOX_EXECUTION_FAILED:
     "The isolated function could not complete. Review and test its source with the intended inputs.",
   SANDBOX_SOURCE_INVALID:
-    "The function source could not be validated. Review its syntax and main(inputs) signature.",
+    "The function source could not be validated. Review its syntax and main function signature.",
   SANDBOX_CANCELLED:
     "The isolated function was cancelled. No further result will be accepted for that attempt.",
   SANDBOX_CLEANUP_UNCERTAIN:

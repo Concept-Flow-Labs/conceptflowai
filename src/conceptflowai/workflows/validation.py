@@ -439,7 +439,9 @@ def validate_workflow(document: Any) -> ValidationResult:
         if node["type"] == "python.function" and not config_errors:
             from conceptflowai.sandbox import source_issues
 
-            for source_issue in source_issues(node["config"]["source"]):
+            for source_issue in source_issues(
+                node["config"]["source"], node["config"]["input_schema"]
+            ):
                 location = path + "/config/source"
                 if source_issue.get("line"):
                     location += "/line/" + str(source_issue["line"])

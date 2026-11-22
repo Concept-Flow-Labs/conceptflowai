@@ -13,7 +13,7 @@ ERROR_CODES = {
     "SANDBOX_UNAVAILABLE": "The isolated Python runner is unavailable.",
     "SANDBOX_POLICY_INVALID": "The isolated runner policy could not be verified.",
     "SANDBOX_REQUEST_INVALID": "The isolated execution request is invalid.",
-    "SANDBOX_SOURCE_INVALID": "Provide a Python main(inputs) function with valid syntax.",
+    "SANDBOX_SOURCE_INVALID": "Provide a Python main function with valid syntax.",
     "SANDBOX_INPUT_INVALID": "The Python input must be bounded JSON.",
     "SANDBOX_OUTPUT_INVALID": "The Python result must be bounded JSON.",
     "SANDBOX_OUTPUT_LIMIT": "The Python execution exceeded its output allowance.",

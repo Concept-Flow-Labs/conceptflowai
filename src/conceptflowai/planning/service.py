@@ -29,9 +29,11 @@ from conceptflowai.planning.domain import (
 )
 from conceptflowai.planning.functions import (
     FUNCTION_PROMPT_VERSION,
+    LEGACY_FUNCTION_VERSION,
     captured_function,
     compile_function_candidate,
     function_prompt_hash,
+    function_version,
     has_private_nodes,
     is_function_job,
 )
@@ -296,7 +298,7 @@ class PlanningService:
                     "PLANNING_CONTEXT_INVALID",
                     "Select a validated workbook before changing the worksheet or header context.",
                 )
-        payload = {
+        payload: dict[str, Any] = {
             "prompt": request.prompt,
             "context": {
                 "workflow_id": str(workflow_id),
@@ -327,6 +329,7 @@ class PlanningService:
                     "Save and select an enabled Python function before generating source.",
                 )
             payload["purpose"] = "python_function"
+            payload["infer_schemas"] = True
             payload["function"] = {
                 "node_id": request.node_id,
                 "input_schema": copy.deepcopy(node["config"]["input_schema"]),
@@ -431,10 +434,12 @@ class PlanningService:
                 provider=provider.id,
                 model=model.id,
                 policy_version=self.settings.planning_policy_version,
-                prompt_version=FUNCTION_PROMPT_VERSION
+                prompt_version=function_version(payload)
                 if is_function_job(payload)
                 else PROMPT_VERSION,
-                prompt_hash=function_prompt_hash() if is_function_job(payload) else prompt_hash(),
+                prompt_hash=function_prompt_hash(function_version(payload))
+                if is_function_job(payload)
+                else prompt_hash(),
                 schema_hash=canonical_hash(model_output_schema()),
                 catalog_hash=payload["catalog"]["registry_hash"],
                 context_hash=canonical_hash(context),
@@ -503,8 +508,8 @@ class PlanningService:
         if is_function_job(payload):
             if (
                 not getattr(self.settings, "python_nodes_enabled", False)
-                or parent.prompt_version != FUNCTION_PROMPT_VERSION
-                or parent.prompt_hash != function_prompt_hash()
+                or parent.prompt_version != function_version(payload)
+                or parent.prompt_hash != function_prompt_hash(function_version(payload))
                 or parent.schema_hash != canonical_hash(model_output_schema())
                 or parent.input_hash != canonical_hash(payload)
                 or parent.context_hash != canonical_hash(payload["context"])
@@ -643,7 +648,7 @@ class PlanningService:
             proposal = result.proposal
             if has_private_nodes(current) or has_private_nodes(proposal.definition):
                 job = self.repository.get(user_id, job_id)
-                if job.prompt_version == FUNCTION_PROMPT_VERSION:
+                if job.prompt_version in (FUNCTION_PROMPT_VERSION, LEGACY_FUNCTION_VERSION):
                     return self._prepare_function_proposal(
                         user_id, job_id, workflow_id, current, result
                     )
@@ -710,8 +715,8 @@ class PlanningService:
                 or proposal is None
                 or current is None
                 or proposal.mode != "patch"
-                or job.prompt_version != FUNCTION_PROMPT_VERSION
-                or job.prompt_hash != function_prompt_hash()
+                or job.prompt_version != function_version(payload)
+                or job.prompt_hash != function_prompt_hash(function_version(payload))
                 or job.schema_hash != canonical_hash(model_output_schema())
                 or job.catalog_hash != catalog["registry_hash"]
                 or payload["catalog"] != catalog
@@ -724,7 +729,7 @@ class PlanningService:
                 or context["draft_edit_token"] != job.expected_draft_edit_token
                 or proposal.draft_edit_token != job.expected_draft_edit_token
                 or canonical_hash(context["definition"]) != canonical_hash(current)
-                or len(proposal.operations) != 1
+                or not proposal.operations
             ):
                 raise ValueError
             operation = proposal.operations[0]
@@ -732,8 +737,8 @@ class PlanningService:
                 set(operation) != {"op", "node_id", "changes"}
                 or operation["op"] != "update_node_config"
                 or operation["node_id"] != captured["node_id"]
-                or set(operation["changes"]) != {"source", "approved_source_hash"}
-                or operation["changes"]["approved_source_hash"] != ""
+                or not isinstance(operation["changes"], dict)
+                or operation["changes"].get("approved_source_hash") != ""
             ):
                 raise ValueError
             candidate = {
@@ -747,7 +752,13 @@ class PlanningService:
                 "proposed_change": {
                     "mode": "patch",
                     "draft_edit_token": proposal.draft_edit_token,
-                    "payload_json": json.dumps({"source": operation["changes"]["source"]}),
+                    "payload_json": json.dumps(
+                        {
+                            k: v
+                            for k, v in operation["changes"].items()
+                            if k != "approved_source_hash"
+                        }
+                    ),
                 },
             }
             verified = compile_function_candidate(json.dumps(candidate), payload)

@@ -16,6 +16,7 @@ from conceptflowai.sandbox.contract import MAX_SOURCE_BYTES, decode_json, encode
         "import os, socket, subprocess\ndef main(inputs):\n return inputs",
         "def helper(): pass\ndef main(inputs: dict) -> dict:\n return inputs",
         "def main(inputs, /): return inputs",
+        "def main(**fields): return fields",
     ],
 )
 def test_source_accepts_general_imports_without_host_execution(source: str) -> None:
@@ -30,12 +31,7 @@ def test_source_accepts_general_imports_without_host_execution(source: str) -> N
         "def other(inputs): pass",
         "async def main(inputs): pass",
         "def main(): pass",
-        "def main(value): pass",
-        "def main(inputs=None): pass",
-        "def main(inputs, extra): pass",
         "def main(inputs, *args): pass",
-        "def main(inputs, **kwargs): pass",
-        "def main(inputs, *, x=1): pass",
         "def main(inputs):pass\ndef main(inputs): pass",
         "\x00",
     ],
@@ -121,3 +117,25 @@ def test_json_transport_rejects_integers_that_browser_would_round(value: int) ->
 
     with pytest.raises(SandboxError):
         encode_json({"value": value}, 1024, "SANDBOX_INPUT_INVALID")
+
+
+@pytest.mark.parametrize(
+    "signature,valid",
+    [
+        ("name, count=1", True),
+        ("*, name, count=1", True),
+        ("**fields", True),
+        ("name, count", False),
+        ("name", False),
+        ("name, /", False),
+    ],
+)
+def test_keyword_signature_matches_required_and_optional_fields(
+    signature: str, valid: bool
+) -> None:
+    schema = {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "count": {"type": "integer"}},
+        "required": ["name"],
+    }
+    assert (not source_issues(f"def main({signature}): pass", schema)) == valid

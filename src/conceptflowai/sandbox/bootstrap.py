@@ -1,5 +1,6 @@
 """Fixed container entrypoint; generated source executes only after confinement checks."""
 
+import ast
 import json
 import math
 import os
@@ -140,8 +141,23 @@ def main() -> None:
                 os.dup2(sink.fileno(), 1)
                 os.dup2(sink.fileno(), 2)
             scope: dict[str, Any] = {"__name__": "__python_function__"}
-            exec(compile(request["source"], "<python-function>", "exec"), scope)
-            result = scope["main"](request["inputs"])
+            tree = ast.parse(request["source"], "<python-function>")
+            entry = next(
+                node
+                for node in tree.body
+                if isinstance(node, ast.FunctionDef) and node.name == "main"
+            )
+            args = entry.args
+            keyword_inputs = not (
+                [arg.arg for arg in args.posonlyargs + args.args] == ["inputs"]
+                and not (args.kwarg or args.kwonlyargs or args.defaults)
+            )
+            exec(compile(tree, "<python-function>", "exec"), scope)
+            result = (
+                scope["main"](**request["inputs"])
+                if keyword_inputs
+                else scope["main"](request["inputs"])
+            )
             _bounded(result)
             encoded = json.dumps(
                 result, ensure_ascii=False, allow_nan=False, separators=(",", ":")

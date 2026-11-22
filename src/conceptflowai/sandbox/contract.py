@@ -89,7 +89,9 @@ def source_hash(source: str) -> str:
         raise SandboxError("SANDBOX_SOURCE_INVALID") from None
 
 
-def source_issues(source: str) -> tuple[dict[str, Any], ...]:
+def source_issues(
+    source: str, input_schema: dict[str, Any] | None = None
+) -> tuple[dict[str, Any], ...]:
     def issue(
         code: str, message: str, line: int = 1, column: int = 1
     ) -> tuple[dict[str, Any], ...]:
@@ -116,26 +118,50 @@ def source_issues(source: str) -> tuple[dict[str, Any], ...]:
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == "main"
     ]
     if len(functions) != 1 or not isinstance(functions[0], ast.FunctionDef):
-        return issue(
-            "PYTHON_SIGNATURE_INVALID", "Define exactly one synchronous main(inputs) function."
-        )
+        return issue("PYTHON_SIGNATURE_INVALID", "Define exactly one synchronous main function.")
     function = functions[0]
     args = function.args
     positional = args.posonlyargs + args.args
     if (
-        len(positional) != 1
-        or positional[0].arg != "inputs"
-        or args.defaults
-        or args.kwonlyargs
-        or args.vararg
-        or args.kwarg
+        len(positional) == 1
+        and positional[0].arg == "inputs"
+        and not (args.kwarg or args.vararg or args.kwonlyargs or args.defaults)
     ):
+        return ()
+    if args.posonlyargs or args.vararg or not (args.args or args.kwonlyargs or args.kwarg):
         return issue(
             "PYTHON_SIGNATURE_INVALID",
-            "Define main(inputs) with one required positional argument.",
+            "Define main(inputs) or accept object fields as keyword arguments.",
             function.lineno,
             function.col_offset + 1,
         )
+    if input_schema is not None:
+        if input_schema.get("type") != "object":
+            return issue(
+                "PYTHON_SIGNATURE_INVALID", "Keyword arguments require an object input schema."
+            )
+        properties = input_schema.get("properties", {})
+        required_fields = input_schema.get("required", [])
+        if (
+            not isinstance(properties, dict)
+            or not isinstance(required_fields, list)
+            or not all(isinstance(field, str) for field in required_fields)
+        ):
+            return issue("PYTHON_SIGNATURE_INVALID", "Provide a valid object input schema.")
+        named = {arg.arg for arg in args.args + args.kwonlyargs}
+        required = {arg.arg for arg in args.args[: len(args.args) - len(args.defaults)]}
+        required.update(
+            arg.arg
+            for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True)
+            if default is None
+        )
+        if not required.issubset(required_fields) or (
+            not args.kwarg and not set(properties).issubset(named)
+        ):
+            return issue(
+                "PYTHON_SIGNATURE_INVALID",
+                "Accept all input fields and give optional parameters defaults.",
+            )
     return ()
 
 

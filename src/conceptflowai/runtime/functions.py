@@ -32,7 +32,10 @@ class FunctionExecutor:
         if not self.settings.python_nodes_enabled or self.settings.sandbox_socket_path is None:
             raise KernelError("PYTHON_SANDBOX_UNAVAILABLE")
         config = node["config"]
-        if source_issues(config["source"]):
+        if source_issues(
+            config["source"],
+            config["input_schema"] if isinstance(config["input_schema"], dict) else None,
+        ):
             raise KernelError("PYTHON_SOURCE_INVALID")
         if config["approved_source_hash"] != source_hash(config["source"]):
             raise KernelError("PYTHON_REVIEW_REQUIRED")

@@ -4,6 +4,7 @@ This module is sent as trusted bootstrap source, not imported from the host by
 workflow code. OS confinement is provided and probed by the parent runner.
 """
 
+import ast
 import errno
 import json
 import math
@@ -116,8 +117,23 @@ def main() -> None:
                 os.dup2(sink.fileno(), 1)
                 os.dup2(sink.fileno(), 2)
             scope: dict[str, Any] = {"__name__": "__python_function__"}
-            exec(compile(request["source"], "<python-function>", "exec"), scope)
-            value = scope["main"](request["inputs"])
+            tree = ast.parse(request["source"], "<python-function>")
+            entry = next(
+                node
+                for node in tree.body
+                if isinstance(node, ast.FunctionDef) and node.name == "main"
+            )
+            args = entry.args
+            keyword_inputs = not (
+                [arg.arg for arg in args.posonlyargs + args.args] == ["inputs"]
+                and not (args.kwarg or args.kwonlyargs or args.defaults)
+            )
+            exec(compile(tree, "<python-function>", "exec"), scope)
+            value = (
+                scope["main"](**request["inputs"])
+                if keyword_inputs
+                else scope["main"](request["inputs"])
+            )
             bounded(value)
             encoded = json.dumps(
                 value, ensure_ascii=False, allow_nan=False, separators=(",", ":")

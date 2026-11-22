@@ -297,6 +297,27 @@ export function FunctionGeneration({
                 readOnly
                 value={proposedSource}
               />
+              {isObject(proposedNode?.config) && (
+                <details open>
+                  <summary>Proposed input and output schemas</summary>
+                  <strong>Input schema</strong>
+                  <pre>
+                    {JSON.stringify(proposedNode.config.input_schema, null, 2)}
+                  </pre>
+                  <strong>Output schema</strong>
+                  <pre>
+                    {JSON.stringify(proposedNode.config.output_schema, null, 2)}
+                  </pre>
+                  {job.data.value.result?.proposal?.operations.some(
+                    (operation) => operation.op === "set_input_schema",
+                  ) && (
+                    <p>
+                      The proposed input schema also sets the workflow’s manual
+                      inputs.
+                    </p>
+                  )}
+                </details>
+              )}
               <button
                 type="button"
                 className="button button-secondary"
@@ -308,7 +329,7 @@ export function FunctionGeneration({
                 }
                 onClick={() => apply.mutate()}
               >
-                Apply source proposal to saved draft
+                Apply function proposal to saved draft
               </button>
             </>
           )}
@@ -380,8 +401,9 @@ export function FunctionGeneration({
         </select>
       </label>
       <p className="field-help">
-        Only this description and the function’s displayed schemas are sent.
-        Generated code is a proposal requiring review.
+        Only this description and the function’s displayed schemas are sent. AI
+        proposes the Python source and both schemas from your instructions.
+        Review them before applying.
       </p>
       {(saved || saveDraft) && (
         <details>

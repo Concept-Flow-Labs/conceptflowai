@@ -93,13 +93,20 @@ an AI key. [All supported keys and Azure setup](docs/operations/local-release.md
 Use the **×** on a canvas item to remove the step. **Revert unsaved changes**
 restores the saved draft, including removed steps and their connections.
 
+Describe what the function should accept and return. AI infers both JSON schemas
+and shows them alongside the generated Python for review. For a new first step
+with blank workflow inputs, applying the proposal also sets up the run form.
+Object fields are passed as keyword arguments to matching named parameters or
+`main(**kwargs)`. Give optional named parameters Python defaults. Existing
+`main(inputs)` functions receive the whole validated JSON value.
+
 To generate a function, enter its instructions in the item and choose **Save
 draft and generate source** or, for a saved draft, **Generate source proposal**.
 **Reset AI options** restores the default provider and model and clears consent. For external providers, review the schemas
 and allow processing first. The dark code preview in the canvas item follows
 the newest lines as Python source arrives. Providers that return one complete
 response show the code at completion. Review the
-proposal and choose **Apply source proposal to saved draft**. Approve the exact
+proposal and choose **Apply function proposal to saved draft**. Approve the exact
 source in step settings before publishing.
 
 To offer your own list in the **Model** dropdown, set `PLANNING_ENABLED=true`

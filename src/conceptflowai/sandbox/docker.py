@@ -465,7 +465,8 @@ class DockerRunner:
             )
         ):
             raise SandboxError("SANDBOX_POLICY_INVALID")
-        probe = self._container(b'{"operation":"probe"}', 5)
+        # The trusted startup probe includes Docker Desktop cold-start latency.
+        probe = self._container(b'{"operation":"probe"}', 30)
         if (
             not isinstance(probe, dict)
             or probe.get("uid") != 10001

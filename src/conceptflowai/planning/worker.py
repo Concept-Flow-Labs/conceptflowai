@@ -25,10 +25,10 @@ from conceptflowai.planning.domain import (
 )
 from conceptflowai.planning.environment import API_CREDENTIAL_MARKER
 from conceptflowai.planning.functions import (
-    FUNCTION_PROMPT_VERSION,
     captured_function,
     compile_function_candidate,
     function_prompt_hash,
+    function_version,
     has_private_nodes,
     is_function_job,
     partial_function_source,
@@ -169,9 +169,13 @@ class PlanningWorker:
                 raise PlanningCompileError("PLANNING_EXTERNAL_PROCESSING_DISABLED")
             if (
                 claim.job.prompt_version
-                != (FUNCTION_PROMPT_VERSION if function_job else PROMPT_VERSION)
+                != (function_version(payload) if function_job else PROMPT_VERSION)
                 or claim.job.prompt_hash
-                != (function_prompt_hash() if function_job else prompt_hash())
+                != (
+                    function_prompt_hash(function_version(payload))
+                    if function_job
+                    else prompt_hash()
+                )
                 or claim.job.schema_hash != canonical_hash(model_output_schema())
                 or claim.job.catalog_hash != catalog_snapshot(self.implementations)["registry_hash"]
                 or claim.job.context_hash != canonical_hash(payload["context"])
