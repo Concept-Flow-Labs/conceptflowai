@@ -376,7 +376,9 @@ const fallbackMessages: Record<string, string> = {
   PLANNING_CONTEXT_CHANGED:
     "The planning worker could not verify this request. Start a new request from the current draft. If it fails again, restart the local app or planning worker.",
   ACTION_SCHEMA_INCOMPATIBLE:
-    "AI could not generate a function that fits the connected schemas. Clarify what information should pass between the steps and generate again.",
+    "AI could not match the connected steps. Check what each connection passes, then generate again.",
+  ACTION_PROPOSAL_REQUIRED:
+    "AI did not return a function. Try generating again with a brief description of what this Action should do.",
   PLANNING_POLICY_CHANGED:
     "The model configuration changed. Start a new planning request with the current configuration.",
   PLANNING_RESULT_CONFLICT:

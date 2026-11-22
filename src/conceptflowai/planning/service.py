@@ -29,6 +29,7 @@ from conceptflowai.planning.domain import (
 )
 from conceptflowai.planning.functions import (
     FUNCTION_INSTRUCTION_VERSIONS,
+    FUNCTION_PROMPT_VERSION,
     captured_function,
     compile_function_candidate,
     function_connections,
@@ -329,6 +330,7 @@ class PlanningService:
                     "Save and select an enabled Python function before generating source.",
                 )
             payload["purpose"] = "python_function"
+            payload["function_prompt_version"] = FUNCTION_PROMPT_VERSION
             payload["infer_schemas"] = True
             payload["function"] = {
                 "node_id": request.node_id,

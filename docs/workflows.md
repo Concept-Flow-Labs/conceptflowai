@@ -112,23 +112,25 @@ Custom-source workflows currently block portable export, import and duplication.
 
 On an **Action Node**, enter **Requirements** that describe the intended
 behavior and expected result. Choose **Generate function**. The app saves
-the requirements, supplies the declared connected schemas to AI, and checks
-that the proposed input accepts the preceding value and that the proposed
-output satisfies existing consumers. A first Action with blank inputs also sets
-up the manual run form.
+the requirements and uses them with the connected steps to infer input and
+output schemas. It checks that the proposed input accepts the preceding value
+and that the proposed output satisfies existing consumers. A first Action with
+blank inputs also sets up the manual run form.
 
 The app applies a validated function proposal to the draft. Follow the steps in
 **AI activity** and use **View or edit code** to inspect or change the generated
 source. Input and output schemas are available in that editor. If a connector
 contract differs from its neighbor, the canvas can add an Action that adapts
-the data. If AI cannot infer a required value, the Action asks for clarification.
+the data. The generator treats missing values as runtime inputs. When a
+connection or available capability prevents generation, the Action shows the
+blocker.
 
 Resolve **Draft validation** issues and approve the exact source before
 publishing. Draft generation does not publish or run the workflow.
 
-Action generation sends requirements, saved Action schemas, declared schemas
-of connected values and approved clarification answers. Schema enums and
-constants are included. Existing source, account credentials and run inputs
+Action generation sends requirements, saved Action schemas and declared schemas
+of connected values, including schema enums and constants. Existing source,
+account credentials and run inputs
 stay private. Use **Settings** to change the model or external-processing
 permission. Report planning asks for consent to its own context.
 

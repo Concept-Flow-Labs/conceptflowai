@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -15,6 +16,7 @@ from conceptflowai.config import PlanningWorkerSettings
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.domain import PlanningCompileError, model_output_schema, result_hash
 from conceptflowai.planning.functions import (
+    CONNECTED_FUNCTION_VERSION,
     FUNCTION_PROMPT_VERSION,
     SCHEMA_INFERENCE_VERSION,
     compile_function_candidate,
@@ -153,10 +155,10 @@ def test_generation_wire_contains_only_approved_description_schemas_and_token() 
         "input_schema",
         "output_schema",
         "draft_edit_token",
-        "clarifications",
         "connections",
     }
-    assert packet["clarifications"] == [{"behavior": "Increment once"}]
+    assert "Never ask the user for schemas" in outgoing.instructions
+    assert "Increment once" not in str(outgoing)
     assert packet["input_schema"] == SCHEMA
     assert packet["connections"] == {"input": SCHEMA, "outputs": [], "workflow_input": False}
     assert "PRIVATE_" not in str(outgoing)
@@ -300,6 +302,20 @@ def test_unsafe_model_questions_are_not_offered_to_user() -> None:
     assert failure.value.code == "PLANNING_UNSAFE_QUESTION"
 
 
+def test_action_can_report_an_unsupported_capability_without_questions() -> None:
+    state = state_with_function()
+    payload = submit(state, state.value).input_payload
+    candidate = envelope(None, mode="patch", token=state.token)
+    candidate.update(
+        kind="unsupported",
+        proposed_change=None,
+        blockers=["This Action cannot open files from the host."],
+    )
+    result = compile_function_candidate(json.dumps(candidate), payload)
+    assert result.kind == "unsupported" and not result.questions
+    assert result.blockers == candidate["blockers"]
+
+
 def test_report_planning_rejects_private_code_before_context_or_budget() -> None:
     state = state_with_function()
     value = state.value.model_copy(update={"purpose": "workflow", "node_id": None})
@@ -387,6 +403,63 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
     )
 
 
+def test_worker_repairs_schema_question_into_function_proposal() -> None:
+    state = state_with_function()
+    submission = submit(state, state.value)
+    payload = submission.input_payload
+    job = cast(
+        PlanningJobRecord,
+        SimpleNamespace(
+            **vars(submission),
+            id=uuid4(),
+            workspace_id=state.workspace_id,
+            workflow_id=state.workflow_id,
+            input_hash=canonical_hash(payload),
+        ),
+    )
+    claim = PlanningClaim(job, uuid4(), uuid4(), 1, payload)
+    jobs = MagicMock(spec=PlanningJobs)
+    jobs.claim.return_value = claim
+    jobs.heartbeat.return_value = jobs.mark_dispatched.return_value = True
+    provider = MagicMock()
+    provider.capabilities.native_streaming = False
+    question = envelope(None, mode="patch", token=state.token)
+    question.update(
+        kind="clarification",
+        proposed_change=None,
+        questions=[
+            {"id": "input", "label": "What is the input schema?", "choices": [], "required": True}
+        ],
+    )
+    provider.generate.side_effect = [
+        ModelReply(json.dumps(candidate), Usage(10, 10, 20), "fixture", submission.model)
+        for candidate in (question, envelope(CANDIDATE, mode="patch", token=state.token))
+    ]
+    settings = SimpleNamespace(
+        **vars(state.service.settings), planning_lease_seconds=90, planning_heartbeat_seconds=5
+    )
+    worker = PlanningWorker(
+        cast(PlanningWorkerSettings, settings), jobs, provider_factory=lambda _: provider
+    )
+
+    assert worker.once()
+    jobs.complete.assert_not_called()
+    args, retry = jobs.fail.call_args
+    assert args == (job.id, claim.lease_token, "ACTION_PROPOSAL_REQUIRED")
+    assert retry["retryable"] is True
+    jobs.claim.return_value = replace(claim, checkpoint=retry["checkpoint"], lease_epoch=2)
+
+    assert worker.once()
+    repair = provider.generate.call_args.args[0]
+    assert json.loads(repair.messages[-1].content) == {
+        "issues": [{"code": "ACTION_PROPOSAL_REQUIRED", "path": "/"}]
+    }
+    completed = jobs.complete.call_args.args
+    assert completed[2] == "PROPOSAL" and not completed[3]["questions"]
+    changes = completed[3]["proposal"]["operations"][0]["changes"]
+    assert changes == {**CANDIDATE, "approved_source_hash": ""}
+
+
 @pytest.mark.parametrize(
     "checkpoint", [None, {"repairs": [{"candidate": "PRIVATE_REPAIR", "issues": []}]}]
 )
@@ -416,6 +489,10 @@ def test_function_clarification_keeps_purpose_and_exact_captured_schema_pins(
     field: str | None,
 ) -> None:
     state = application()
+    del state.payload["function_prompt_version"]
+    state.job.prompt_version = CONNECTED_FUNCTION_VERSION
+    state.job.prompt_hash = function_prompt_hash(CONNECTED_FUNCTION_VERSION)
+    state.job.input_hash = canonical_hash(state.payload)
     state.job.id, state.job.workspace_id = state.job_id, state.workspace_id
     state.job.state, state.job.result_kind = "SUCCEEDED", "CLARIFICATION"
     state.job.result = {
@@ -435,7 +512,7 @@ def test_function_clarification_keeps_purpose_and_exact_captured_schema_pins(
     else:
         state.service.clarify(state.user_id, state.job_id, value, "followup")
         submission = state.repository.accept.call_args.args[4]
-        assert submission.prompt_version == FUNCTION_PROMPT_VERSION
+        assert submission.prompt_version == CONNECTED_FUNCTION_VERSION
         outgoing = request_for(
             submission.input_payload,
             model=state.job.model,
@@ -541,6 +618,7 @@ def test_inferred_entry_fields_populate_a_blank_manual_run_form(
 def test_preexisting_function_job_still_compiles_its_pinned_source_only_response() -> None:
     state = state_with_function()
     payload = submit(state, state.value).input_payload
+    del payload["function_prompt_version"]
     del payload["infer_schemas"]
     del payload["connections"]
     legacy = {"source": "def main(inputs): return inputs"}
@@ -554,6 +632,7 @@ def test_preexisting_function_job_still_compiles_its_pinned_source_only_response
 def test_preexisting_schema_inference_job_keeps_its_provider_packet() -> None:
     state = state_with_function()
     payload = submit(state, state.value).input_payload
+    del payload["function_prompt_version"]
     del payload["connections"]
     assert function_version(payload) == SCHEMA_INFERENCE_VERSION
     wire = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FunctionWorkflowPage } from "./FunctionWorkflowPage";
 import { FunctionGeneration, LivePythonPreview } from "./FunctionGeneration";
 import { PythonFunctionEditor } from "./PythonFunctionEditor";
@@ -45,6 +45,7 @@ function render(
   archived = false,
   providers: PlanningProvider[] = [],
   requirements = "",
+  previousQuestion = false,
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -84,6 +85,23 @@ function render(
   });
   client.setQueryData(["function-runs", "workflow"], []);
   client.setQueryData(["planning-providers", "workspace"], providers);
+  if (previousQuestion) {
+    vi.stubGlobal("window", {
+      sessionStorage: { getItem: () => "older-action-job" },
+    });
+    client.setQueryData(["python-generation", "older-action-job"], {
+      value: {
+        id: "older-action-job",
+        state: "SUCCEEDED",
+        result: {
+          kind: "clarification",
+          summary: "Please supply your input and output schemas.",
+          questions: [{ id: "schema", label: "What is the input schema?" }],
+          blockers: [],
+        },
+      },
+    });
+  }
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -136,6 +154,7 @@ beforeEach(() => {
   context.capabilities.features.custom_python = true;
   context.capabilities.features.ai_planning = false;
 });
+afterEach(() => vi.unstubAllGlobals());
 describe("function authoring and admission views", () => {
   it("shows incoming Python as plain text and waits for the first chunk", () => {
     expect(renderToStaticMarkup(<LivePythonPreview />)).toContain(
@@ -184,6 +203,21 @@ describe("function authoring and admission views", () => {
     expect(html).toContain("Transform the incoming value.");
     expect(html).not.toMatch(/disabled="">Generate function/);
     expect(html).not.toContain("<select");
+  });
+  it("offers generation again when an older Action asked for schemas", () => {
+    const html = render(
+      "card",
+      false,
+      [provider],
+      "Transform the incoming value.",
+      true,
+    );
+    expect(html).toContain(
+      "Generate again to infer the input and output schemas.",
+    );
+    expect(html).not.toContain("What is the input schema?");
+    expect(html).not.toContain("Please supply your input and output schemas.");
+    expect(html).not.toMatch(/disabled="">Generate function/);
   });
   it("puts provider and model selection and external consent in global settings", () => {
     context.capabilities.features.ai_planning = true;

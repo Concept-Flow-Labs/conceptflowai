@@ -45,10 +45,11 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
    name** and select **Create workflow** to open the canvas.
 3. Under **Available steps**, add an **Action Node**. Enter its **Requirements**
    and choose **Generate function**. The app saves the draft, checks connected
-   schemas and applies the function. Use **View or edit code** to review it.
+   steps, infers the input and output schemas, and applies the function. Use
+   **View or edit code** to review it.
 4. Add further Actions or choose a connector in a **Connection Node**. The
-   canvas appends each node to the workflow. **AI activity** shows what was
-   generated, adapted or needs clarification.
+   canvas appends each node to the workflow. **AI activity** tracks generation,
+   schema checks and application to the draft.
 5. Approve the reviewed source, save the draft and resolve **Draft validation**
    issues. Choose **Publish saved draft**, then **Open workflow and runs** to
    supply inputs and run the published version.
@@ -99,8 +100,8 @@ OPENAI_API_KEY=your-key-here
 For Claude, use `ANTHROPIC_API_KEY`. For Google Gemini, use `GEMINI_API_KEY`.
 Restart the app from that folder and open **Settings**. The provider and model
 selection applies across the workspace in your browser. To use an external
-provider for Actions, allow it to process requirements, clarification answers
-and declared schemas for the Action and connected values. Review any
+provider for Actions, allow it to process requirements and declared schemas
+for the Action and connected values. Review any
 report-planning context separately when you submit a report request.
 [All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
 
@@ -111,9 +112,8 @@ and saved reports remain available to run without AI.
 Action generation infers input and output schemas, checks compatibility with
 connected steps, and sets up the run form when the first Action starts with
 blank inputs. A connector mismatch can add an editable Action to transform the
-data. If a required value cannot be derived, answer the clarification on the
-Action or change the workflow. Generation updates the draft. Source approval,
-connector permissions and publication are separate.
+data. Any missing values become runtime inputs. Generation updates the draft.
+Source approval, connector permissions and publication are separate.
 
 Use the **×** on a canvas item to remove it. **Revert unsaved changes** restores
 the saved draft. [Action Nodes, connectors and publishing](docs/workflows.md)

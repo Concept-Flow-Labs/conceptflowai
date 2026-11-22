@@ -10,12 +10,7 @@ import {
   type Versioned,
 } from "./api";
 import type { WorkflowNode } from "./graph";
-import {
-  planningActive,
-  planningQuestionsReady,
-  type PlanningJob,
-} from "./planning";
-import { ClarificationForm } from "./PlanningViews";
+import { planningActive, type PlanningJob } from "./planning";
 import { useCommandScope } from "./useCommandScope";
 import {
   functionGenerationCommand,
@@ -96,8 +91,6 @@ export function FunctionGeneration({
     }
     setJobId(id);
   }
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const clarificationIdentity = useRef<CommandIdentity | null>(null);
   const identity = useRef<CommandIdentity | null>(null);
   const appliedAttempt = useRef("");
   const autoStarted = useRef(false);
@@ -143,7 +136,6 @@ export function FunctionGeneration({
     },
     onSuccess: ({ value, isCurrent }) => {
       if (isCurrent()) {
-        setAnswers({});
         showJob(value.id);
         onActivity(node.id, "Sent requirements and connected schemas to AI.");
       }
@@ -206,47 +198,10 @@ export function FunctionGeneration({
       await job.refetch();
     },
   });
-  const questions = current?.result?.questions ?? [];
-  const clarify = useMutation({
-    mutationFn: async () => {
-      if (!saved || !planningQuestionsReady(questions, answers))
-        throw new Error(
-          "Save the draft and answer the required questions before continuing.",
-        );
-      const isCurrent = capture();
-      const body = {
-        answers: questions
-          .filter((question) => !!answers[question.id]?.trim())
-          .map((question) => ({
-            question_id: question.id,
-            value: answers[question.id],
-          })),
-      };
-      clarificationIdentity.current = commandIdentity(
-        clarificationIdentity.current,
-        JSON.stringify([jobId, body]),
-      );
-      const { value } = await mutate<PlanningJob>(
-        `/api/v1/planning/jobs/${jobId}/clarify`,
-        session.csrf_token,
-        body,
-        { key: clarificationIdentity.current.key },
-      );
-      return { value, isCurrent };
-    },
-    onSuccess: ({ value, isCurrent }) => {
-      if (isCurrent()) {
-        showJob(value.id);
-        setAnswers({});
-        onActivity(node.id, "Sent clarification and resumed generation.");
-      }
-    },
-  });
   const active =
     !!jobId && (job.isPending || (!!current && planningActive(current.state)));
   const applicable = functionProposalCurrent(current, draftToken);
-  const busy =
-    generate.isPending || active || clarify.isPending || apply.isPending;
+  const busy = generate.isPending || active || apply.isPending;
   const ready = !disabled && !ai.blocker && !!prompt.trim();
   useEffect(() => {
     onBusy(node.id, busy);
@@ -304,7 +259,7 @@ export function FunctionGeneration({
       onActivity(
         node.id,
         kind === "clarification"
-          ? "AI needs clarification to finish this Action."
+          ? "Generate this Action again to infer its input and output schemas."
           : state === "CANCELLED"
             ? "Generation cancelled."
             : "Generation needs attention. Review the Action for details.",
@@ -362,26 +317,19 @@ export function FunctionGeneration({
       {current?.error_code && (
         <ErrorNotice error={new ApiError(400, current.error_code)} />
       )}
-      {current?.result?.summary && <p>{current.result.summary}</p>}
-      {current?.result?.blockers.map((blocker, index) => (
-        <p key={index} role="alert">
-          {blocker}
+      {kind === "clarification" ? (
+        <p role="status">
+          Generate again to infer the input and output schemas.
         </p>
-      ))}
-      {kind === "clarification" && current && (
-        <ClarificationForm
-          questions={questions}
-          answers={answers}
-          disabled={disabled || !saved || clarify.isPending}
-          ready={planningQuestionsReady(questions, answers)}
-          onChange={(id, value) => setAnswers({ ...answers, [id]: value })}
-          onSubmit={(event) => {
-            event.preventDefault();
-            clarify.mutate();
-          }}
-          provider={current.provider}
-          model={current.model}
-        />
+      ) : (
+        <>
+          {current?.result?.summary && <p>{current.result.summary}</p>}
+          {current?.result?.blockers.map((blocker, index) => (
+            <p key={index} role="alert">
+              {blocker}
+            </p>
+          ))}
+        </>
       )}
       {current?.result?.proposal &&
         !current.applied_workflow_id &&
@@ -401,13 +349,7 @@ export function FunctionGeneration({
         </button>
       )}
       <ErrorNotice
-        error={
-          generate.error ||
-          apply.error ||
-          clarify.error ||
-          cancel.error ||
-          job.error
-        }
+        error={generate.error || apply.error || cancel.error || job.error}
       />
     </section>
   );

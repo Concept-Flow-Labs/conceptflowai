@@ -200,10 +200,9 @@ export function AiSettingsPage() {
                   }
                 />
                 <span>
-                  Allow this provider to process Action requirements,
-                  clarification answers and declared schemas for the Action and
-                  connected values. Keep secrets out of descriptions and
-                  schemas.
+                  Allow this provider to process Action requirements and
+                  declared schemas for the Action and connected values. Keep
+                  secrets out of descriptions and schemas.
                 </span>
               </label>
             )}
