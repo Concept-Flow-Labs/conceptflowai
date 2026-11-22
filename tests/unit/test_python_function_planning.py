@@ -20,7 +20,9 @@ from conceptflowai.planning.functions import (
     DIRECT_FUNCTION_VERSION,
     FUNCTION_PROMPT_VERSION,
     FUNCTION_REVIEW_VERSION,
+    GUIDED_FUNCTION_VERSION,
     LEGACY_REVIEW_VERSION,
+    REQUIREMENTS_PROMPT_VERSION,
     SCHEMA_INFERENCE_VERSION,
     compile_function_candidate,
     function_prompt_hash,
@@ -826,3 +828,73 @@ def test_generation_enforces_both_sides_of_a_connection(incompatible: str | None
         result = compile_function_candidate(reply, payload)
         assert result.proposal is not None
         assert result.proposal.definition["nodes"][1] == connector
+
+
+def test_guided_requirements_asks_questions_and_confirms_without_code() -> None:
+    state = state_with_function()
+    state.value = state.value.model_copy(update={"purpose": "python_requirements"})
+    payload = submit(state, state.value).input_payload
+    assert function_version(payload) == REQUIREMENTS_PROMPT_VERSION
+    proposal = envelope(CANDIDATE, mode="patch", token=state.token)
+    with pytest.raises(PlanningCompileError, match="ACTION_REQUIREMENTS_RESPONSE_INVALID"):
+        compile_function_candidate(json.dumps(proposal), payload)
+    reply = {
+        **proposal,
+        "kind": "clarification",
+        "summary": "Confirm the output.",
+        "questions": [
+            {
+                "id": "output",
+                "label": "What should the Action return?",
+                "choices": [],
+                "required": True,
+            }
+        ],
+        "proposed_change": None,
+    }
+    result = compile_function_candidate(json.dumps(reply), payload)
+    assert result.questions[0].id == "output" and result.proposal is None
+    reply.update(
+        kind="explanation", questions=[], summary="Take an integer and return it plus one."
+    )
+    result = compile_function_candidate(json.dumps(reply), payload)
+    assert result.kind == "explanation" and result.proposal is None
+
+
+def test_guided_generation_repairs_only_bijective_field_renames() -> None:
+    state = state_with_function()
+    state.value = state.value.model_copy(update={"purpose": "guided_python_function"})
+    target = copy.deepcopy(state.current["nodes"][0])
+    target.update(
+        id="next", inputs={"value": {"source": "node", "node_id": "code", "pointer": "/value"}}
+    )
+    state.current["nodes"].append(target)
+    state.current["edges"].append({"from": "code", "to": "next", "port": "success"})
+    target["config"]["input_schema"] = {
+        **SCHEMA,
+        "properties": {"customer_id": {"type": "integer"}},
+        "required": ["customer_id"],
+    }
+    candidate = {
+        **CANDIDATE,
+        "source": "def main(x):\n    return {'customerId': x}\n",
+        "output_schema": {
+            **SCHEMA,
+            "properties": {"customerId": {"type": "integer"}},
+            "required": ["customerId"],
+        },
+    }
+    payload, result = proposed(state, candidate)
+    assert function_version(payload) == GUIDED_FUNCTION_VERSION
+    assert result.proposal is not None
+    bridge = next(
+        node for node in result.proposal.definition["nodes"] if node["id"].startswith("schema_")
+    )
+    assert bridge["config"]["output_schema"]["required"] == ["customer_id"]
+    namespace: dict[str, Any] = {}
+    exec(bridge["config"]["source"], namespace)
+    assert namespace["main"](customerId=13) == {"customer_id": 13}
+    assert any(change.kind == "schema_mapping" for change in result.proposal.changes)
+    candidate["output_schema"]["properties"]["customerId"] = {"type": "string"}
+    with pytest.raises(PlanningCompileError, match="ACTION_SCHEMA_INCOMPATIBLE"):
+        proposed(state, candidate)

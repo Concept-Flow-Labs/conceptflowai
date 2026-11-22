@@ -50,7 +50,10 @@ import {
   workflowLifecycleChanged,
   type WorkflowState,
 } from "./workflowLifecycle";
-import { ArchivedWorkflowNotice } from "./WorkflowLifecycleViews";
+import {
+  ArchivedWorkflowNotice,
+  WorkflowEditorDetails,
+} from "./WorkflowLifecycleViews";
 
 interface Editor {
   name: string;
@@ -491,6 +494,13 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
           "A saved workflow in your private workspace."}
       </PageHeading>
       {archived && <ArchivedWorkflowNotice />}
+      {definition.ui?.guided_builder === true && (
+        <WorkflowEditorDetails
+          workflow={metadata.data}
+          busy={save.isPending}
+          fullscreen={false}
+        />
+      )}
       <ErrorNotice error={downloadError} />
       <WorkflowPortability
         source={{

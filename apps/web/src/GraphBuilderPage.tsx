@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import {
   Background,
@@ -986,6 +986,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     );
   if (!editing || !metadata.data)
     return <Loading label="Opening workflow builder…" />;
+  if (editing.value.ui?.guided_builder === true && canEdit)
+    return <Navigate to={`/app/builder/${workflowId}`} replace />;
   const resultBinding = editing.value.outputs.report;
   const resultId =
     resultBinding?.source === "node" ? resultBinding.node_id : "";

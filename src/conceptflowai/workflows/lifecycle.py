@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-LibraryState = Literal["active", "draft", "published", "archived", "all"]
+LibraryState = Literal["active", "draft", "unpublished", "published", "archived", "all"]
 MAX_LIFECYCLE_VERSION = 2_147_483_647
 
 

@@ -2,17 +2,38 @@
 
 Use this guide after [installing and opening the app](../README.md#install-and-start).
 
-## Create a workflow graphically
+## Create a workflow
 
-Set up [AI assistance](../README.md#configure-ai-assistance) and choose a
-provider and model in **Settings**. In **Workflow library**, choose **Start
-blank workflow**, enter a name and choose **Create workflow**.
+Choose **Start blank workflow** in the library. The builder opens with **Add
+connector node** and **Add Action Node**. Use **Save draft** at any point.
+The first save assigns `No Name - <count>` if the name is blank.
 
-**Available steps** offers two node types.
+- For a connector, select an approved account, enter its approved HTTPS URL and
+  choose **Save node**. The response is available as JSON text for the next
+  Action. Create an account grant under **Connectors** if one is needed.
+- For an Action, [configure an AI provider](../README.md#configure-ai-assistance)
+  and describe its input, work and output in **Action chatbot**. Answer any
+  questions, then choose **Generate code** when the chatbot confirms the
+  requirements. The test opens automatically. Supply JSON, choose **Test**,
+  and review the output. Choose **Save node** to accept that code or
+  **Back to chatbot** to revise the requirements and repeat.
 
-- **Action Node** generates an editable Python function from your requirements.
-- **Connection Node** lets you choose a connector operation and an approved
-  account. The operation defines the input and output contracts.
+**Concept Flow AI Bot** reports progress, graph validation errors and safe
+field-name mappings. A mapping can change key spelling, such as `customerId`
+to `customer_id`, while copying the value. The Bot reports incompatible
+types or ambiguous mappings that need revised requirements.
+
+With validation clear, choose **Run Workflow** to try the saved draft. The
+typed form marks invalid inputs and shows a matching example. Draft runs can
+execute isolated Actions and approved connector reads. They stay separate from
+published run history and do not publish the workflow. Enter a name and choose
+**Save and publish** to create a fixed version. **Workflows** lists published
+versions. **Draft Workflows** lists unpublished drafts and newer edits to
+published workflows.
+
+## Edit a workflow in the graph editor
+
+The graph editor opens existing graph workflows and [report templates](#reuse-a-workflow).
 
 The editor appends new nodes in a single sequence. To change connections
 manually, drag between compatible handles or select **From step** and **To
@@ -39,7 +60,7 @@ to return to the standard editor. Draft edits and the canvas zoom carry across
 both views. If the browser blocks native full screen, the editor fills the
 browser viewport.
 
-## Edit an existing workflow
+## Edit an existing graph workflow
 
 1. Open **Workflows**, find the workflow, and choose **Edit draft** on its card.
    The workflow title opens its overview and runs.
@@ -58,7 +79,7 @@ choose **Restore workflow** in **Workflow details** before editing.
 
 ## Create a Python function workflow
 
-Action Nodes run Python in isolation. To generate and test one:
+In existing graph workflows, Action Nodes run Python in isolation. To generate and test one:
 
 1. Add an **Action Node**, enter its **Requirements** and choose **Generate
    function**. Add further Actions for each transformation. The editor passes
@@ -190,6 +211,9 @@ private: filtered workflows currently cannot be exported, duplicated or sent as
 context for AI suggestions. Edit an existing filter directly in the graph.
 
 ## Save, publish and run
+
+For workflows in the graph editor, use the steps below. The guided builder uses
+[Run Workflow and Save and publish](#create-a-workflow).
 
 In the canvas, apply your step settings, then choose **Save draft**. Review
 **Draft validation** and resolve any issues before choosing **Publish saved

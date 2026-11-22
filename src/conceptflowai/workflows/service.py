@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -88,15 +89,16 @@ class WorkflowService:
         request_hash: str,
     ) -> tuple[WorkflowRecord, DraftRecord]:
         def definition(workflow_id: UUID) -> dict[str, Any]:
+            name = request.name or "No Name - 1"
             if request.definition is None:
                 return admit_draft(
-                    empty_definition(workflow_id, request.name, request.description), workflow_id
+                    empty_definition(workflow_id, name, request.description), workflow_id
                 )
             template = copy.deepcopy(request.definition)
             template.update(
                 workflow_id="wf_" + workflow_id.hex,
                 revision=0,
-                name=request.name,
+                name=name,
                 description=request.description,
             )
             return admit_draft(template, workflow_id)
@@ -298,6 +300,42 @@ class WorkflowService:
                         "A typed table artifact is required.",
                     )
                 )
+        if definition.get("ui", {}).get("guided_builder") is True and any(
+            node["type"] == "connector.operation" for node in definition["nodes"]
+        ):
+            from conceptflowai.connectors.contracts import ConnectorError
+            from conceptflowai.connectors.models import ConnectorConnection
+            from conceptflowai.connectors.repository import (
+                ConnectorRepositoryError,
+                capture_bindings,
+                validate_arguments,
+            )
+
+            try:
+                grants = {
+                    snapshot["alias"]: snapshot["connection_id"]
+                    for snapshot in capture_bindings(session, user_id, workspace_id, definition)
+                }
+                for node in definition["nodes"]:
+                    if node["type"] != "connector.operation":
+                        continue
+                    binding = node["inputs"].get("value", {})
+                    if binding.get("source") == "literal":
+                        identifier = grants[node["config"]["connection_alias"]]
+                        account = session.get(ConnectorConnection, UUID(identifier))
+                        if account is None:
+                            raise ConnectorRepositoryError("CONNECTOR_GRANT_UNAVAILABLE")
+                        validate_arguments(
+                            node["config"]["operation_id"], binding["value"], account
+                        )
+            except (ConnectorError, ConnectorRepositoryError) as error:
+                issues.append(
+                    ValidationIssue(
+                        error.code,
+                        "/connection_bindings",
+                        "Choose an active account approved for this exact HTTPS URL.",
+                    )
+                )
         return issues
 
     def validation(self, user_id: UUID, workflow_id: UUID) -> dict[str, Any]:
@@ -343,6 +381,11 @@ class WorkflowService:
                 )
 
         def prepare(definition: dict[str, Any], revision: int) -> PreparedRevision:
+            name = definition["name"].strip()
+            if not name or re.fullmatch(r"No Name - [0-9]+", name):
+                raise WorkflowDocumentError(
+                    "WORKFLOW_NAME_REQUIRED", "Enter a workflow name before publishing."
+                )
             snapshot = publication_snapshot(definition, revision, self.implementations)
             return (
                 snapshot.definition,

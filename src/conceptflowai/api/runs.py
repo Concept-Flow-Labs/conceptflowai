@@ -10,11 +10,11 @@ from starlette.concurrency import run_in_threadpool
 
 from conceptflowai.api.errors import APIError
 from conceptflowai.api.security import SessionSecurity
-from conceptflowai.api.workflows import command_body, idempotency_key
+from conceptflowai.api.workflows import command_body, edit_token, idempotency_key
 from conceptflowai.auth.models import Principal
 from conceptflowai.runtime.repository import RunRecord
 from conceptflowai.runtime.result_files import DownloadFormat, ResultFileError, result_file
-from conceptflowai.runtime.service import RunRequest, RunService
+from conceptflowai.runtime.service import PreviewRequest, RunRequest, RunService
 
 
 class RunSummary(BaseModel):
@@ -176,6 +176,38 @@ def run_router(service: RunService, security: SessionSecurity) -> APIRouter:
         key = idempotency_key(request)
         payload = await command_body(request, RunRequest)
         record = await run_in_threadpool(service.accept, user.user_id, workflow_id, payload, key)
+        response.headers["Location"] = f"/api/v1/runs/{record.id}"
+        response.headers["ETag"] = f'"{record.state_version}"'
+        return view(record)
+
+    @router.post(
+        "/workflows/{workflow_id}/preview-run",
+        response_model=RunView,
+        status_code=202,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": PreviewRequest.model_json_schema()}},
+            },
+            "parameters": mutation_headers
+            + [
+                {"name": name, "in": "header", "required": True, "schema": {"type": "string"}}
+                for name in ("Idempotency-Key", "If-Match")
+            ],
+        },
+    )
+    async def preview(
+        request: Request,
+        response: Response,
+        workflow_id: UUID,
+        user: Annotated[Principal, Depends(principal)],
+    ) -> RunView:
+        security.check_csrf(request, user)
+        key, token = idempotency_key(request), edit_token(request)
+        payload = await command_body(request, PreviewRequest)
+        record = await run_in_threadpool(
+            service.preview, user.user_id, workflow_id, token, payload, key
+        )
         response.headers["Location"] = f"/api/v1/runs/{record.id}"
         response.headers["ETag"] = f'"{record.state_version}"'
         return view(record)

@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -30,7 +31,7 @@ class Run(Base):
             "workflow_id", "initiator_user_id", "idempotency_key", name="uq_runs_acceptance"
         ),
         ForeignKeyConstraint(
-            ["workspace_id", "workflow_id", "revision"],
+            ["workspace_id", "workflow_id", "published_revision"],
             [
                 "workflow_revisions.workspace_id",
                 "workflow_revisions.workflow_id",
@@ -38,6 +39,12 @@ class Run(Base):
             ],
             name="fk_runs_revision",
         ),
+        ForeignKeyConstraint(
+            ["workspace_id", "workflow_id"],
+            ["workflows.workspace_id", "workflows.id"],
+            name="fk_runs_workflow",
+        ),
+        CheckConstraint("revision >= 0", name="ck_runs_revision_nonnegative"),
         CheckConstraint(
             "state IN ('QUEUED','RUNNING','CANCEL_REQUESTED','SUCCEEDED','FAILED','"
             "CANCELLED','EXPIRED')",
@@ -89,6 +96,9 @@ class Run(Base):
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     workflow_id: Mapped[UUID] = mapped_column(Uuid)
     revision: Mapped[int] = mapped_column(Integer)
+    published_revision: Mapped[int | None] = mapped_column(
+        Integer, Computed("NULLIF(revision, 0)", persisted=True), deferred=True
+    )
     initiator_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     definition: Mapped[dict[str, Any]] = mapped_column(JSONB)
     inputs: Mapped[dict[str, Any]] = mapped_column(JSONB)

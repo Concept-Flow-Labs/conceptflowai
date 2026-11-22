@@ -322,6 +322,8 @@ def prepare_connector_step(
         return True
     config = node["config"]
     operation = get_operation(config["operation_id"])
+    if run.revision == 0 and operation.effect != "read":
+        raise ConnectorRepositoryError("WORKFLOW_PREVIEW_READ_ONLY")
     snapshot = next(
         (s for s in run.connector_snapshots if s["alias"] == config["connection_alias"]), None
     )

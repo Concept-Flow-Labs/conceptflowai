@@ -1,8 +1,9 @@
 """Authenticated acceptance of pinned manual runs; no execution in HTTP handlers."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -10,6 +11,8 @@ from sqlalchemy.orm import Session
 from conceptflowai.config import Settings
 from conceptflowai.runtime.kernel import ExecutionKernel, KernelError
 from conceptflowai.runtime.repository import PreparedRun, RunRecord, RunRepository
+from conceptflowai.workflows.documents import publication_snapshot
+from conceptflowai.workflows.models import WorkflowDraft
 from conceptflowai.workflows.repository import RevisionRecord
 from conceptflowai.workflows.service import command_hash
 from conceptflowai.workflows.validation import node_manifests
@@ -18,6 +21,11 @@ from conceptflowai.workflows.validation import node_manifests
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     revision: int = Field(ge=1, le=2_147_483_647)
+    inputs: dict[str, Any] = Field(default_factory=dict)
+
+
+class PreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     inputs: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -114,25 +122,8 @@ class RunService:
         self.settings, self.repository, self.kernel = settings, repository, kernel
 
     def accept(self, user_id: UUID, workflow_id: UUID, request: RunRequest, key: str) -> RunRecord:
-        def prepare(session: Session, revision: RevisionRecord) -> PreparedRun:
-            if any(node["type"] == "python.function" for node in revision.definition["nodes"]):
-                from conceptflowai.runtime.python_policy import require_python_runner
-
-                require_python_runner(self.settings)
-            if any(node["type"] == "connector.operation" for node in revision.definition["nodes"]):
-                from conceptflowai.runtime.connector_policy import require_connector_broker
-
-                require_connector_broker(self.settings)
-            return prepare_run(
-                revision,
-                request.inputs,
-                self.kernel,
-                RunAdmissionLimits(
-                    self.settings.run_active_timeout_seconds,
-                    self.settings.runtime_max_active_runs,
-                    self.settings.run_artifact_max_bytes,
-                ),
-            )
+        def prepare(_session: Session, revision: RevisionRecord) -> PreparedRun:
+            return self._prepare(revision, request.inputs)
 
         return self.repository.accept(
             user_id,
@@ -140,5 +131,70 @@ class RunService:
             request.revision,
             key,
             command_hash(request.model_dump(mode="json")),
+            prepare,
+        )
+
+    def _prepare(self, revision: RevisionRecord, inputs: dict[str, Any]) -> PreparedRun:
+        types = {node["type"] for node in revision.definition["nodes"]}
+        if "python.function" in types:
+            from conceptflowai.runtime.python_policy import require_python_runner
+
+            require_python_runner(self.settings)
+        if "connector.operation" in types:
+            from conceptflowai.runtime.connector_policy import require_connector_broker
+
+            require_connector_broker(self.settings)
+        return prepare_run(
+            revision,
+            inputs,
+            self.kernel,
+            RunAdmissionLimits(
+                self.settings.run_active_timeout_seconds,
+                self.settings.runtime_max_active_runs,
+                self.settings.run_artifact_max_bytes,
+            ),
+        )
+
+    def preview(
+        self, user_id: UUID, workflow_id: UUID, token: str, request: PreviewRequest, key: str
+    ) -> RunRecord:
+        from conceptflowai.connectors.catalog import get_operation
+
+        def prepare(draft: WorkflowDraft) -> tuple[RevisionRecord, PreparedRun]:
+            for node in draft.definition["nodes"]:
+                if node["type"] == "python.function":
+                    continue
+                if (
+                    node["type"] != "connector.operation"
+                    or get_operation(
+                        node["config"]["operation_id"], require_implemented=True
+                    ).effect
+                    != "read"
+                ):
+                    raise KernelError("WORKFLOW_PREVIEW_READ_ONLY")
+            snapshot = publication_snapshot(
+                draft.definition, 1, self.kernel.installed_implementations()
+            )
+            revision = RevisionRecord(
+                id=uuid4(),
+                workflow_id=workflow_id,
+                workspace_id=draft.workspace_id,
+                revision=1,
+                definition=snapshot.definition,
+                definition_hash=snapshot.definition_hash,
+                execution_hash=snapshot.execution_hash,
+                pinned_dependencies=snapshot.pinned_dependencies,
+                publisher_user_id=user_id,
+                source_draft_edit_token=token,
+                created_at=datetime.now(UTC),
+            )
+            return revision, self._prepare(revision, request.inputs)
+
+        return self.repository.preview(
+            user_id,
+            workflow_id,
+            token,
+            key,
+            command_hash({"preview_draft": token, "inputs": request.inputs}),
             prepare,
         )

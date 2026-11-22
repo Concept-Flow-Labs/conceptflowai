@@ -39,37 +39,36 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 
 ## Build and run your first workflow
 
-1. [Enable an AI provider](#configure-ai-assistance). Open **Settings**, choose
-   a provider and model, and allow external Action processing if needed.
-2. In **Workflow library**, choose **Start blank workflow**. Enter a **Workflow
-   name** and select **Create workflow** to open the canvas.
-3. Under **Available steps**, add an **Action Node**. Enter its **Requirements**
-   and choose **Generate function**. The app saves the draft, checks connected
-   steps, infers the input and output schemas, and displays the editable
-   **Python code** in the Action. The saved Action gets an AI-generated name
-   on the canvas and in both **Connect steps** dropdowns. Use **Review & save
-   with AI** after editing to update the code and name.
-4. Add further Actions or choose a connector in a **Connection Node**. The
-   canvas appends each node to the workflow. **AI activity** tracks generation,
-   schema checks and application to the draft.
-5. Open **Schemas, approval & testing** to test and approve the saved source.
-   Save the draft, resolve **Draft validation** issues and choose **Publish
-   saved draft**. Open the workflow to supply inputs and run it.
+1. In **Workflow library**, choose **Start blank workflow**. Select **Add
+   connector node** or **Add Action Node**.
+2. For a connector, choose an approved HTTPS account and enter its exact JSON
+   endpoint URL. Choose **Save node**. For an Action, describe the input, what
+   the node should do, and the output. Answer any questions in **Action
+   chatbot**, then choose **Generate code**. Enter a JSON test input, choose
+   **Test**, and review the output. Choose **Save node** or return to the chatbot
+   to refine the requirements.
+3. Follow checks and run progress in **Concept Flow AI Bot**. When the checks
+   pass, choose **Run Workflow** to try the saved draft with workflow inputs.
+   The preview runs Actions in isolation and can fetch from approved read
+   endpoints.
+4. Enter a **Workflow name** and choose **Save and publish** when validation
+   passes. Open **Workflows** for published versions and **Draft Workflows**
+   for unpublished work, including edits to an already published workflow.
 
-Choose **Full screen** in the builder to give the canvas more room. The full
-screen toolbar keeps workflow actions visible and opens the step palette,
-settings, connections, AI activity and draft validation. Press **Esc** to return
-to the standard layout. Use **Fit View** in the canvas controls to bring the
-workflow’s steps into view after panning or zooming.
+**Save draft** is available throughout the builder. The first save supplies
+`No Name - <count>` if you leave the name blank. Replace it before publication.
+Action generation requires an [AI provider](#configure-ai-assistance). Connector
+credentials are kept in [approved account grants](docs/connectors.md), and the
+guided connector accepts an approved HTTPS endpoint that returns JSON.
 
-To edit an existing workflow, open **Workflows** and choose **Edit draft** on
-its card. Change a step or use **Workflow details** to edit the name and
-description, then choose **Save draft**. Publish when you want runs to use a
-new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workflow)
+To edit a saved workflow, choose **Edit draft** on its library card. Report
+templates and existing graph workflows open in the graph editor.
+[Working with workflows](docs/workflows.md)
 
 Use **Workflow details** at the top of the editor to archive or delete a
-workflow. To manage an archived workflow, choose **Archived** in the library
-and then **Open archived draft** on its card. [Archive or delete a workflow](docs/workflows.md#archive-a-workflow)
+workflow. For a workflow created in the guided builder, find **Workflow details**
+on its overview. To manage an archived workflow, choose **Archived** in the
+library and then **Open archived draft** on its card. [Archive or delete a workflow](docs/workflows.md#archive-a-workflow)
 
 ## More you can do
 
@@ -108,21 +107,14 @@ for the Action and connected values. Review any
 report-planning context separately when you submit a report request.
 [All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
 
-AI is required to build with Action and Connection Nodes. The library and
-canvas link to **Settings** when no provider is enabled. Published workflows
-and saved reports remain available to run without AI.
+AI is required for the Action chatbot and code generation. Published workflows
+can run with the configured execution services. During guided Action generation,
+the server checks Python syntax, the function signature and connected schemas.
+It can align unambiguous field names while preserving their values and reports
+the mapping in **Concept Flow AI Bot**. Test and accept the Action to record
+approval of its exact generated source.
 
-Action generation infers input and output schemas, checks compatibility with
-connected steps, and sets up the run form when the first Action starts with
-blank inputs. A connector mismatch can add an editable Action to transform the
-data. Any missing values become runtime inputs. **Review & save with AI**
-sends edited Python and its declared schemas to the configured model. The app
-checks the reviewed code for Python syntax and a compatible function signature.
-You can inspect suggested changes before saving. Test the saved code with
-representative inputs and approve it before publication.
-
-Use the **×** on a canvas item to remove it. **Revert unsaved changes** restores
-the saved draft. [Action Nodes, connectors and publishing](docs/workflows.md)
+[Action Nodes, connectors and publishing](docs/workflows.md)
 
 To offer your own list in the **Model** dropdown, set `PLANNING_ENABLED=true`
 and add `PLANNING_PROVIDERS` to the same `.env`. Each provider entry declares its
@@ -136,7 +128,7 @@ endpoint and models. Restart with `conceptflowai start` to apply the changes.
 | The browser didn't open | Open the local URL printed by `conceptflowai start`. From another terminal with the environment active, `conceptflowai status` shows the running address. |
 | Sign-in fails on an existing installation | Run `conceptflowai login` to see the username and password saved for that installation. |
 | Sign-in on the split-service development server | Use `admin` / `admin`. For a local Keycloak realm seeded with the old login, see [Fixture sign-in](docs/development.md#fixture-sign-in). |
-| A workflow won't publish or run | Read **Draft validation**, apply the corrected settings, save the draft and publish it. For a report, select a validated file matching the published reader. |
+| A workflow won't publish or run | Review **Concept Flow AI Bot** in the guided builder or **Draft validation** in the graph editor. Correct the flagged settings and save the draft. For a report, select a validated file matching the published reader. |
 | A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
 | A scheduled report doesn't start | Keep the app running, activate the schedule, and enroll a fresh matching file for each occurrence. |
 | **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |

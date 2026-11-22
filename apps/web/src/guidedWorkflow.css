@@ -1,0 +1,101 @@
+.guided-builder {
+  display: grid;
+  gap: 1rem;
+}
+
+.guided-header,
+.guided-columns {
+  display: grid;
+  gap: 1rem;
+}
+
+.guided-header {
+  grid-template-columns: minmax(0, 26rem) auto;
+  align-items: end;
+  justify-content: space-between;
+}
+
+.guided-columns {
+  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+  align-items: start;
+}
+
+.guided-main,
+.guided-bot,
+.guided-node,
+.guided-run {
+  display: grid;
+  min-width: 0;
+  gap: 0.85rem;
+}
+
+.guided-main,
+.guided-bot {
+  padding: 1rem;
+}
+
+.guided-bot {
+  position: sticky;
+  top: 1rem;
+}
+
+.guided-main h2,
+.guided-bot h2,
+.guided-main p,
+.guided-bot p,
+.guided-header h1,
+.guided-main h3 {
+  margin: 0;
+}
+
+.guided-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.guided-node > button {
+  justify-self: start;
+}
+
+.guided-node label textarea,
+.guided-node label select,
+.guided-node label input {
+  margin-top: 0.4rem;
+}
+
+.guided-main pre {
+  overflow: auto;
+  max-height: 18rem;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.guided-activity {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.workflow-library-tabs {
+  margin-block: 1rem;
+}
+
+@media (max-width: 760px) {
+  .guided-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .guided-bot {
+    top: 0;
+    order: -1;
+    max-height: 35vh;
+    overflow: auto;
+    z-index: 2;
+  }
+}

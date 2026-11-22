@@ -86,14 +86,15 @@ class StrictModel(BaseModel):
 
 
 class CreateWorkflowRequest(StrictModel):
-    name: str = Field(min_length=1, max_length=200)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
     definition: JsonObject | None = None
 
     @field_validator("name", "description")
     @classmethod
-    def valid_text(cls, value: str) -> str:
-        _postgres_text(value)
+    def valid_text(cls, value: str | None) -> str | None:
+        if value is not None:
+            _postgres_text(value)
         return value
 
     @field_validator("definition")

@@ -223,6 +223,7 @@ describe("private library filters and summary rendering", () => {
     expect(WORKFLOW_FILTERS).toEqual([
       "active",
       "draft",
+      "unpublished",
       "published",
       "archived",
       "all",

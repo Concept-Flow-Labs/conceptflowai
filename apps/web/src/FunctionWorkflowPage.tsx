@@ -28,7 +28,11 @@ import {
 } from "./functionRuns";
 import { ErrorNotice, Loading, PageHeading, Status, shortDate } from "./ui";
 import { workflowPermissions, type WorkflowState } from "./workflowLifecycle";
-import { ArchivedWorkflowNotice } from "./WorkflowLifecycleViews";
+import {
+  ArchivedWorkflowNotice,
+  WorkflowEditorDetails,
+} from "./WorkflowLifecycleViews";
+import { inputExample } from "./guidedWorkflow";
 import { JsonTriggers } from "./JsonTriggers";
 import { useCommandScope } from "./useCommandScope";
 
@@ -49,6 +53,9 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
     queryKey: ["draft", workflowId],
     queryFn: () => request<Draft>(`/api/v1/workflows/${workflowId}/draft`),
   });
+  const guided =
+    (draft.data?.value.definition as WorkflowDefinition | undefined)?.ui
+      ?.guided_builder === true;
   const revision = useQuery({
     queryKey: ["revision", workflowId, metadata.data?.published_revision],
     enabled: !!metadata.data?.published_revision,
@@ -61,7 +68,7 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
   });
   const validation = useQuery({
     queryKey: ["validation", workflowId, draft.data?.value.draft_edit_token],
-    enabled: !!draft.data,
+    enabled: !!draft.data && !guided,
     queryFn: async () =>
       parseValidation(
         (
@@ -151,16 +158,26 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
   });
   const run = useMutation({
     mutationFn: async () => {
+      const isCurrent = capture();
       if (
         !permissions.canRun ||
         !revision.data ||
-        !ready ||
+        (!guided && !ready) ||
+        valueIssues(schema, inputs).length ||
         keyRef.current !== key
       )
         throw new Error(
           "Validate the current exact revision and inputs before Run.",
         );
-      const isCurrent = capture();
+      if (guided) {
+        const check = await preflight.mutateAsync();
+        if (
+          !functionPreflightCurrent(check, key, revision.data.execution_hash) ||
+          keyRef.current !== key ||
+          !isCurrent()
+        )
+          return null;
+      }
       const body = { revision: revision.data.revision, inputs };
       runIdentity.current = commandIdentity(
         runIdentity.current,
@@ -176,7 +193,9 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
       ).value;
       return { result, isCurrent };
     },
-    onSuccess: ({ result, isCurrent }) => {
+    onSuccess: (completed) => {
+      if (!completed) return;
+      const { result, isCurrent } = completed;
       void client.invalidateQueries({
         queryKey: ["function-runs", workflowId],
       });
@@ -195,7 +214,9 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
         action={
           <Link className="button" to={`/app/workflows/${workflowId}/build`}>
             {permissions.canEdit
-              ? "Edit graph and steps"
+              ? guided
+                ? "Edit draft"
+                : "Edit graph and steps"
               : "Inspect graph and steps"}
           </Link>
         }
@@ -207,35 +228,43 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
       {metadata.data.lifecycle_state === "ARCHIVED" && (
         <ArchivedWorkflowNotice />
       )}
-      <section className="panel">
-        <h2>Saved draft</h2>
-        <ValidationIssues
-          issues={(validation.data?.issues ?? []).map((issue) => ({
-            ...issue,
-            path: issue.path ?? "/workflow",
-          }))}
+      {guided ? (
+        <WorkflowEditorDetails
+          workflow={metadata.data}
+          busy={run.isPending}
+          fullscreen={false}
         />
-        {validation.data?.publishable && (
-          <p className="success-text">Saved draft is ready to publish.</p>
-        )}
-        <ErrorNotice error={validation.error || publish.error} />
-        <button
-          type="button"
-          className="button button-secondary"
-          disabled={
-            !permissions.canEdit ||
-            !validation.data?.publishable ||
-            publish.isPending
-          }
-          onClick={() => publish.mutate()}
-        >
-          Publish saved draft
-        </button>
-        <p className="field-help">
-          Review each source in the builder. Source approval and a configured
-          isolated runner are required for execution.
-        </p>
-      </section>
+      ) : (
+        <section className="panel">
+          <h2>Saved draft</h2>
+          <ValidationIssues
+            issues={(validation.data?.issues ?? []).map((issue) => ({
+              ...issue,
+              path: issue.path ?? "/workflow",
+            }))}
+          />
+          {validation.data?.publishable && (
+            <p className="success-text">Saved draft is ready to publish.</p>
+          )}
+          <ErrorNotice error={validation.error || publish.error} />
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={
+              !permissions.canEdit ||
+              !validation.data?.publishable ||
+              publish.isPending
+            }
+            onClick={() => publish.mutate()}
+          >
+            Publish saved draft
+          </button>
+          <p className="field-help">
+            Review each source in the builder. Source approval and a configured
+            isolated runner are required for execution.
+          </p>
+        </section>
+      )}
       <section className="panel">
         <h2>Manual run</h2>
         {revision.data ? (
@@ -260,35 +289,52 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
             disabled={!permissions.canRun || run.isPending}
           />
         )}
-        <button
-          type="button"
-          className="button button-secondary"
-          disabled={
-            !revision.data ||
-            !permissions.canRun ||
-            (definition?.nodes.some(
-              (node) => node.type === "python.function",
-            ) &&
-              !capabilities.features.custom_python) ||
-            preflight.isPending ||
-            valueIssues(schema, inputs).length > 0
-          }
-          onClick={() => preflight.mutate()}
-        >
-          {preflight.isPending ? "Validating…" : "Validate before Run"}
-        </button>
+        {guided &&
+          revision.data &&
+          !!valueIssues(schema, inputs).length &&
+          inputExample(schema) && (
+            <details open>
+              <summary>Example input</summary>
+              <pre>{inputExample(schema)}</pre>
+            </details>
+          )}
+        {!guided && (
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={
+              !revision.data ||
+              !permissions.canRun ||
+              (definition?.nodes.some(
+                (node) => node.type === "python.function",
+              ) &&
+                !capabilities.features.custom_python) ||
+              preflight.isPending ||
+              valueIssues(schema, inputs).length > 0
+            }
+            onClick={() => preflight.mutate()}
+          >
+            {preflight.isPending ? "Validating…" : "Validate before Run"}
+          </button>
+        )}
         <button
           type="button"
           className="button"
           disabled={
-            !ready ||
+            (guided
+              ? !revision.data || !!valueIssues(schema, inputs).length
+              : !ready) ||
             !permissions.canRun ||
             run.isPending ||
             preflight.isPending
           }
           onClick={() => run.mutate()}
         >
-          {run.isPending ? "Starting…" : "Run validated version"}
+          {run.isPending
+            ? "Starting…"
+            : guided
+              ? "Run Workflow"
+              : "Run validated version"}
         </button>
         <ErrorNotice error={preflight.error || run.error} />
         {preflight.data?.key === key && (
@@ -297,7 +343,7 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
               issues={preflight.data.result.issues}
               count={preflight.data.result.issue_count}
             />
-            {ready && (
+            {ready && !guided && (
               <p className="success-text">
                 Current revision, inputs and isolated runner passed preflight.
                 Admission repeats these checks.
@@ -305,7 +351,7 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
             )}
           </>
         )}
-        {preflight.data && preflight.data.key !== key && (
+        {!guided && preflight.data && preflight.data.key !== key && (
           <p role="status">
             Inputs or workflow changed. Validate again before running.
           </p>

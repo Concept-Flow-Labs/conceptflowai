@@ -51,7 +51,7 @@ function renderWorkspace(
     ["workspaces", "member"],
     names.map((name, index) => ({ id: `w${index}`, name, role })),
   );
-  client.setQueryData(["library", "w0", "member", "active"], {
+  client.setQueryData(["library", "w0", "member", "published"], {
     pages: [[]],
     pageParams: [undefined],
   });
@@ -77,11 +77,12 @@ describe("workflow entry points", () => {
   it("offers a blank workflow and a separate catalog in the empty library", () => {
     const library = renderWorkspace();
     expect(library).toMatch(
-      /<button class="button"[^>]*>Start blank workflow<\/button>/,
+      /<a class="button" href="\/app\/builder"[^>]*>Start blank workflow<\/a>/,
     );
     expect(library).toContain('href="/app/templates"');
     expect(library).toContain("Browse templates</a>");
-    expect(library).toContain("No active workflows");
+    expect(library).toContain("No published workflows");
+    expect(library).toContain("Draft Workflows</button>");
     const viewerLibrary = renderWorkspace("viewer");
     expect(viewerLibrary).toContain("Browse templates</a>");
     expect(viewerLibrary).not.toContain("Start blank workflow");

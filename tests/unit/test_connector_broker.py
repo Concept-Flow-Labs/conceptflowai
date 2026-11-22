@@ -252,6 +252,22 @@ def test_changed_installed_implementation_fails_before_authority(
     assert not authority.events and not transport.calls
 
 
+def test_guided_https_read_projects_sanitized_json_from_any_json_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = [{"value": 0, "active": False, "password": "private"}, None, "plain"]
+    broker, authority, _transport, refs = setup(monkeypatch, response=response)
+    effect = authority.context["effect"]
+    effect["output_schema"] = {"type": "string"}
+    effect["result_pointer"] = "/body_json"
+    effect["request_hash"] = _effect_hash(effect)
+    authority.context["node"]["config"].update(
+        output_schema=effect["output_schema"], result_pointer=effect["result_pointer"]
+    )
+    result = broker.execute(*refs)
+    assert json.loads(result) == [{"value": 0, "active": False}, None, "plain"]
+
+
 def test_write_dispatch_is_durable_before_request_and_timeout_is_unknown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

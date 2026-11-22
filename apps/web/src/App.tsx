@@ -6,7 +6,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
 } from "react";
 import {
   useInfiniteQuery,
@@ -28,16 +27,13 @@ import {
 } from "react-router-dom";
 import {
   ApiError,
-  commandIdentity,
   mutate,
   request,
   type Capabilities,
-  type CreatedWorkflow,
   type Session,
   type Workspace,
   type Workflow,
   type RunSummary,
-  type CommandIdentity,
 } from "./api";
 import {
   Brand,
@@ -53,7 +49,6 @@ import {
 import { WorkflowPage } from "./WorkflowPage";
 import { RunPage } from "./RunPage";
 import { runHistoryKey } from "./queryPolicy";
-import { useCommandScope } from "./useCommandScope";
 import { WorkflowPortability } from "./WorkflowPortability";
 import { WorkflowLibraryCard } from "./WorkflowLifecycleViews";
 import {
@@ -76,6 +71,9 @@ import {
 import { WorkspaceDeletionBanner } from "./WorkspaceDeletionViews";
 const GraphBuilderPage = lazy(async () => ({
   default: (await import("./GraphBuilderPage")).GraphBuilderPage,
+}));
+const GuidedWorkflowPage = lazy(async () => ({
+  default: (await import("./GuidedWorkflowPage")).GuidedWorkflowPage,
 }));
 const TemplatesPage = lazy(async () => ({
   default: (await import("./TemplatesPage")).TemplatesPage,
@@ -157,6 +155,14 @@ export function App() {
           }
         />
         <Route path="workflows" element={<Library />} />
+        <Route
+          path="builder/:workflowId?"
+          element={
+            <Suspense fallback={<Loading label="Loading workflow builder…" />}>
+              <GuidedWorkflowPage />
+            </Suspense>
+          }
+        />
         <Route
           path="templates"
           element={
@@ -634,13 +640,9 @@ function Library() {
 
 function WorkflowLibrary() {
   const { session, workspace, capabilities } = useWorkspace();
-  const client = useQueryClient();
-  const navigate = useNavigate();
-  const [name, setName] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState("");
   const [params, setParams] = useSearchParams();
-  const state = workflowFilter(params.get("state"));
+  const state = workflowFilter(params.get("state") ?? "published");
   const { state: navigationState } = useLocation();
   const receipt = (
     navigationState as { deletedWorkflow?: WorkflowDeletionReceipt } | null
@@ -653,8 +655,6 @@ function WorkflowLibrary() {
   useEffect(() => {
     if (deletedName) libraryHeading.current?.focus();
   }, [deletedName]);
-  const createIdentity = useRef<CommandIdentity | null>(null);
-  const captureCompletion = useCommandScope(workspace.id);
   const workflows = useInfiniteQuery({
     queryKey: libraryQueryKey(workspace.id, session.user_id, state),
     initialPageParam: undefined as string | undefined,
@@ -667,30 +667,6 @@ function WorkflowLibrary() {
     getNextPageParam: (page) =>
       page.length === 50 ? page.at(-1)?.id : undefined,
   });
-  const create = useMutation({
-    mutationFn: async () => {
-      const isCurrent = captureCompletion();
-      createIdentity.current = commandIdentity(
-        createIdentity.current,
-        JSON.stringify([workspace.id, name.trim()]),
-      );
-      const result = (
-        await mutate<CreatedWorkflow>(
-          `/api/v1/workspaces/${workspace.id}/workflows`,
-          session.csrf_token,
-          { name: name.trim() },
-          { key: createIdentity.current.key },
-        )
-      ).value;
-      return { result, isCurrent };
-    },
-    onSuccess: async ({ result, isCurrent }) => {
-      await client.invalidateQueries({
-        queryKey: ["library", result.workflow.workspace_id],
-      });
-      if (isCurrent()) navigate(`/app/workflows/${result.workflow.id}/build`);
-    },
-  });
   const canEdit = ["owner", "admin", "builder"].includes(workspace.role);
   const all = workflows.data?.pages.flat() ?? [];
   const filtered = all.filter((item) =>
@@ -698,10 +674,6 @@ function WorkflowLibrary() {
       .toLowerCase()
       .includes(search.toLowerCase()),
   );
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (name.trim()) create.mutate();
-  }
   return (
     <>
       <PageHeading
@@ -718,100 +690,53 @@ function WorkflowLibrary() {
               </Link>
             )}
             {canEdit && (
-              <button
-                className="button"
-                type="button"
-                disabled={create.isPending || !planningAvailable(capabilities)}
-                onClick={() => setShowCreate(true)}
-              >
+              <Link className="button" to="/app/builder">
                 Start blank workflow
-              </button>
+              </Link>
             )}
           </div>
         }
       />
-      {!planningAvailable(capabilities) && (
-        <div className="notice notice-error" role="alert">
-          <div>
-            <strong>No AI provider is enabled</strong>
-            <p>
-              Set up AI to build workflows with Action and Connection Nodes.
-            </p>
-          </div>
-          <Link className="button button-secondary" to="/app/settings">
-            Open AI settings
-          </Link>
-        </div>
-      )}
       <WorkflowPortability />
-      {showCreate && (
-        <section
-          className="panel create-panel"
-          aria-labelledby="create-heading"
-        >
-          <form onSubmit={submit}>
-            <div>
-              <h2 id="create-heading">Name your workflow</h2>
-              <p className="muted">
-                Add Action or Connection Nodes on the canvas next.
-              </p>
-            </div>
-            <label htmlFor="workflow-name">Workflow name</label>
-            <div className="inline-form">
-              <input
-                autoFocus
-                id="workflow-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={200}
-                required
-                disabled={create.isPending}
-              />
-              <button
-                className="button"
-                disabled={create.isPending || !name.trim()}
-              >
-                {create.isPending ? "Creating…" : "Create workflow"}
-              </button>
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => setShowCreate(false)}
-                disabled={create.isPending}
-              >
-                Cancel
-              </button>
-            </div>
-            <ErrorNotice error={create.error} />
-          </form>
-        </section>
-      )}
+      <nav
+        className="heading-actions workflow-library-tabs"
+        aria-label="Workflow sections"
+      >
+        {(
+          [
+            ["published", "Workflows"],
+            ["unpublished", "Draft Workflows"],
+            ["archived", "Archived"],
+          ] as const
+        ).map(([filter, label]) => {
+          const selected =
+            filter === state || (state === "draft" && filter === "unpublished");
+          return (
+            <button
+              key={filter}
+              type="button"
+              className={`button${selected ? "" : " button-secondary"}`}
+              aria-pressed={selected}
+              onClick={() => setParams({ state: filter })}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </nav>
       <section className="library-section" aria-labelledby="library-heading">
         <div className="section-heading">
           <h2 id="library-heading" ref={libraryHeading} tabIndex={-1}>
-            Saved workflows{" "}
+            {state === "unpublished" || state === "draft"
+              ? "Draft Workflows"
+              : state === "archived"
+                ? "Archived workflows"
+                : "Workflows"}{" "}
             <span className="count">
               {all.length}
               {workflows.hasNextPage ? "+" : ""} loaded
             </span>
           </h2>
-          <label className="library-filter">
-            <span>Workflow state</span>
-            <select
-              value={state}
-              onChange={(event) => {
-                const next = new URLSearchParams(params);
-                next.set("state", event.target.value);
-                setParams(next);
-              }}
-            >
-              <option value="active">Active</option>
-              <option value="draft">Draft</option>
-              <option value="published">Published</option>
-              <option value="archived">Archived</option>
-              <option value="all">All states</option>
-            </select>
-          </label>
           <label className="search">
             <span className="sr-only">Search loaded workflows</span>
             <input
@@ -841,30 +766,12 @@ function WorkflowLibrary() {
                 workflow={item}
                 actorId={session.user_id}
                 workspaceRole={workspace.role}
+                draftSection={state === "draft" || state === "unpublished"}
               />
             ))}
           </div>
         ) : (
-          <Empty
-            title={libraryEmptyTitle(state, search)}
-            action={
-              !search && canEdit && !showCreate && state !== "archived" ? (
-                <button
-                  className="button"
-                  type="button"
-                  onClick={() => setShowCreate(true)}
-                >
-                  Create a workflow
-                </button>
-              ) : undefined
-            }
-          >
-            {search
-              ? "Try another search, or load more workflows in this state. Search covers only the loaded page results."
-              : state === "archived"
-                ? "Archived workflows keep their saved definition and history. Change the state filter to find active workflows."
-                : "Change the state filter to see other saved workflows."}
-          </Empty>
+          <Empty title={libraryEmptyTitle(state, search)}>{null}</Empty>
         )}
         {workflows.hasNextPage && (
           <div className="load-more">

@@ -1127,6 +1127,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workflows/{workflow_id}/preview-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_workflows__workflow_id__preview_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workflows/{workflow_id}/publish": {
         parameters: {
             query?: never;
@@ -6956,6 +6973,51 @@ export interface operations {
             };
         };
     };
+    preview_api_v1_workflows__workflow_id__preview_run_post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Inputs */
+                    inputs?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     publish_api_v1_workflows__workflow_id__publish_post: {
         parameters: {
             query?: never;
@@ -7918,7 +7980,7 @@ export interface operations {
                      * @default workflow
                      * @enum {string}
                      */
-                    purpose?: "workflow" | "python_function" | "python_source_review";
+                    purpose?: "workflow" | "python_function" | "python_source_review" | "python_requirements" | "guided_python_function";
                     /** Review Source */
                     review_source?: string | null;
                     /** Sheet Name */
@@ -8219,7 +8281,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 before?: string | null;
-                state?: "active" | "draft" | "published" | "archived" | "all";
+                state?: "active" | "draft" | "unpublished" | "published" | "archived" | "all";
             };
             header?: never;
             path: {
@@ -8275,7 +8337,7 @@ export interface operations {
                      */
                     description?: string;
                     /** Name */
-                    name: string;
+                    name?: string | null;
                 };
             };
         };

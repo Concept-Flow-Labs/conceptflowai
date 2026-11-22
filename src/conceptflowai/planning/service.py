@@ -32,7 +32,9 @@ from conceptflowai.planning.functions import (
     FUNCTION_PROMPT_VERSION,
     FUNCTION_REVIEW_VERSION,
     FUNCTION_REVIEW_VERSIONS,
+    GUIDED_FUNCTION_VERSION,
     MAX_REVIEW_SOURCE_BYTES,
+    REQUIREMENTS_PROMPT_VERSION,
     captured_function,
     compile_function_candidate,
     function_connections,
@@ -87,7 +89,13 @@ def _require_supported_filter_context(definition: Any) -> None:
 
 
 class PlanningRequest(StrictModel):
-    purpose: Literal["workflow", "python_function", "python_source_review"] = "workflow"
+    purpose: Literal[
+        "workflow",
+        "python_function",
+        "python_source_review",
+        "python_requirements",
+        "guided_python_function",
+    ] = "workflow"
     node_id: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
     provider: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     model: str = Field(min_length=1, max_length=200)
@@ -221,7 +229,7 @@ class PlanningService:
                 403,
             )
         review = request.purpose == "python_source_review"
-        function = request.purpose in {"python_function", "python_source_review"}
+        function = request.purpose != "workflow"
         if review != (request.review_source is not None):
             raise PlanningServiceError(
                 "PYTHON_REVIEW_CONTEXT_INVALID", "Provide source only for a Python review."
@@ -355,9 +363,14 @@ class PlanningService:
                     "Save and select an enabled Python function.",
                 )
             payload["purpose"] = "python_function"
-            payload["function_prompt_version"] = (
-                FUNCTION_REVIEW_VERSION if review else FUNCTION_PROMPT_VERSION
-            )
+            if request.purpose == "python_requirements":
+                payload["function_prompt_version"] = REQUIREMENTS_PROMPT_VERSION
+            elif request.purpose == "guided_python_function":
+                payload["function_prompt_version"] = GUIDED_FUNCTION_VERSION
+            else:
+                payload["function_prompt_version"] = (
+                    FUNCTION_REVIEW_VERSION if review else FUNCTION_PROMPT_VERSION
+                )
             payload["function"] = {
                 "node_id": request.node_id,
                 "input_schema": copy.deepcopy(node["config"]["input_schema"]),
@@ -375,7 +388,11 @@ class PlanningService:
                     "Review the selected function's declared input and output schemas.",
                 ) from None
             if not review:
-                payload["connections"] = function_connections(definition, node)
+                payload["connections"] = function_connections(
+                    definition,
+                    node,
+                    revising=request.purpose in {"python_requirements", "guided_python_function"},
+                )
         elif request.node_id is not None:
             raise PlanningServiceError(
                 "PLANNING_CONTEXT_INVALID", "Select a function generation purpose."

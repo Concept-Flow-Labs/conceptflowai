@@ -28,8 +28,8 @@ from conceptflowai.runtime.models import (
 )
 from conceptflowai.tenancy.models import Membership, User, Workspace
 from conceptflowai.workflows.lifecycle import require_active_workflow
-from conceptflowai.workflows.models import WorkflowRevision
-from conceptflowai.workflows.repository import RevisionRecord, _revision
+from conceptflowai.workflows.models import Workflow, WorkflowDraft, WorkflowRevision
+from conceptflowai.workflows.repository import RevisionRecord, WorkflowConflictError, _revision
 
 if TYPE_CHECKING:
     from conceptflowai.runtime.kernel import ExecutionKernel
@@ -259,12 +259,13 @@ def _role(session: Session, user_id: UUID, workspace_id: UUID, *, start: bool = 
 def admit_prepared_run(
     session: Session,
     user_id: UUID,
-    published: WorkflowRevision,
+    published: WorkflowRevision | RevisionRecord,
     prepared: PreparedRun,
     idempotency_key: str,
     request_hash: str,
     *,
     run_id: UUID | None = None,
+    preview: bool = False,
 ) -> RunRecord:
     """Admit inside the caller's transaction and held workspace admission lock.
 
@@ -360,7 +361,7 @@ def admit_prepared_run(
         id=run_id or uuid4(),
         workspace_id=published.workspace_id,
         workflow_id=workflow_id,
-        revision=revision,
+        revision=0 if preview else revision,
         initiator_user_id=user_id,
         definition=copy.deepcopy(published.definition),
         definition_hash=published.definition_hash,
@@ -495,6 +496,50 @@ class RunRepository:
         with self._transaction(user_id) as session:
             return _run(self._owned(session, user_id, run_id))
 
+    def preview(
+        self,
+        user_id: UUID,
+        workflow_id: UUID,
+        token: str,
+        idempotency_key: str,
+        request_hash: str,
+        prepare: Callable[[WorkflowDraft], tuple[RevisionRecord, PreparedRun]],
+    ) -> RunRecord:
+        with self._transaction(user_id) as session:
+            workflow = session.scalar(select(Workflow).where(Workflow.id == workflow_id))
+            if workflow is None:
+                raise RuntimeNotFoundError
+            workspace_id = workflow.workspace_id
+            if _role(session, user_id, workspace_id) not in {"owner", "admin", "builder"}:
+                raise RuntimePermissionError
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:workspace, 0))"),
+                {"workspace": str(workspace_id)},
+            )
+            existing = session.scalar(
+                select(Run).where(
+                    Run.workflow_id == workflow_id,
+                    Run.initiator_user_id == user_id,
+                    Run.idempotency_key == idempotency_key,
+                )
+            )
+            if existing is not None:
+                if existing.revision != 0 or existing.request_hash != request_hash:
+                    raise RuntimeIdempotencyConflict
+                return _run(existing)
+            require_active_workflow(session, workflow_id, workspace_id)
+            draft = session.scalar(
+                select(WorkflowDraft)
+                .where(WorkflowDraft.workflow_id == workflow_id)
+                .with_for_update(read=True)
+            )
+            if draft is None or draft.draft_edit_token != token:
+                raise WorkflowConflictError
+            snapshot, prepared = prepare(draft)
+            return admit_prepared_run(
+                session, user_id, snapshot, prepared, idempotency_key, request_hash, preview=True
+            )
+
     def list_own(
         self, user_id: UUID, workflow_id: UUID, limit: int = 50, before: UUID | None = None
     ) -> list[RunRecord]:
@@ -506,8 +551,6 @@ class RunRepository:
             )
             if published is None:
                 # A workflow with no revision can still be an authorized empty list.
-                from conceptflowai.workflows.models import Workflow
-
                 workflow = session.scalar(select(Workflow).where(Workflow.id == workflow_id))
                 if workflow is None:
                     raise RuntimeNotFoundError
@@ -515,7 +558,7 @@ class RunRepository:
             else:
                 _role(session, user_id, published.workspace_id)
             statement = select(Run).where(
-                Run.workflow_id == workflow_id, Run.initiator_user_id == user_id
+                Run.workflow_id == workflow_id, Run.initiator_user_id == user_id, Run.revision > 0
             )
             if before:
                 statement = statement.where(Run.id < before)

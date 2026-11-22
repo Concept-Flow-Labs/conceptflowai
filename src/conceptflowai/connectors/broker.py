@@ -579,8 +579,18 @@ class ConnectorBroker:
             ):
                 raise ConnectorError("CONNECTOR_OUTPUT_INVALID", outcome_unknown=write)
             try:
+                value = _redact_credentials(result.value, sensitive)
+                if (
+                    operation.operation_id == "http.get_json"
+                    and effect["result_pointer"] == "/body_json"
+                ):
+                    # Serialize after credential redaction so arbitrary JSON shapes
+                    # fit the guided connector's single text result contract.
+                    value = {
+                        "body_json": json.dumps(value["body"], ensure_ascii=False, allow_nan=False)
+                    }
                 projected = project_result(
-                    _redact_credentials(result.value, sensitive),
+                    value,
                     effect["output_schema"],
                     result_pointer=effect["result_pointer"],
                     max_bytes=policy.max_response_bytes,

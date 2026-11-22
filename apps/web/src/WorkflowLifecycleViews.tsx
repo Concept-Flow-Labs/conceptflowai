@@ -432,10 +432,12 @@ export function WorkflowLibraryCard({
   workflow,
   actorId,
   workspaceRole,
+  draftSection = false,
 }: {
   workflow: WorkflowLibraryItem;
   actorId: string;
   workspaceRole: string;
+  draftSection?: boolean;
 }) {
   const archived = workflowArchived(workflow);
   const canOpenEditor = canManageWorkflowLifecycle(workspaceRole);
@@ -451,7 +453,7 @@ export function WorkflowLibraryCard({
           state={
             archived
               ? "ARCHIVED"
-              : workflow.published_revision
+              : workflow.published_revision && !draftSection
                 ? "PUBLISHED"
                 : "DRAFT"
           }
@@ -487,7 +489,7 @@ export function WorkflowLibraryCard({
       </dl>
       <div className="card-bottom">
         <span>
-          {workflow.published_revision
+          {workflow.published_revision && !draftSection
             ? `Version ${workflow.published_revision}`
             : "Unpublished draft"}
         </span>

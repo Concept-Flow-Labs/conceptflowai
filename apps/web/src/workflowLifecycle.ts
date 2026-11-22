@@ -2,10 +2,11 @@ import type { components } from "./generated/api";
 import { ApiError, commandIdentity, mutate, type CommandIdentity } from "./api";
 
 export type WorkflowFilter =
-  "active" | "draft" | "published" | "archived" | "all";
+  "active" | "draft" | "unpublished" | "published" | "archived" | "all";
 export const WORKFLOW_FILTERS: readonly WorkflowFilter[] = [
   "active",
   "draft",
+  "unpublished",
   "published",
   "archived",
   "all",
@@ -146,6 +147,7 @@ export function libraryEmptyTitle(
   const titles: Record<WorkflowFilter, string> = {
     active: "No active workflows",
     draft: "No draft workflows",
+    unpublished: "No draft workflows",
     published: "No published workflows",
     archived: "No archived workflows",
     all: "Your first workflow starts here",

@@ -240,7 +240,7 @@ class WorkflowRepository:
         self,
         user_id: UUID,
         workspace_id: UUID,
-        name: str,
+        name: str | None,
         description: str,
         definition_factory: Callable[[UUID], JsonObject],
         idempotency_key: str,
@@ -250,6 +250,19 @@ class WorkflowRepository:
             self._role(session, user_id, workspace_id, edit=True)
             if not workspace_active(session, workspace_id, lock=True):
                 raise WorkflowNotFoundError
+            unnamed = name is None
+            if unnamed:
+                session.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
+                    {"key": f"draft-name:{workspace_id}"},
+                )
+                names = select(Workflow.name).where(Workflow.workspace_id == workspace_id)
+                count = (
+                    session.scalar(select(func.count()).select_from(names.subquery())) or 0
+                ) + 1
+                while session.scalar(names.where(Workflow.name == f"No Name - {count}").limit(1)):
+                    count += 1
+                name = f"No Name - {count}"
             workflow_id = uuid4()
             session.execute(
                 insert(Workflow)
@@ -280,11 +293,14 @@ class WorkflowRepository:
             if workflow is None or workflow.request_hash != request_hash:
                 raise WorkflowIdempotencyConflict
             if workflow.id == workflow_id:
+                definition = copy.deepcopy(definition_factory(workflow_id))
+                if unnamed:
+                    definition["name"] = name
                 session.add(
                     WorkflowDraft(
                         workflow_id=workflow_id,
                         workspace_id=workspace_id,
-                        definition=copy.deepcopy(definition_factory(workflow_id)),
+                        definition=definition,
                         draft_edit_token=str(uuid4()),
                         last_editor_user_id=user_id,
                     )
@@ -362,14 +378,33 @@ class WorkflowRepository:
 
     @staticmethod
     def _filter_library(statement: Select[Workflow], state: LibraryState) -> Select[Workflow]:
-        if state not in {"active", "draft", "published", "archived", "all"}:
+        if state not in {"active", "draft", "unpublished", "published", "archived", "all"}:
             raise ValueError("Invalid workflow library state")
-        if state in {"active", "draft", "published"}:
+        if state in {"active", "draft", "unpublished", "published"}:
             statement = statement.where(Workflow.lifecycle_state == "ACTIVE")
         elif state == "archived":
             statement = statement.where(Workflow.lifecycle_state == "ARCHIVED")
         if state == "draft":
             statement = statement.where(Workflow.published_revision.is_(None))
+        elif state == "unpublished":
+            changed = (
+                select(WorkflowDraft.workflow_id)
+                .join(
+                    WorkflowRevision,
+                    and_(
+                        WorkflowRevision.workflow_id == WorkflowDraft.workflow_id,
+                        WorkflowRevision.workspace_id == WorkflowDraft.workspace_id,
+                    ),
+                )
+                .where(
+                    WorkflowDraft.workflow_id == Workflow.id,
+                    WorkflowRevision.revision == Workflow.published_revision,
+                    WorkflowDraft.definition.delete_path(["revision"])
+                    != WorkflowRevision.definition.delete_path(["revision"]),
+                )
+                .exists()
+            )
+            statement = statement.where(Workflow.published_revision.is_(None) | changed)
         elif state == "published":
             statement = statement.where(Workflow.published_revision.is_not(None))
         return statement
@@ -415,6 +450,7 @@ class WorkflowRepository:
                 .where(
                     Run.workspace_id == workspace_id,
                     Run.initiator_user_id == user_id,
+                    Run.revision > 0,
                     Run.workflow_id.in_(workflow_ids),
                 )
                 .subquery()
