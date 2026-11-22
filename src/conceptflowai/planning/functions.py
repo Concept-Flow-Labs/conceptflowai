@@ -27,7 +27,7 @@ from conceptflowai.workflows.documents import (
     apply_operations,
     canonical_hash,
 )
-from conceptflowai.workflows.validation import _input_schema_issues, workflow_definition_hash
+from conceptflowai.workflows.validation import _input_schema_issues, draft_definition_hash
 
 LEGACY_FUNCTION_VERSION = "python-function-generator-v1"
 FUNCTION_PROMPT_VERSION = "python-function-generator-v2"
@@ -290,7 +290,7 @@ def compile_function_candidate(text: str, payload: dict[str, Any]) -> PlanningRe
                 mode="patch",
                 definition=definition,
                 operations=operations,
-                definition_hash=workflow_definition_hash(definition),
+                definition_hash=draft_definition_hash(definition),
                 draft_edit_token=context["draft_edit_token"],
                 changes=[
                     ChangeView(

@@ -25,7 +25,9 @@ from conceptflowai.planning.provider_types import ModelReply, Usage
 from conceptflowai.planning.repository import PlanningClaim, PlanningJobRecord, PlanningJobs
 from conceptflowai.planning.service import ClarificationRequest, PlanningServiceError
 from conceptflowai.planning.worker import PlanningWorker
-from conceptflowai.workflows.documents import admit_draft, canonical_hash
+from conceptflowai.workflows.documents import admit_draft, canonical_hash, publication_issues
+from conceptflowai.workflows.validation import workflow_definition_hash
+from tests.unit.test_connector_workflow import definition as connector_definition
 from tests.unit.test_filter_planning import envelope
 from tests.unit.test_planning_domain import definition
 from tests.unit.test_planning_xlsx_service import draft, harness, request, submit
@@ -171,6 +173,7 @@ def test_generation_applies_source_and_schemas_and_clears_approval() -> None:
     expected["nodes"][0]["config"].update(**CANDIDATE, approved_source_hash="")
     expected = admit_draft(expected, state.workflow_id)
     assert actual == expected
+    assert state.result.proposal.definition_hash == workflow_definition_hash(expected)
     assert len(state.writes) == 1
     assert state.current["nodes"][0]["config"]["source"] != SOURCE
 
@@ -500,7 +503,10 @@ def test_report_submission_boundary_rejects_private_code_before_wire_constructio
     build.assert_not_called()
 
 
-def test_inferred_entry_fields_populate_a_blank_manual_run_form() -> None:
+@pytest.mark.parametrize("unfinished_connector", [False, True])
+def test_inferred_entry_fields_populate_a_blank_manual_run_form(
+    unfinished_connector: bool,
+) -> None:
     state = state_with_function()
     graph = state.current
     graph["input_schema"] = {
@@ -511,10 +517,20 @@ def test_inferred_entry_fields_populate_a_blank_manual_run_form() -> None:
     }
     graph["nodes"][0]["config"]["input_schema"] = graph["input_schema"]
     graph["nodes"][0]["inputs"]["value"]["pointer"] = ""
+    if unfinished_connector:
+        graph["nodes"].append(connector_definition()["nodes"][0])
     state = application(state)
     applied = state.service.apply(state.user_id, state.job_id, 1, state.expected_hash)
     assert applied["input_schema"] == SCHEMA
     assert state.result.proposal.operations[1] == {"op": "set_input_schema", "schema": SCHEMA}
+    if unfinished_connector:
+        assert applied["nodes"][1] == graph["nodes"][1]
+        assert applied["edges"] == graph["edges"]
+        assert applied["connection_bindings"] == graph["connection_bindings"]
+        assert {issue.code for issue in publication_issues(applied).issues} >= {
+            "CONNECTOR_CONNECTION_REQUIRED",
+            "UNREACHABLE_NODE",
+        }
 
 
 def test_preexisting_function_job_still_compiles_its_pinned_source_only_response() -> None:

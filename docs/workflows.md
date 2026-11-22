@@ -138,7 +138,9 @@ source proposal** for a saved draft. The item shows code as it arrives.
 Review the finished source and both schemas, then choose **Apply function
 proposal to saved draft**. For a first step bound to the whole empty workflow
 input object, applying the proposal also populates the manual run form.
-Test the function and approve the reviewed source before publishing.
+You can generate and apply the proposal while other steps are incomplete.
+Resolve **Draft validation** issues and approve the reviewed source before
+publishing. Test the published function with a manual run.
 
 Generation sends the description, saved input/output schemas and any explicitly
 approved clarification answers. It does not send existing source, surrounding

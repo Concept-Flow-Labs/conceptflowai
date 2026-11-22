@@ -109,9 +109,10 @@ draft and generate source** or, for a saved draft, **Generate source proposal**.
 **Reset AI options** restores the default provider and model and clears consent. For external providers, review the schemas
 and allow processing first. The dark code preview in the canvas item follows
 the newest lines as Python source arrives. Providers that return one complete
-response show the code at completion. Review the
-proposal and choose **Apply function proposal to saved draft**. Approve the exact
-source in step settings before publishing.
+response show the code at completion. Review the proposal and choose **Apply
+function proposal to saved draft**, even while other steps need attention.
+Resolve **Draft validation** issues and approve the exact source in step
+settings before publishing.
 
 To offer your own list in the **Model** dropdown, set `PLANNING_ENABLED=true`
 and add `PLANNING_PROVIDERS` to the same `.env`. Each provider entry declares its

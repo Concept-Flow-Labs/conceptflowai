@@ -552,14 +552,18 @@ def validate_workflow(document: Any) -> ValidationResult:
 
 
 def workflow_definition_hash(document: JsonObject) -> str:
-    """Fingerprint a valid draft; this is not a publication execution hash.
-
-    Canonical JSON uses sorted keys, compact separators, UTF-8, and finite JSON
-    numbers. Identity/revision and display fields are excluded. Publication
-    must additionally bind actual implementation, template and model digests.
-    """
+    """Validate and fingerprint a workflow definition."""
     if not validate_workflow(document).valid:
         raise ValueError("Cannot fingerprint an invalid workflow definition.")
+    return draft_definition_hash(document)
+
+
+def draft_definition_hash(document: JsonObject) -> str:
+    """Fingerprint an admitted draft before graph and publication validation.
+
+    The hash excludes workflow identity, revision and display fields and uses
+    the same encoding as the validated workflow definition hash.
+    """
     payload = {
         key: value
         for key, value in document.items()
