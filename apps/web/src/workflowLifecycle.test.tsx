@@ -8,7 +8,7 @@ import {
   ArchivedWorkflowNotice,
   LifecycleReview,
   WorkflowDeleteDialog,
-  WorkflowEditorActions,
+  WorkflowEditorDetails,
   WorkflowLibraryCard,
 } from "./WorkflowLifecycleViews";
 import {
@@ -82,10 +82,11 @@ function cardHtml(
   );
 }
 
-function editorActionsHtml(
+function editorDetailsHtml(
   item: WorkflowLibraryItem,
   actorId: string,
   role: string,
+  fullscreen = false,
 ) {
   vi.mocked(useWorkspace).mockReturnValue({
     workspace: { id: item.workspace_id, role },
@@ -94,7 +95,17 @@ function editorActionsHtml(
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <WorkflowEditorActions workflow={item} busy={false} />
+        <WorkflowEditorDetails
+          workflow={item}
+          busy={false}
+          fullscreen={fullscreen}
+        >
+          {!fullscreen && (
+            <label>
+              Name <input defaultValue={item.name} />
+            </label>
+          )}
+        </WorkflowEditorDetails>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -122,17 +133,42 @@ afterEach(() => {
 });
 
 describe("workflow deletion", () => {
+  it("renders workflow details and lifecycle controls without a disclosure", () => {
+    const html = editorDetailsHtml(workflow, workflow.owner_user_id, "owner");
+    expect(html).toContain("<section");
+    expect(html).toContain(">Workflow details</h2>");
+    expect(html).toContain("<input");
+    expect(html).toContain("Archive workflow");
+    expect(html).toContain("Delete workflow");
+    expect(html).not.toMatch(/<(details|summary)\b/);
+  });
+
+  it("shows the workflow actions above the fullscreen canvas for authorized roles", () => {
+    const html = editorDetailsHtml(
+      archived,
+      archived.owner_user_id,
+      "owner",
+      true,
+    );
+    expect(html).toContain(">Workflow actions</h2>");
+    expect(html).toContain("Restore workflow");
+    expect(html).toContain("Delete workflow");
+    expect(
+      editorDetailsHtml(archived, archived.owner_user_id, "viewer", true),
+    ).toBe("");
+  });
+
   it("keeps workflow state changes and deletion in the editor for authorized roles", () => {
     for (const item of [workflow, archived]) {
       const actions =
         item === archived ? "Restore workflow" : "Archive workflow";
       expect(cardHtml(item)).not.toMatch(/(Archive|Restore|Delete) workflow/);
       for (const role of ["owner", "admin", "builder"]) {
-        const html = editorActionsHtml(item, item.owner_user_id, role);
+        const html = editorDetailsHtml(item, item.owner_user_id, role);
         expect(html).toContain(actions);
         expect(html).toContain("Delete workflow");
       }
-      const anotherBuilder = editorActionsHtml(
+      const anotherBuilder = editorDetailsHtml(
         item,
         "another-member",
         "builder",
@@ -140,7 +176,9 @@ describe("workflow deletion", () => {
       expect(anotherBuilder).toContain(actions);
       expect(anotherBuilder).not.toContain("Delete workflow");
       for (const role of ["viewer", "operator"]) {
-        expect(editorActionsHtml(item, item.owner_user_id, role)).toBe("");
+        const details = editorDetailsHtml(item, item.owner_user_id, role);
+        expect(details).toContain(">Workflow details</h2>");
+        expect(details).not.toMatch(/(Archive|Restore|Delete) workflow/);
       }
     }
   });

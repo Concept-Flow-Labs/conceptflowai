@@ -45,7 +45,7 @@ import {
 } from "./workflowLifecycle";
 import {
   ArchivedWorkflowNotice,
-  WorkflowEditorActions,
+  WorkflowEditorDetails,
 } from "./WorkflowLifecycleViews";
 import {
   hasFileSteps,
@@ -927,46 +927,32 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const resultBinding = editing.value.outputs.report;
   const resultId =
     resultBinding?.source === "node" ? resultBinding.node_id : "";
-  const workflowDetails = (
-    <details className="draft-details">
-      <summary>Workflow details</summary>
-      <div className="settings-row">
-        <div>
-          <label htmlFor="draft-name">Name</label>
-          <input
-            id="draft-name"
-            value={editing.value.name}
-            onChange={(event) => editMetadata("name", event.target.value)}
-            maxLength={200}
-            required
-            aria-invalid={!editing.value.name.trim()}
-            readOnly={graphLocked}
-          />
-        </div>
-        <div>
-          <label htmlFor="draft-description">Description</label>
-          <textarea
-            id="draft-description"
-            value={editing.value.description}
-            onChange={(event) =>
-              editMetadata("description", event.target.value)
-            }
-            maxLength={2000}
-            rows={2}
-            readOnly={graphLocked}
-          />
-        </div>
+  const workflowFields = (
+    <div className="settings-row draft-fields">
+      <div>
+        <label htmlFor="draft-name">Name</label>
+        <input
+          id="draft-name"
+          value={editing.value.name}
+          onChange={(event) => editMetadata("name", event.target.value)}
+          maxLength={200}
+          required
+          aria-invalid={!editing.value.name.trim()}
+          readOnly={graphLocked}
+        />
       </div>
-      <WorkflowEditorActions
-        workflow={metadata.data}
-        busy={
-          save.isPending ||
-          publish.isPending ||
-          applyGeneration.isPending ||
-          !!activeAction
-        }
-      />
-    </details>
+      <div>
+        <label htmlFor="draft-description">Description</label>
+        <textarea
+          id="draft-description"
+          value={editing.value.description}
+          onChange={(event) => editMetadata("description", event.target.value)}
+          maxLength={2000}
+          rows={2}
+          readOnly={graphLocked}
+        />
+      </div>
+    </div>
   );
   return (
     <div
@@ -1048,7 +1034,18 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         Add and connect steps. Save your draft and resolve validation issues
         before publishing.
       </PageHeading>
-      {!fullscreen && workflowDetails}
+      <WorkflowEditorDetails
+        workflow={metadata.data}
+        fullscreen={fullscreen}
+        busy={
+          save.isPending ||
+          publish.isPending ||
+          applyGeneration.isPending ||
+          !!activeAction
+        }
+      >
+        {!fullscreen && workflowFields}
+      </WorkflowEditorDetails>
       <div className="graph-draft-notices">
         {archived && <ArchivedWorkflowNotice />}
         <ErrorNotice
@@ -1770,7 +1767,12 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         hidden={fullscreen && floatingTool !== "draft"}
         tabIndex={fullscreen ? -1 : undefined}
       >
-        {fullscreen && workflowDetails}
+        {fullscreen && (
+          <div>
+            <h2>Workflow details</h2>
+            {workflowFields}
+          </div>
+        )}
         <div>
           <h2 id="graph-validation-heading">Draft validation</h2>
           <p className="muted">

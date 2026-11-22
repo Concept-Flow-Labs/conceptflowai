@@ -32,7 +32,8 @@ Choose **Full screen** to expand the canvas. The toolbar keeps **Save draft**
 and **Revert changes** available. Use **Add steps**, **Step list**, **Settings**,
 **AI activity** or **Draft** to open a floating panel. Select its button again to close it.
 **Step list** includes connection controls. **Draft** includes validation,
-**Workflow details** and publishing. Choose **Exit full screen** or press **Esc**
+the name and description fields, and publishing. **Workflow actions** stays
+visible above the canvas. Choose **Exit full screen** or press **Esc**
 to return to the standard editor. Draft edits and the canvas zoom carry across
 both views. If the browser blocks native full screen, the editor fills the
 browser viewport.
@@ -41,7 +42,7 @@ browser viewport.
 
 1. Open **Workflows**, find the workflow, and choose **Edit draft** on its card.
    The workflow title opens its overview and runs.
-2. Select a step to change its settings, or open **Workflow details** to edit
+2. Select a step to change its settings, or use **Workflow details** to edit
    **Name** and **Description**. Apply any step settings and choose **Save draft**.
    The library displays the saved name and description when you return.
 3. When you want to run the changes, resolve any issues under **Draft validation**
@@ -52,7 +53,7 @@ Workspace owners, admins and builders can edit active workflows, including ones
 that already have a published version. Operators and viewers have read-only
 access to the draft. For an archived workflow, an owner, admin or builder can
 choose **Archived** in the library and **Open archived draft**. In the editor,
-expand **Workflow details** and choose **Restore workflow** before editing.
+choose **Restore workflow** in **Workflow details** before editing.
 
 ## Create a Python function workflow
 
@@ -280,8 +281,8 @@ duplication and import to protect their private values and code.
 
 ### Archive a workflow
 
-From the workflow card, choose **Edit draft**. In the editor, expand **Workflow
-details**, choose **Archive workflow**, and confirm. Archiving makes the draft
+From the workflow card, choose **Edit draft**. In **Workflow details** at the top
+of the editor, choose **Archive workflow** and confirm. Archiving makes the draft
 read-only, blocks new runs and pauses all its schedules, including those owned
 by other workspace members. Accepted work can finish and history remains available.
 **Restore workflow** permits editing and new runs; schedules remain paused until
@@ -292,7 +293,7 @@ be exported/duplicated subject to the same privacy rules.
 
 Choose **Edit draft** from the workflow card. For an archived workflow, choose
 **Archived** in the library and **Open archived draft** from the card. In the
-editor, expand **Workflow details**, choose **Delete workflow**, and confirm with
+editor, choose **Delete workflow** in **Workflow details**, and confirm with
 **Delete permanently**. Workspace owners and admins can delete any workflow in
 their workspace. Builders can delete workflows they own.
 

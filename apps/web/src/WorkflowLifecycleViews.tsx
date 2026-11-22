@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   useMutation,
   useQuery,
@@ -63,20 +63,39 @@ function refreshWorkflowLists(client: QueryClient, workspaceId: string) {
   ]);
 }
 
-export function WorkflowEditorActions({
+export function WorkflowEditorDetails({
   workflow,
   busy,
+  fullscreen,
+  children,
 }: {
   workflow: WorkflowState;
   busy: boolean;
+  fullscreen: boolean;
+  children?: ReactNode;
 }) {
   const { workspace, session } = useWorkspace();
+  const headingId = useId();
+  if (
+    fullscreen &&
+    (workspace.id !== workflow.workspace_id ||
+      !canManageWorkflowLifecycle(workspace.role))
+  )
+    return null;
   return (
-    <EditorActions
-      key={`${workspace.id}:${session.user_id}:${workflow.id}`}
-      workflow={workflow}
-      busy={busy}
-    />
+    <section className="panel draft-details" aria-labelledby={headingId}>
+      <div className="draft-details-heading">
+        <h2 id={headingId}>
+          {fullscreen ? "Workflow actions" : "Workflow details"}
+        </h2>
+        <EditorActions
+          key={`${workspace.id}:${session.user_id}:${workflow.id}`}
+          workflow={workflow}
+          busy={busy}
+        />
+      </div>
+      {children}
+    </section>
   );
 }
 
@@ -309,7 +328,7 @@ function EditorActions({
           {canDelete && (
             <button
               type="button"
-              className="button button-small button-secondary"
+              className="button button-small button-danger"
               disabled={
                 actionDisabled || metadata.isFetching || !latest.deletion_etag
               }

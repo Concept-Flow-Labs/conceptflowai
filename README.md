@@ -54,17 +54,18 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
    supply inputs and run the published version.
 
 Choose **Full screen** in the builder to give the canvas more room. The full
-screen toolbar opens the step palette, settings, connections, AI activity and
-draft validation. Press **Esc** to return to the standard layout.
+screen toolbar keeps workflow actions visible and opens the step palette,
+settings, connections, AI activity and draft validation. Press **Esc** to return
+to the standard layout.
 
 To edit an existing workflow, open **Workflows** and choose **Edit draft** on
-its card. Change a step or open **Workflow details** to edit the name and
+its card. Change a step or use **Workflow details** to edit the name and
 description, then choose **Save draft**. Publish when you want runs to use a
 new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workflow)
 
-Use **Workflow details** in the editor to archive or delete a workflow. To
-manage an archived workflow, choose **Archived** in the library and then
-**Open archived draft** on its card. [Archive or delete a workflow](docs/workflows.md#archive-a-workflow)
+Use **Workflow details** at the top of the editor to archive or delete a
+workflow. To manage an archived workflow, choose **Archived** in the library
+and then **Open archived draft** on its card. [Archive or delete a workflow](docs/workflows.md#archive-a-workflow)
 
 ## More you can do
 
