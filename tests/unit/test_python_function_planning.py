@@ -21,6 +21,7 @@ from conceptflowai.planning.functions import (
     FUNCTION_PROMPT_VERSION,
     FUNCTION_REVIEW_VERSION,
     GUIDED_FUNCTION_VERSION,
+    LEGACY_REQUIREMENTS_VERSION,
     LEGACY_REVIEW_VERSION,
     REQUIREMENTS_PROMPT_VERSION,
     SCHEMA_INFERENCE_VERSION,
@@ -504,7 +505,7 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
         True
     )
     provider = MagicMock()
-    provider.capabilities.native_streaming = streaming
+    provider.capabilities.native_streaming = streaming or mode in {"requirements", "guided"}
     response = envelope(
         {"source": SOURCE, "label": LABEL} if review else CANDIDATE,
         mode="patch",
@@ -545,6 +546,8 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
     assert worker.once()
     if not streaming:
         jobs.preview.assert_not_called()
+        provider.stream.assert_not_called()
+        provider.generate.assert_called_once()
     jobs.complete.assert_called_once()
     if mode == "requirements":
         assert jobs.complete.call_args.args[2] == "CLARIFICATION"
@@ -882,6 +885,13 @@ def test_guided_requirements_asks_questions_and_confirms_without_code() -> None:
     state.value = state.value.model_copy(update={"purpose": "python_requirements"})
     payload = submit(state, state.value).input_payload
     assert function_version(payload) == REQUIREMENTS_PROMPT_VERSION
+    wire = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    assert "Technical Manager" in wire.instructions
+    assert json.loads(wire.messages[0].content) == {
+        "description": state.value.prompt,
+        "receives_previous_step_output": False,
+        "clarifications": [],
+    }
     proposal = envelope(CANDIDATE, mode="patch", token=state.token)
     with pytest.raises(PlanningCompileError, match="ACTION_REQUIREMENTS_RESPONSE_INVALID"):
         compile_function_candidate(json.dumps(proposal), payload)
@@ -906,6 +916,65 @@ def test_guided_requirements_asks_questions_and_confirms_without_code() -> None:
     )
     result = compile_function_candidate(json.dumps(reply), payload)
     assert result.kind == "explanation" and result.proposal is None
+
+
+@pytest.mark.parametrize(
+    ("label", "choices"),
+    [
+        ("What key should contain the output?", []),
+        ("What is the input schema?", []),
+        ("Should this Action return the count?", ["As an integer", "As a plain string"]),
+        ("Which field should this Action use?", []),
+    ],
+)
+def test_guided_requirements_retries_implementation_questions(
+    label: str, choices: list[str]
+) -> None:
+    state = state_with_function()
+    state.value = state.value.model_copy(update={"purpose": "python_requirements"})
+    payload = submit(state, state.value).input_payload
+    reply = {
+        **envelope(CANDIDATE, mode="patch", token=state.token),
+        "kind": "clarification",
+        "summary": "Check expected behavior.",
+        "questions": [{"id": "output", "label": label, "choices": choices, "required": True}],
+        "proposed_change": None,
+    }
+    with pytest.raises(
+        PlanningCompileError, match="ACTION_REQUIREMENTS_TECHNICAL_QUESTION"
+    ) as failure:
+        compile_function_candidate(json.dumps(reply), payload)
+    assert failure.value.issues[0].path == "/questions/0"
+    legacy = {**payload, "function_prompt_version": LEGACY_REQUIREMENTS_VERSION}
+    assert compile_function_candidate(json.dumps(reply), legacy).kind == "clarification"
+
+
+def test_later_action_uses_the_upstream_output_when_generating_code() -> None:
+    state = state_with_function()
+    upstream = copy.deepcopy(state.current["nodes"][0])
+    upstream["id"] = "upstream"
+    state.current["entry_node_id"] = upstream["id"]
+    state.current["nodes"].insert(0, upstream)
+    state.current["nodes"][1]["inputs"]["value"] = {
+        "source": "node",
+        "node_id": upstream["id"],
+        "pointer": "/value",
+    }
+    state.current["edges"] = [{"from": "upstream", "to": "code", "port": "success"}]
+    state.value = state.value.model_copy(update={"purpose": "python_requirements"})
+    requirements = submit(state, state.value).input_payload
+    wire = request_for(requirements, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    assert json.loads(wire.messages[0].content)["receives_previous_step_output"] is True
+    assert "input_schema" not in wire.messages[0].content
+    state.value = state.value.model_copy(update={"purpose": "guided_python_function"})
+    payload, result = proposed(state)
+    wire = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    packet = json.loads(wire.messages[0].content)
+    assert packet["connections"]["input"] == upstream["config"]["output_schema"]
+    assert "output_schema" not in packet
+    assert result.proposal is not None
+    assert result.proposal.definition["nodes"][0] == upstream
+    assert result.proposal.definition["nodes"][1]["config"]["input_schema"] == SCHEMA
 
 
 def test_guided_generation_repairs_only_bijective_field_renames() -> None:

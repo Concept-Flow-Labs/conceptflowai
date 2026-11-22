@@ -17,10 +17,12 @@ Choose **Full screen** to expand the canvas and **Exit full screen** to return.
   choose **Save node**. The response is available as JSON text for the next
   Action. Create an account grant under **Connectors** if one is needed.
 - For an Action, [configure an AI provider](../README.md#configure-ai-assistance)
-  and describe its input, work and output in **Action chatbot**. Answer any
-  questions, then choose **Generate code** when the chatbot confirms the
-  requirements. The test opens automatically. Supply JSON, choose **Test**,
-  and review the output. Choose **Save node** to accept that code or
+  and describe the work and the result you want in **Action chatbot**. The
+  chatbot asks plain-language questions about decisions that affect the result.
+  Choose **Generate code** when it confirms the requirements. The generator
+  chooses key names and uses the preceding step's output to make the new
+  Action's input compatible. The test opens automatically. Supply JSON, choose
+  **Test**, and review the output. Choose **Save node** to accept that code or
   **Back to chatbot** to revise the requirements and repeat.
 
 **Concept Flow AI Bot** reports progress, graph validation errors and safe

@@ -90,8 +90,8 @@ export function GuidedAction({
       const saved = await persist();
       const confirmed = conversation.confirmed ?? result?.summary ?? "";
       const prompt =
-        next === "generate"
-          ? `${requirements.trim()}\n\nConfirmed input, behavior and output:\n${confirmed}`
+        next === "generate" && confirmed.trim()
+          ? confirmed.trim()
           : requirements.trim();
       const body = {
         ...functionGenerationCommand({
@@ -246,7 +246,7 @@ export function GuidedAction({
     <section className="guided-node" aria-labelledby="guided-action-heading">
       <h2 id="guided-action-heading">Action chatbot</h2>
       <label htmlFor="guided-action-requirements">
-        What should this Action receive and return?
+        What should this Action do?
       </label>
       <textarea
         id="guided-action-requirements"
@@ -299,10 +299,12 @@ export function GuidedAction({
       )}
       {alert && (
         <p role="alert">
-          {alert === "PLANNING_WORKER_UPDATE_REQUIRED" ||
-          alert === "PYTHON_GENERATION_CONTEXT_INVALID"
-            ? "The AI worker could not verify this Action. Reload and retry from the saved draft. If the error returns in a local development stack, restart the planning worker."
-            : `The AI request could not complete (${alert}).`}
+          {alert === "ACTION_REQUIREMENTS_TECHNICAL_QUESTION"
+            ? "The chatbot could not confirm the requested behavior. Choose Continue to retry."
+            : alert === "PLANNING_WORKER_UPDATE_REQUIRED" ||
+                alert === "PYTHON_GENERATION_CONTEXT_INVALID"
+              ? "The AI worker could not verify this Action. Reload and retry from the saved draft. If the error returns in a local development stack, restart the planning worker."
+              : `The AI request could not complete (${alert}).`}
         </p>
       )}
       <ErrorNotice error={start.error || job.error} />

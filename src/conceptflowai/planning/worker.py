@@ -26,6 +26,8 @@ from conceptflowai.planning.domain import (
 from conceptflowai.planning.environment import API_CREDENTIAL_MARKER
 from conceptflowai.planning.functions import (
     FUNCTION_REVIEW_VERSIONS,
+    GUIDED_FUNCTION_VERSION,
+    REQUIREMENTS_PROMPT_VERSION,
     captured_function,
     compile_function_candidate,
     function_prompt_hash,
@@ -168,15 +170,11 @@ class PlanningWorker:
                 and claim.job.workspace_id in self.settings.planning_external_workspace_denylist
             ):
                 raise PlanningCompileError("PLANNING_EXTERNAL_PROCESSING_DISABLED")
+            version = function_version(payload) if function_job else PROMPT_VERSION
             if (
-                claim.job.prompt_version
-                != (function_version(payload) if function_job else PROMPT_VERSION)
+                claim.job.prompt_version != version
                 or claim.job.prompt_hash
-                != (
-                    function_prompt_hash(function_version(payload))
-                    if function_job
-                    else prompt_hash()
-                )
+                != (function_prompt_hash(version) if function_job else prompt_hash())
                 or claim.job.schema_hash != canonical_hash(model_output_schema())
                 or claim.job.catalog_hash != catalog_snapshot(self.implementations)["registry_hash"]
                 or claim.job.context_hash != canonical_hash(payload["context"])
@@ -188,7 +186,7 @@ class PlanningWorker:
                     or claim.job.expected_draft_edit_token != payload["context"]["draft_edit_token"]
                 )
                 or function_job
-                and function_version(payload) in FUNCTION_REVIEW_VERSIONS
+                and version in FUNCTION_REVIEW_VERSIONS
                 and (
                     claim.job.consent_scope.get("function_source_and_schemas") is not True
                     or provider_policy.external_processing
@@ -236,7 +234,12 @@ class PlanningWorker:
 
             if cancelled() or not self.jobs.mark_dispatched(claim.job.id, claim.lease_token):
                 return True
-            if function_job and provider.capabilities.native_streaming:
+            # Guided Actions display the validated result after generation.
+            if (
+                function_job
+                and version not in {REQUIREMENTS_PROMPT_VERSION, GUIDED_FUNCTION_VERSION}
+                and provider.capabilities.native_streaming
+            ):
                 chunks: list[str] = []
                 last_check = 0.0
                 previous_source = ""

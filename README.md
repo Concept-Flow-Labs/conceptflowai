@@ -42,9 +42,10 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 1. In **Workflow library**, choose **Start blank workflow**. Select **Add
    connector node** or **Add Action Node**.
 2. For a connector, choose an approved HTTPS account and enter its exact JSON
-   endpoint URL. Choose **Save node**. For an Action, describe the input, what
-   the node should do, and the output. Answer any questions in **Action
-   chatbot**, then choose **Generate code**. Enter a JSON test input, choose
+   endpoint URL. Choose **Save node**. For an Action, describe what it should
+   do and what result you need. Answer any plain-language questions in **Action
+   chatbot**, then choose **Generate code**. The AI infers key names and matches
+   the Action's input to the preceding step. Enter a JSON test input, choose
    **Test**, and review the output. Choose **Save node** or return to the chatbot
    to refine the requirements.
 3. Follow checks and run progress in **Concept Flow AI Bot**. When the checks
