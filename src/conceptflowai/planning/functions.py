@@ -197,8 +197,10 @@ Return an explicit blocker for a connection that needs an unconfirmed value conv
 def function_version(payload: dict[str, Any]) -> str:
     if "function_prompt_version" in payload:
         version = payload["function_prompt_version"]
-        if not isinstance(version, str) or version not in FUNCTION_INSTRUCTION_VERSIONS:
+        if not isinstance(version, str):
             raise PlanningCompileError("PYTHON_GENERATION_CONTEXT_INVALID")
+        if version not in FUNCTION_INSTRUCTION_VERSIONS:
+            raise PlanningCompileError("PLANNING_WORKER_UPDATE_REQUIRED")
         return version
     if "connections" in payload:
         return CONNECTED_FUNCTION_VERSION
@@ -290,6 +292,8 @@ def captured_function(payload: dict[str, Any]) -> dict[str, Any]:
             ):
                 raise ValueError
         return captured
+    except PlanningCompileError:
+        raise
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise PlanningCompileError("PYTHON_GENERATION_CONTEXT_INVALID") from None
 

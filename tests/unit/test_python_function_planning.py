@@ -464,12 +464,20 @@ def test_partial_source_decodes_only_the_nested_python_string() -> None:
     assert partial_function_source(json.dumps(envelope({"source": "bad\x00"}))) is None
 
 
-@pytest.mark.parametrize("mode", ["streaming", "batch", "review"])
+@pytest.mark.parametrize("mode", ["streaming", "batch", "review", "requirements", "guided"])
 def test_worker_generates_function_without_sending_saved_source_or_other_graph_data(
     mode: str,
 ) -> None:
     review, streaming = mode == "review", mode == "streaming"
     state = review_state() if review else state_with_function()
+    if mode in {"requirements", "guided"}:
+        state.value = state.value.model_copy(
+            update={
+                "purpose": "python_requirements"
+                if mode == "requirements"
+                else "guided_python_function"
+            }
+        )
     submission = submit(state, state.value)
     settings = PlanningWorkerSettings(
         _env_file=None,
@@ -497,14 +505,27 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
     )
     provider = MagicMock()
     provider.capabilities.native_streaming = streaming
+    response = envelope(
+        {"source": SOURCE, "label": LABEL} if review else CANDIDATE,
+        mode="patch",
+        token=state.token,
+    )
+    if mode == "requirements":
+        response.update(
+            kind="clarification",
+            summary="Confirm the requested result.",
+            proposed_change=None,
+            questions=[
+                {
+                    "id": "output",
+                    "label": "Which result should be returned?",
+                    "choices": [],
+                    "required": True,
+                }
+            ],
+        )
     reply = ModelReply(
-        json.dumps(
-            envelope(
-                {"source": SOURCE, "label": LABEL} if review else CANDIDATE,
-                mode="patch",
-                token=state.token,
-            )
-        ),
+        json.dumps(response),
         Usage(10, 10, 20),
         "synthetic",
         "exact-synthetic-model",
@@ -525,6 +546,12 @@ def test_worker_generates_function_without_sending_saved_source_or_other_graph_d
     if not streaming:
         jobs.preview.assert_not_called()
     jobs.complete.assert_called_once()
+    if mode == "requirements":
+        assert jobs.complete.call_args.args[2] == "CLARIFICATION"
+        assert jobs.complete.call_args.args[3]["questions"][0]["id"] == "output"
+        assert jobs.complete.call_args.args[3]["proposal"] is None
+        assert "PRIVATE_" not in str(provider.generate.call_args.args[0])
+        return
     assert jobs.complete.call_args.args[2] == "PROPOSAL"
     assert jobs.complete.call_args.args[3]["proposal"]["definition"]["nodes"][0]["label"] == LABEL
     assert "PRIVATE_" not in str(
@@ -709,6 +736,26 @@ def test_function_schemas_with_remote_refs_or_examples_never_reach_provider() ->
         submit(state, state.value)
     assert failure.value.code == "PYTHON_GENERATION_CONTEXT_INVALID"
     state.repository.accept.assert_not_called()
+
+
+def test_worker_reports_unknown_action_prompt_before_contacting_a_provider() -> None:
+    state = state_with_function()
+    submission = submit(state, state.value)
+    payload = {**submission.input_payload, "function_prompt_version": "future-action-prompt"}
+    job = SimpleNamespace(**vars(submission), id=uuid4(), workspace_id=state.workspace_id)
+    jobs = MagicMock(spec=PlanningJobs)
+    jobs.claim.return_value = PlanningClaim(
+        cast(PlanningJobRecord, job), uuid4(), uuid4(), 1, payload
+    )
+    settings = SimpleNamespace(
+        **vars(state.service.settings), planning_lease_seconds=90, planning_heartbeat_seconds=5
+    )
+    factory = MagicMock()
+    worker = PlanningWorker(cast(PlanningWorkerSettings, settings), jobs, provider_factory=factory)
+    assert worker.once()
+    assert jobs.fail.call_args.args[2] == "PLANNING_WORKER_UPDATE_REQUIRED"
+    factory.assert_not_called()
+    jobs.mark_dispatched.assert_not_called()
 
 
 def test_report_submission_boundary_rejects_private_code_before_wire_construction(

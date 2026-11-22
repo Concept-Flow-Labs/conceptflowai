@@ -8,6 +8,11 @@ Choose **Start blank workflow** in the library. The builder opens with **Add
 connector node** and **Add Action Node**. Use **Save draft** at any point.
 The first save assigns `No Name - <count>` if the name is blank.
 
+Select a node on the canvas to open its setup. Drag nodes to arrange the
+canvas, connect compatible ports, or use **Step list** and the connection
+selectors with a keyboard. Canvas controls provide zoom and **Fit View**.
+Choose **Full screen** to expand the canvas and **Exit full screen** to return.
+
 - For a connector, select an approved account, enter its approved HTTPS URL and
   choose **Save node**. The response is available as JSON text for the next
   Action. Create an account grant under **Connectors** if one is needed.

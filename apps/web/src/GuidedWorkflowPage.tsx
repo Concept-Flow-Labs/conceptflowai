@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
+import type { Connection, Edge, XYPosition } from "@xyflow/react";
 import { useWorkspace } from "./App";
 import {
   activeRun,
@@ -21,6 +22,7 @@ import { emptyObjectSchema, isObject, valueIssues } from "./functionSchemas";
 import {
   blankWorkflow,
   diffGraph,
+  editorProjection,
   orderedNodes,
   type GraphOperation,
 } from "./graph";
@@ -28,8 +30,10 @@ import {
   addNodeOperations,
   applyCanvasOperations,
   connectorConfigurationOperations,
+  removeNodeOperations,
 } from "./graphCommands";
 import { GuidedAction } from "./GuidedAction";
+import { GuidedCanvas, workflowNodeDragType } from "./GuidedCanvas";
 import {
   GuidedConnector,
   safeEndpointText,
@@ -38,6 +42,7 @@ import {
 import {
   connectorBodySchema,
   conversation,
+  guidedConnectionOperations,
   hasWorkflowName,
   inputExample,
   nodeReady,
@@ -47,6 +52,7 @@ import {
 import { ErrorNotice, Loading } from "./ui";
 import { workflowPermissions, type WorkflowState } from "./workflowLifecycle";
 import { useCommandScope } from "./useCommandScope";
+import { useCanvasFullscreen } from "./useCanvasFullscreen";
 import "./guidedWorkflow.css";
 
 type StepType = "python.function" | "connector.operation";
@@ -109,6 +115,7 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const capture = useCommandScope(workspace.id);
+  const { fullscreen, container, button, toggle } = useCanvasFullscreen();
   const [definition, setDefinition] = useState<WorkflowDefinition>(() =>
     initial
       ? definitionOf(initial)
@@ -133,6 +140,9 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
       : { url: "", account: "" },
   );
   const [activity, setActivity] = useState<string[]>([]);
+  const [canvasError, setCanvasError] = useState<unknown>(null);
+  const [fromId, setFromId] = useState("");
+  const [toId, setToId] = useState("");
   const [inputs, setInputs] = useState<Record<string, unknown>>({});
   const [showInputs, setShowInputs] = useState(false);
   const [runId, setRunId] = useState<string>();
@@ -152,6 +162,7 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
   }
 
   function update(value: WorkflowDefinition) {
+    setCanvasError(null);
     setDefinition(value);
     setRunId(undefined);
     setShowInputs(false);
@@ -322,12 +333,25 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
     isObject(definition.input_schema.properties) &&
     Object.keys(definition.input_schema.properties).length > 0;
 
-  function add(type: StepType) {
+  function canAdd(type: StepType) {
+    return (
+      !busy &&
+      !running &&
+      (!nodes.length || readyNodes) &&
+      nodes.length < capabilities.limits.graph_max_nodes &&
+      (type === "connector.operation"
+        ? capabilities.features.connectors
+        : capabilities.features.custom_python)
+    );
+  }
+
+  function add(type: StepType, position?: XYPosition) {
+    if (!canAdd(type)) return;
     const id = `step_${crypto.randomUUID().replaceAll("-", "")}`;
     update(
       applyCanvasOperations(
         definition,
-        addNodeOperations(definition, type, id),
+        addNodeOperations(definition, type, id, position),
       ),
     );
     setConnector({ url: "", account: "" });
@@ -337,6 +361,49 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
         ? "Action added. Waiting for requirements."
         : "Connector added. Waiting for an account and URL.",
     );
+  }
+
+  function connect(link: Edge | Connection) {
+    return applyCanvasOperations(
+      definition,
+      guidedConnectionOperations(definition, link),
+    );
+  }
+
+  function applyConnection(link: Connection) {
+    try {
+      update(connect(link));
+    } catch (error) {
+      setCanvasError(error);
+    }
+  }
+
+  function selectCanvasNode(id: string | null) {
+    if (busy || running || id === selectedId || id?.startsWith("schema_"))
+      return;
+    select(id);
+    if (id) setConnector(connectorDraft(definition, id));
+  }
+
+  function remove(id: string) {
+    const next = applyCanvasOperations(
+      definition,
+      removeNodeOperations(definition, id),
+    );
+    const current = next.ui ?? {};
+    // Keep only setup information for steps that remain in the workflow.
+    const retained = Object.fromEntries(
+      ["guided_actions", "guided_connectors"].map((key) => [
+        key,
+        isObject(current[key])
+          ? Object.fromEntries(
+              Object.entries(current[key]).filter(([nodeId]) => nodeId !== id),
+            )
+          : {},
+      ]),
+    );
+    update({ ...next, ui: { ...current, ...retained } });
+    if (selectedId === id) select(null);
   }
 
   function editConversation(value: ActionConversation) {
@@ -420,7 +487,10 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
   }
 
   return (
-    <div className="guided-builder">
+    <div
+      ref={container}
+      className={`guided-builder${fullscreen ? " guided-builder-fullscreen" : ""}`}
+    >
       <header className="guided-header">
         <div>
           <h1>Workflow builder</h1>
@@ -434,13 +504,23 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
             placeholder="Name before publishing"
           />
         </div>
-        <button
-          className="button button-secondary"
-          disabled={busy}
-          onClick={() => save.mutate(definition)}
-        >
-          {save.isPending ? "Saving…" : "Save draft"}
-        </button>
+        <div className="heading-actions">
+          <button
+            className="button button-secondary"
+            disabled={busy}
+            onClick={() => save.mutate(definition)}
+          >
+            {save.isPending ? "Saving…" : "Save draft"}
+          </button>
+          <button
+            ref={button}
+            className="button button-secondary"
+            type="button"
+            onClick={() => void toggle()}
+          >
+            {fullscreen ? "Exit full screen" : "Full screen"}
+          </button>
+        </div>
       </header>
       <ErrorNotice error={save.error || publish.error} />
       <div className="guided-columns">
@@ -448,27 +528,150 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
           aria-label="Workflow steps and controls"
           className="panel guided-main"
         >
+          {!selected && (
+            <div className="heading-actions" aria-label="Add node">
+              {(
+                [
+                  ["connector.operation", "Add connector node"],
+                  ["python.function", "Add Action Node"],
+                ] as const
+              ).map(([type, label]) => (
+                <button
+                  className="button button-secondary"
+                  key={type}
+                  disabled={!canAdd(type)}
+                  draggable={canAdd(type)}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData(workflowNodeDragType, type);
+                    event.dataTransfer.effectAllowed = "copy";
+                  }}
+                  onClick={() => add(type)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <GuidedCanvas
+            definition={definition}
+            selectedId={selectedId}
+            disabled={busy || running}
+            fullscreen={fullscreen}
+            onSelect={selectCanvasNode}
+            onRemove={remove}
+            onConnect={applyConnection}
+            acceptConnection={(link) => {
+              try {
+                connect(link);
+                return true;
+              } catch {
+                return false;
+              }
+            }}
+            onDisconnect={(id) => {
+              const edge = editorProjection(definition).edges.find(
+                (item) => item.id === id,
+              );
+              if (edge)
+                update(
+                  applyCanvasOperations(definition, [
+                    {
+                      op: "disconnect_control",
+                      from_node_id: edge.source,
+                      to_node_id: edge.target,
+                      port: "success",
+                    },
+                  ]),
+                );
+            }}
+            onDropNode={(type, position) => {
+              if (type === "connector.operation" || type === "python.function")
+                add(type, position);
+            }}
+            onMove={(positions) => {
+              setDefinition((current) => ({
+                ...current,
+                ui: {
+                  ...current.ui,
+                  positions: {
+                    ...(isObject(current.ui?.positions) &&
+                      current.ui.positions),
+                    ...positions,
+                  },
+                },
+              }));
+            }}
+          />
           {nodes.length > 0 && (
-            <ol className="guided-steps" aria-label="Workflow steps">
-              {nodes
-                .filter((node) => !node.id.startsWith("schema_"))
-                .map((node) => (
-                  <li key={node.id}>
-                    <button
-                      type="button"
-                      className="button button-secondary button-small"
-                      aria-pressed={node.id === selectedId}
-                      disabled={busy || (!!selected && selected.id !== node.id)}
-                      onClick={() => {
-                        select(selectedId === node.id ? null : node.id);
-                        setConnector(connectorDraft(definition, node.id));
-                      }}
+            <details>
+              <summary>Step list</summary>
+              <ol className="graph-accessible-list">
+                {nodes
+                  .filter((node) => !node.id.startsWith("schema_"))
+                  .map((node) => (
+                    <li key={node.id}>
+                      <button
+                        type="button"
+                        aria-pressed={node.id === selectedId}
+                        disabled={busy || running}
+                        onClick={() => selectCanvasNode(node.id)}
+                      >
+                        {node.label}
+                      </button>
+                    </li>
+                  ))}
+              </ol>
+              {nodes.length > 1 && (
+                <form
+                  className="graph-connect-row"
+                  aria-label="Connect steps"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    applyConnection({
+                      source: fromId,
+                      target: toId,
+                      sourceHandle: null,
+                      targetHandle: null,
+                    });
+                  }}
+                >
+                  <label>
+                    From step
+                    <select
+                      value={fromId}
+                      onChange={(event) => setFromId(event.target.value)}
                     >
-                      {node.label}
-                    </button>
-                  </li>
-                ))}
-            </ol>
+                      <option value="">Select a step</option>
+                      {nodes.map((node) => (
+                        <option key={node.id} value={node.id}>
+                          {node.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    To step
+                    <select
+                      value={toId}
+                      onChange={(event) => setToId(event.target.value)}
+                    >
+                      <option value="">Select a step</option>
+                      {nodes.map((node) => (
+                        <option key={node.id} value={node.id}>
+                          {node.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="button button-secondary"
+                    disabled={busy || running || !fromId || !toId}
+                  >
+                    Connect
+                  </button>
+                </form>
+              )}
+            </details>
           )}
           {selected?.type === "python.function" && (
             <GuidedAction
@@ -505,34 +708,6 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
           )}
           {!selected && (
             <>
-              <div className="heading-actions" aria-label="Add node">
-                <button
-                  className="button button-secondary"
-                  disabled={
-                    busy ||
-                    running ||
-                    !capabilities.features.connectors ||
-                    (nodes.length > 0 && !readyNodes) ||
-                    nodes.length >= capabilities.limits.graph_max_nodes
-                  }
-                  onClick={() => add("connector.operation")}
-                >
-                  Add connector node
-                </button>
-                <button
-                  className="button button-secondary"
-                  disabled={
-                    busy ||
-                    running ||
-                    !capabilities.features.custom_python ||
-                    (nodes.length > 0 && !readyNodes) ||
-                    nodes.length >= capabilities.limits.graph_max_nodes
-                  }
-                  onClick={() => add("python.function")}
-                >
-                  Add Action Node
-                </button>
-              </div>
               {ready && (
                 <form
                   className="guided-run"
@@ -606,6 +781,7 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
         </section>
         <aside className="panel guided-bot" aria-labelledby="guided-bot-title">
           <h2 id="guided-bot-title">Concept Flow AI Bot</h2>
+          <ErrorNotice error={canvasError} />
           <p role="status">
             {ready
               ? "Workflow validation passed."

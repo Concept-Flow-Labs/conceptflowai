@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type DragEvent,
-  type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -13,16 +12,11 @@ import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import {
   Background,
   Controls,
-  Handle,
   MarkerType,
-  Position,
   ReactFlow,
   type Connection,
-  type DimensionChange,
   type Dimensions,
   type Edge,
-  type Node,
-  type NodeProps,
   type OnEdgesChange,
   type OnNodesChange,
   type ReactFlowInstance,
@@ -57,7 +51,6 @@ import {
   orderedNodes,
   jsonNode,
   upgradeAggregate,
-  type GraphNodeData,
   type GraphOperation,
   type InstalledNodeType,
   type WorkflowNode,
@@ -85,12 +78,14 @@ import {
 } from "./graphCommands";
 import { draftNeedsReload } from "./queryPolicy";
 import { ErrorNotice, Loading, PageHeading, Status } from "./ui";
+import { retainCanvasMeasurements } from "./canvasMeasurements";
+import {
+  canvasNodeTypes,
+  type WorkflowCanvasNode as CanvasNode,
+} from "./WorkflowCanvasStep";
+import { useCanvasFullscreen } from "./useCanvasFullscreen";
 import { GraphFullscreenTools, type GraphTool } from "./GraphFullscreenTools";
 
-type CanvasNode = Node<
-  GraphNodeData & { controls?: ReactNode; onRemove?: () => void },
-  "workflowStep"
->;
 interface EditableDraft {
   base: WorkflowDefinition;
   value: WorkflowDefinition;
@@ -184,100 +179,6 @@ function editable(result: Versioned<Draft>): EditableDraft {
     token: result.etag ?? `"${result.value.draft_edit_token}"`,
   };
 }
-function StepNode({ data, isConnectable }: NodeProps<CanvasNode>) {
-  return (
-    <div className="graph-step">
-      <button
-        type="button"
-        className="graph-step-remove nodrag nopan"
-        aria-label={`Remove ${data.label}`}
-        title={`Remove ${data.label}`}
-        disabled={!data.onRemove}
-        onKeyDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          data.onRemove?.();
-        }}
-      >
-        ×
-      </button>
-      <span className="graph-step-type">
-        {palette[data.type as InstalledNodeType]?.icon ?? "STEP"}
-      </span>
-      <strong>{data.label}</strong>
-      {data.issues.length > 0 && (
-        <span className="graph-step-warning">
-          {data.issues.length} to review
-        </span>
-      )}
-      <div className="graph-step-ports">
-        <div>
-          {data.inputs.map((port) => (
-            <div className="graph-port" key={port.id}>
-              <Handle
-                type="target"
-                id={port.id}
-                position={Position.Left}
-                isConnectable={isConnectable}
-                style={{ top: "50%" }}
-              />
-              <span>
-                {port.name.replaceAll("_", " ")}
-                {port.schema ? ` · ${String(port.schema.type)}` : ""}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div>
-          {data.outputs.map((port) => (
-            <div className="graph-port" key={port.id}>
-              <span>
-                {port.name.replaceAll("_", " ")}
-                {port.schema ? ` · ${String(port.schema.type)}` : ""}
-              </span>
-              <Handle
-                type="source"
-                id={port.id}
-                position={Position.Right}
-                isConnectable={isConnectable}
-                style={{ top: "50%" }}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-      {data.controls}
-    </div>
-  );
-}
-const nodeTypes = { workflowStep: StepNode };
-
-export function retainCanvasMeasurements(
-  previous: ReadonlyMap<string, Dimensions>,
-  changes: readonly DimensionChange[],
-  nodeIds: ReadonlySet<string>,
-): ReadonlyMap<string, Dimensions> {
-  const next = new Map([...previous].filter(([id]) => nodeIds.has(id)));
-  for (const { id, dimensions } of changes) {
-    if (
-      !nodeIds.has(id) ||
-      !dimensions ||
-      !(dimensions.width > 0 && dimensions.height > 0)
-    )
-      continue;
-    const measured = next.get(id);
-    if (
-      measured?.width !== dimensions.width ||
-      measured.height !== dimensions.height
-    )
-      next.set(id, dimensions);
-  }
-  return next.size === previous.size &&
-    [...next].every(([id, size]) => previous.get(id) === size)
-    ? previous
-    : next;
-}
-
 export function GraphBuilderPage() {
   const { workflowId = "" } = useParams();
   return <GraphBuilder key={workflowId} workflowId={workflowId} />;
@@ -340,10 +241,13 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const [sourceId, setSourceId] = useState("");
   const [targetId, setTargetId] = useState("");
   const [panel, setPanel] = useState<"canvas" | "steps" | "settings">("canvas");
-  const [fullscreen, setFullscreen] = useState(false);
+  const {
+    fullscreen,
+    container: builderRef,
+    button: fullscreenButton,
+    toggle,
+  } = useCanvasFullscreen();
   const [floatingTool, setFloatingTool] = useState<GraphTool | null>(null);
-  const builderRef = useRef<HTMLDivElement>(null);
-  const fullscreenButton = useRef<HTMLButtonElement>(null);
   const stepsVisible = fullscreen
     ? floatingTool === "steps"
     : panel === "steps";
@@ -353,65 +257,6 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const [canvasMeasurements, setCanvasMeasurements] = useState<
     ReadonlyMap<string, Dimensions>
   >(() => new Map());
-  const leaveFullscreen = useCallback(() => {
-    setFullscreen(false);
-    fullscreenButton.current?.focus();
-  }, []);
-  useEffect(() => {
-    if (!fullscreen) return;
-    function syncFullscreen(event: Event) {
-      if (
-        event.target === builderRef.current &&
-        document.fullscreenElement !== builderRef.current
-      )
-        leaveFullscreen();
-    }
-    function escapeFullscreen(event: KeyboardEvent) {
-      if (
-        event.key === "Escape" &&
-        !document.fullscreenElement &&
-        !builderRef.current?.querySelector("dialog[open]")
-      ) {
-        event.preventDefault();
-        leaveFullscreen();
-      }
-    }
-    document.addEventListener("fullscreenchange", syncFullscreen);
-    document.addEventListener("keydown", escapeFullscreen, true);
-    return () => {
-      document.removeEventListener("fullscreenchange", syncFullscreen);
-      document.removeEventListener("keydown", escapeFullscreen, true);
-    };
-  }, [fullscreen, leaveFullscreen]);
-
-  async function toggleFullscreen() {
-    const builder = builderRef.current;
-    if (!builder) return;
-    if (fullscreen) {
-      if (document.fullscreenElement === builder) {
-        try {
-          await document.exitFullscreen();
-        } catch {
-          if (document.fullscreenElement === builder) return;
-        }
-      }
-      leaveFullscreen();
-      return;
-    }
-    if (document.fullscreenEnabled && !document.fullscreenElement) {
-      try {
-        await builder.requestFullscreen();
-      } catch {
-        // Expand within the browser viewport when native fullscreen is denied.
-      }
-    }
-    if (builder.isConnected) {
-      setFloatingTool(null);
-      setFullscreen(true);
-      fullscreenButton.current?.focus({ preventScroll: true });
-    }
-  }
-
   function showPanel(view: "canvas" | "settings") {
     const nextTool = view === "canvas" ? null : view;
     if (
@@ -592,6 +437,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     measured: canvasMeasurements.get(node.id),
     data: {
       ...node.data,
+      icon: palette[node.data.type as InstalledNodeType]?.icon ?? "STEP",
       onRemove: graphLocked ? undefined : () => removeStep(node.id),
       controls: jsonNode(node.data.type) && editing && (
         <div
@@ -1080,7 +926,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               ref={fullscreenButton}
               type="button"
               className="button button-secondary graph-fullscreen-toggle"
-              onClick={() => void toggleFullscreen()}
+              onClick={() => void toggle(() => setFloatingTool(null))}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -1298,7 +1144,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               <ReactFlow<CanvasNode, Edge>
                 nodes={canvasNodes}
                 edges={canvasEdges}
-                nodeTypes={nodeTypes}
+                nodeTypes={canvasNodeTypes}
                 onInit={setFlow}
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}

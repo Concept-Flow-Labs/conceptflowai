@@ -4,7 +4,8 @@ import { ApiError, type StepDetail } from "./api";
 import { PublishedExecutionNotice, ReportSettings } from "./ReportSettings";
 import { AttemptHistoryContent, MetricResults } from "./RunPage";
 
-import { GraphStepList, retainCanvasMeasurements } from "./GraphBuilderPage";
+import { GraphStepList } from "./GraphBuilderPage";
+import { retainCanvasMeasurements } from "./canvasMeasurements";
 import { GraphFullscreenTools } from "./GraphFullscreenTools";
 import { createNode } from "./graph";
 

@@ -298,7 +298,12 @@ export function GuidedAction({
         <p role="alert">{result.blockers.join(" ")}</p>
       )}
       {alert && (
-        <p role="alert">The AI request could not complete ({alert}).</p>
+        <p role="alert">
+          {alert === "PLANNING_WORKER_UPDATE_REQUIRED" ||
+          alert === "PYTHON_GENERATION_CONTEXT_INVALID"
+            ? "The AI worker could not verify this Action. Reload and retry from the saved draft. If the error returns in a local development stack, restart the planning worker."
+            : `The AI request could not complete (${alert}).`}
+        </p>
       )}
       <ErrorNotice error={start.error || job.error} />
       {waiting ? (

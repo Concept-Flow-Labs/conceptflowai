@@ -3,8 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { GuidedWorkflowPage } from "./GuidedWorkflowPage";
+import { blankWorkflow } from "./graph";
+import { addNodeOperations, applyCanvasOperations } from "./graphCommands";
 import {
   approvedEndpoint,
+  guidedConnectionOperations,
   hasWorkflowName,
   inputExample,
 } from "./guidedWorkflow";
@@ -33,6 +36,8 @@ describe("guided workflow creation", () => {
     expect(html).toContain("Add connector node");
     expect(html).toContain("Add Action Node");
     expect(html).toContain("Save draft");
+    expect(html).toContain('aria-label="Workflow canvas"');
+    expect(html).toContain("Full screen");
     expect(html).toContain("Concept Flow AI Bot");
     expect(html).not.toContain("Generate code");
     expect(html).not.toContain("Save and publish");
@@ -40,6 +45,48 @@ describe("guided workflow creation", () => {
     expect(html).not.toContain("Create workflow");
     expect(hasWorkflowName("No Name - 12")).toBe(false);
     expect(hasWorkflowName("  Quarterly totals  ")).toBe(true);
+  });
+
+  it("reconnecting a configured connector preserves its URL binding", () => {
+    const blank = blankWorkflow("wf_guided", "Workflow");
+    const action = applyCanvasOperations(
+      blank,
+      addNodeOperations(blank, "python.function", "action"),
+    );
+    const connector = applyCanvasOperations(
+      action,
+      addNodeOperations(action, "connector.operation", "connector"),
+    );
+    const unlinked = applyCanvasOperations(connector, [
+      {
+        op: "disconnect_control",
+        from_node_id: "action",
+        to_node_id: "connector",
+        port: "success",
+      },
+      {
+        op: "set_binding",
+        node_id: "connector",
+        input_name: "value",
+        binding: { source: "literal", value: { path: "/data" } },
+      },
+    ]);
+    const linked = applyCanvasOperations(
+      unlinked,
+      guidedConnectionOperations(unlinked, {
+        source: "action",
+        target: "connector",
+        sourceHandle: "value",
+        targetHandle: "value",
+      }),
+    );
+    expect(linked.edges).toEqual([
+      { from: "action", to: "connector", port: "success" },
+    ]);
+    expect(linked.nodes[1].inputs.value).toEqual({
+      source: "literal",
+      value: { path: "/data" },
+    });
   });
 
   it("accepts only the exact HTTPS endpoint approved by the selected account", () => {

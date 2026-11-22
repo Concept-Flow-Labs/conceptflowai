@@ -1,5 +1,10 @@
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
-import type { WorkflowNode } from "./graph";
+import {
+  connectionOperations,
+  GraphError,
+  type GraphOperation,
+  type WorkflowNode,
+} from "./graph";
 import {
   emptyObjectSchema,
   isObject,
@@ -69,6 +74,45 @@ export const connectorBodySchema: JsonSchema = {
   description:
     "JSON text containing the response from the approved HTTPS endpoint",
 };
+
+export function guidedConnectionOperations(
+  definition: WorkflowDefinition,
+  link: {
+    source: string;
+    target: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+  },
+): GraphOperation[] {
+  const target = definition.nodes.find((node) => node.id === link.target);
+  if (
+    target?.type === "connector.operation" &&
+    target.inputs.value?.source === "literal"
+  ) {
+    if (
+      [link.sourceHandle, link.targetHandle].some(
+        (handle) => handle != null && handle !== "value",
+      )
+    )
+      throw new GraphError("INCOMPATIBLE_PORTS", "Connect the matching ports.");
+    // The connector still fetches its configured URL. The edge sets execution order.
+    return [
+      {
+        op: "connect_control",
+        from_node_id: link.source,
+        to_node_id: link.target,
+        port: "success",
+      },
+    ];
+  }
+  return connectionOperations(
+    definition,
+    link.source,
+    link.target,
+    link.sourceHandle,
+    link.targetHandle,
+  );
+}
 
 export function approvedEndpoint(
   value: string,

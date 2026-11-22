@@ -57,6 +57,8 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 
 **Save draft** is available throughout the builder. The first save supplies
 `No Name - <count>` if you leave the name blank. Replace it before publication.
+Drag nodes or connect compatible ports on the canvas. Use **Fit View** to bring
+the whole workflow into view and **Full screen** to expand the builder.
 Action generation requires an [AI provider](#configure-ai-assistance). Connector
 credentials are kept in [approved account grants](docs/connectors.md), and the
 guided connector accepts an approved HTTPS endpoint that returns JSON.
@@ -134,7 +136,7 @@ endpoint and models. Restart with `conceptflowai start` to apply the changes.
 | **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
 | No AI provider appears in **Settings** | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false`. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
-| AI generation says the planning worker could not verify the request | Start a new request from the current draft. If it fails again, restart the app. In the contributor stack, run `./infra/compose/dev.sh restart planning` before retrying. |
+| AI generation says the planning worker could not verify the request | Retry from the saved draft. If the contributor stack was running while you updated the code, run `./infra/compose/dev.sh restart planning`. If the update includes a database migration, first run `./infra/compose/dev.sh up-python --no-build` to apply it using existing images. |
 
 This release supports single-user local workflows with steps connected in a
 line. We tested reports and isolated Python steps on macOS with CPython 3.13,

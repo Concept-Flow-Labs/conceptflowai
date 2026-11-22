@@ -25,7 +25,11 @@ volumes under the `conceptflowai-contributor` project.
 Python API edits auto-reload, and Vite applies frontend edits in the browser.
 After editing worker code, run `./infra/compose/dev.sh restart runtime artifacts`.
 After changing dependencies, shared packages, configuration files or migrations, rerun
-`./infra/compose/dev.sh up`. Container shutdown preserves named volumes.
+`./infra/compose/dev.sh up`, or `./infra/compose/dev.sh up-python --no-build`
+when using the Python runner with existing images. A running worker keeps its
+loaded code after source files change. After an update that changes Action
+prompts or draft runs, run `./infra/compose/dev.sh restart planning runtime`
+before retrying a failed request. Container shutdown preserves named volumes.
 
 The contributor stack and the [host-process integration fixture](#integration-fixture-setup)
 use the same localhost ports. Stop a running host-process fixture before starting
