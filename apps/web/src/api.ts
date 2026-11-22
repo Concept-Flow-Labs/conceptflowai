@@ -142,7 +142,7 @@ const fallbackMessages: Record<string, string> = {
   PYTHON_PROFILE_UNSUPPORTED:
     "Use a separate linear workflow containing only Python functions.",
   PLANNING_PYTHON_CONTEXT_UNSUPPORTED:
-    "Generate code from AI instructions in the function's canvas item using its saved schemas.",
+    "Generate a function from the Action's requirements and connected schemas.",
   EXPORT_PYTHON_UNSUPPORTED:
     "Custom function source is private. Portable export and duplication are unavailable for this workflow.",
   JSON_TRIGGER_DISABLED:
@@ -367,6 +367,8 @@ const fallbackMessages: Record<string, string> = {
     "The selected draft and column context is too large. Reduce the context before trying again.",
   PLANNING_CONTEXT_CHANGED:
     "The planning worker could not verify this request. Start a new request from the current draft. If it fails again, restart the local app or planning worker.",
+  ACTION_SCHEMA_INCOMPATIBLE:
+    "AI could not generate a function that fits the connected schemas. Clarify what information should pass between the steps and generate again.",
   PLANNING_POLICY_CHANGED:
     "The model configuration changed. Start a new planning request with the current configuration.",
   PLANNING_RESULT_CONFLICT:

@@ -10,13 +10,10 @@ import {
   type Versioned,
 } from "./api";
 import type { WorkflowNode } from "./graph";
-
-import { isObject } from "./functionSchemas";
 import {
   planningActive,
   planningQuestionsReady,
   type PlanningJob,
-  type PlanningProvider,
 } from "./planning";
 import { ClarificationForm } from "./PlanningViews";
 import { useCommandScope } from "./useCommandScope";
@@ -24,16 +21,8 @@ import {
   functionGenerationCommand,
   functionProposalCurrent,
 } from "./functionRuns";
-import { ErrorNotice, Status } from "./ui";
-
-function selectedOrOnly<T extends { id: string }>(
-  options: readonly T[],
-  selected: string,
-) {
-  return options.length === 1
-    ? options[0]
-    : options.find((option) => option.id === selected);
-}
+import { ErrorNotice } from "./ui";
+import type { useAiSettings } from "./AiSettings";
 
 export function LivePythonPreview({ source }: { source?: string | null }) {
   const box = useRef<HTMLPreElement>(null);
@@ -59,56 +48,59 @@ export function FunctionGeneration({
   workflowId,
   draftToken,
   saved,
+  requirements,
   saveDraft,
   disabled,
+  ai,
+  autoGenerate,
   onApplyProposal,
+  onBusy,
+  onActivity,
+  onAutomaticSettled,
+  onShowSource,
 }: {
   node: WorkflowNode;
   workflowId: string;
   draftToken: string;
   saved: boolean;
-  saveDraft?: () => Promise<string>;
+  requirements: string;
+  saveDraft: (requirements: string) => Promise<string>;
   disabled: boolean;
+  ai: Pick<
+    ReturnType<typeof useAiSettings>,
+    "provider" | "model" | "blocker" | "allowExternal"
+  >;
+  autoGenerate: boolean;
   onApplyProposal: (job: Versioned<PlanningJob>) => Promise<void>;
+  onBusy: (id: string, busy: boolean) => void;
+  onActivity: (id: string, message: string) => void;
+  onAutomaticSettled: (id: string) => void;
+  onShowSource: () => void;
 }) {
-  const { session, workspace, capabilities } = useWorkspace();
+  const { session, workspace } = useWorkspace();
   const capture = useCommandScope(workspace.id);
-  const [prompt, setPrompt] = useState("");
-  const [selection, setSelection] = useState({ provider: "", model: "" });
-  const [consent, setConsent] = useState("");
-  const [jobId, setJobId] = useState("");
-  const panelRef = useRef<HTMLElement>(null);
+  const [prompt, setPrompt] = useState(requirements);
+  const jobKey = `conceptflow.action.${session.user_id}.${workflowId}.${node.id}`;
+  const [jobId, setJobId] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(jobKey) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  function showJob(id: string) {
+    try {
+      window.sessionStorage.setItem(jobKey, id);
+    } catch {
+      // Poll the job in memory if session storage is unavailable.
+    }
+    setJobId(id);
+  }
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const clarificationIdentity = useRef<CommandIdentity | null>(null);
   const identity = useRef<CommandIdentity | null>(null);
-  const providers = useQuery({
-    queryKey: ["planning-providers", workspace.id],
-    enabled: capabilities.features.ai_planning,
-    queryFn: async () =>
-      (
-        await request<PlanningProvider[]>(
-          `/api/v1/planning/providers?workspace_id=${workspace.id}`,
-        )
-      ).value,
-  });
-  const availableProviders =
-    (capabilities.features.ai_planning && providers.data) || [];
-  const provider = selectedOrOnly(availableProviders, selection.provider);
-  const models = provider?.models ?? [];
-  const model = selectedOrOnly(
-    models,
-    selection.provider === provider?.id ? selection.model : "",
-  );
-  const contextKey = JSON.stringify([
-    workflowId,
-    node.id,
-    draftToken,
-    prompt,
-    provider?.id,
-    model?.id,
-    node.config.input_schema,
-    node.config.output_schema,
-  ]);
+  const appliedAttempt = useRef("");
+  const autoStarted = useRef(false);
   const job = useQuery({
     queryKey: ["python-generation", jobId],
     enabled: !!jobId,
@@ -118,81 +110,108 @@ export function FunctionGeneration({
         ? 500
         : false,
   });
-  const displayedJobId = job.data?.value.id;
-  useEffect(() => {
-    if (displayedJobId && panelRef.current) panelRef.current.scrollTop = 0;
-  }, [displayedJobId]);
+  const current = job.data?.value;
   const generate = useMutation({
     mutationFn: async () => {
-      if ((!saved && !saveDraft) || !provider || !model || !prompt.trim())
-        throw new Error(
-          "Save this function and choose a model before generation.",
-        );
-      if (provider.external_processing && consent !== contextKey)
-        throw new Error(
-          "Review the exact generation context and allow external processing.",
-        );
+      if (disabled || ai.blocker || !ai.provider || !ai.model || !prompt.trim())
+        throw new Error("Enter requirements and configure AI in Settings.");
+      onActivity(node.id, "Saving requirements and current draft.");
       const isCurrent = capture();
-      const token = saveDraft ? await saveDraft() : draftToken;
+      const token = await saveDraft(prompt);
       if (!isCurrent())
-        throw new Error("Open this function again to generate source.");
+        throw new Error("Open this Action again to generate its function.");
       const body = functionGenerationCommand({
         nodeId: node.id,
         workflowId,
         draftToken: token,
-        provider: provider.id,
-        model: model.id,
+        provider: ai.provider.id,
+        model: ai.model.id,
         prompt,
-        allowExternalProcessing:
-          provider.external_processing && consent === contextKey,
+        allowExternalProcessing: ai.allowExternal,
       });
       identity.current = commandIdentity(
-        jobId && job.data && !planningActive(job.data.value.state)
-          ? null
-          : identity.current,
+        current && !planningActive(current.state) ? null : identity.current,
         JSON.stringify(body),
       );
-      const value = (
-        await mutate<PlanningJob>(
-          `/api/v1/workspaces/${workspace.id}/planning/jobs`,
-          session.csrf_token,
-          body,
-          { key: identity.current.key },
-        )
-      ).value;
+      const { value } = await mutate<PlanningJob>(
+        `/api/v1/workspaces/${workspace.id}/planning/jobs`,
+        session.csrf_token,
+        body,
+        { key: identity.current.key },
+      );
       return { value, isCurrent };
     },
     onSuccess: ({ value, isCurrent }) => {
-      if (isCurrent()) setJobId(value.id);
+      if (isCurrent()) {
+        setAnswers({});
+        showJob(value.id);
+        onActivity(node.id, "Sent requirements and connected schemas to AI.");
+      }
+    },
+    onError: () => {
+      onActivity(
+        node.id,
+        "Could not start generation. Review the Action for details.",
+      );
+      onAutomaticSettled(node.id);
     },
   });
-  const proposalCurrent = functionProposalCurrent(job.data?.value, draftToken);
   const apply = useMutation({
     mutationFn: async () => {
-      if (disabled || !saved || !job.data || !proposalCurrent)
-        throw new Error("Generate a proposal against the current saved draft.");
+      if (
+        disabled ||
+        !saved ||
+        !job.data ||
+        !functionProposalCurrent(job.data.value, draftToken)
+      )
+        throw new Error(
+          "The draft has changed. Generate again against its current schemas.",
+        );
+      const updatedWorkflowInputs =
+        current?.result?.proposal?.operations.some(
+          (operation) => operation.op === "set_input_schema",
+        ) === true;
       await onApplyProposal(job.data);
+      return updatedWorkflowInputs;
+    },
+    onSuccess: (updatedWorkflowInputs) => {
+      if (updatedWorkflowInputs)
+        onActivity(
+          node.id,
+          "Set up the workflow run form from the inferred input fields.",
+        );
+      onActivity(
+        node.id,
+        "Applied the function and its schemas to the draft. Review the source before publishing.",
+      );
+      onAutomaticSettled(node.id);
+    },
+    onError: () => {
+      onActivity(
+        node.id,
+        "Could not apply the proposal. Review the Action for details.",
+      );
+      onAutomaticSettled(node.id);
     },
   });
   const cancel = useMutation({
     mutationFn: async () => {
-      const current = job.data;
-      if (!current || !planningActive(current.value.state)) return;
+      if (!job.data || !current || !planningActive(current.state)) return;
       await mutate(
-        `/api/v1/planning/jobs/${current.value.id}/cancel`,
+        `/api/v1/planning/jobs/${current.id}/cancel`,
         session.csrf_token,
         undefined,
-        { token: current.etag ?? `"${current.value.state_version}"` },
+        { token: job.data.etag ?? `"${current.state_version}"` },
       );
       await job.refetch();
     },
   });
+  const questions = current?.result?.questions ?? [];
   const clarify = useMutation({
     mutationFn: async () => {
-      const questions = job.data?.value.result?.questions ?? [];
       if (!saved || !planningQuestionsReady(questions, answers))
         throw new Error(
-          "Save the current function and answer the required questions before continuing.",
+          "Save the draft and answer the required questions before continuing.",
         );
       const isCurrent = capture();
       const body = {
@@ -207,281 +226,187 @@ export function FunctionGeneration({
         clarificationIdentity.current,
         JSON.stringify([jobId, body]),
       );
-      const next = (
-        await mutate<PlanningJob>(
-          `/api/v1/planning/jobs/${jobId}/clarify`,
-          session.csrf_token,
-          body,
-          { key: clarificationIdentity.current.key },
-        )
-      ).value;
-      return { next, isCurrent };
+      const { value } = await mutate<PlanningJob>(
+        `/api/v1/planning/jobs/${jobId}/clarify`,
+        session.csrf_token,
+        body,
+        { key: clarificationIdentity.current.key },
+      );
+      return { value, isCurrent };
     },
-    onSuccess: ({ next, isCurrent }) => {
+    onSuccess: ({ value, isCurrent }) => {
       if (isCurrent()) {
-        setJobId(next.id);
+        showJob(value.id);
         setAnswers({});
+        onActivity(node.id, "Sent clarification and resumed generation.");
       }
     },
   });
-  const proposal = job.data?.value.result?.proposal;
-  const proposed = proposal?.definition;
-  const proposedNode = Array.isArray(proposed?.nodes)
-    ? (proposed.nodes as unknown[]).find(
-        (item): item is Record<string, unknown> =>
-          isObject(item) && item.id === node.id,
-      )
-    : undefined;
-  const proposedConfig = isObject(proposedNode?.config)
-    ? proposedNode.config
-    : null;
+  const active =
+    !!jobId && (job.isPending || (!!current && planningActive(current.state)));
+  const applicable = functionProposalCurrent(current, draftToken);
+  const busy =
+    generate.isPending || active || clarify.isPending || apply.isPending;
+  const ready = !disabled && !ai.blocker && !!prompt.trim();
+  useEffect(() => {
+    onBusy(node.id, busy);
+    return () => onBusy(node.id, false);
+  }, [busy, node.id, onBusy]);
+
+  const start = generate.mutate;
+  useEffect(() => {
+    if (autoGenerate && ready && !busy && !autoStarted.current) {
+      autoStarted.current = true;
+      start();
+    }
+  }, [autoGenerate, busy, ready, start]);
+
+  const applyProposal = apply.mutate;
+  useEffect(() => {
+    if (
+      applicable &&
+      saved &&
+      !disabled &&
+      current &&
+      appliedAttempt.current !== current.id
+    ) {
+      appliedAttempt.current = current.id;
+      onActivity(
+        node.id,
+        "Validated the Python and connected input and output schemas.",
+      );
+      applyProposal();
+    }
+  }, [
+    applicable,
+    applyProposal,
+    current,
+    disabled,
+    node.id,
+    onActivity,
+    saved,
+  ]);
+
+  const state = current?.state;
+  const kind = current?.result?.kind;
+  const reported = useRef("");
+  useEffect(() => {
+    if (!state || !current || reported.current === `${current.id}:${state}`)
+      return;
+    reported.current = `${current.id}:${state}`;
+    if (state === "RUNNING") {
+      onActivity(node.id, "Generating the function.");
+    } else if (
+      state === "FAILED" ||
+      state === "CANCELLED" ||
+      (state === "SUCCEEDED" && kind !== "proposal")
+    ) {
+      onActivity(
+        node.id,
+        kind === "clarification"
+          ? "AI needs clarification to finish this Action."
+          : state === "CANCELLED"
+            ? "Generation cancelled."
+            : "Generation needs attention. Review the Action for details.",
+      );
+      onAutomaticSettled(node.id);
+    }
+  }, [current, kind, node.id, onActivity, onAutomaticSettled, state]);
+
   return (
-    <section aria-label="Generate function" ref={panelRef}>
-      {job.data && (
-        <>
-          <Status state={job.data.value.state} />
-          {job.data.value.state === "RUNNING" && (
-            <LivePythonPreview source={job.data.value.preview_source} />
-          )}
-          {planningActive(job.data.value.state) && (
-            <button
-              type="button"
-              className="button button-small button-secondary"
-              disabled={disabled || cancel.isPending}
-              onClick={() => cancel.mutate()}
-            >
-              Cancel generation
-            </button>
-          )}
-          {job.data.value.error_code && (
-            <ErrorNotice error={new ApiError(400, job.data.value.error_code)} />
-          )}
-          <p>{job.data.value.result?.summary}</p>
-          {job.data.value.result?.kind === "clarification" && (
-            <ClarificationForm
-              questions={job.data.value.result.questions}
-              answers={answers}
-              disabled={disabled || !saved || clarify.isPending}
-              ready={planningQuestionsReady(
-                job.data.value.result.questions,
-                answers,
-              )}
-              onChange={(id, value) => setAnswers({ ...answers, [id]: value })}
-              onSubmit={(event) => {
-                event.preventDefault();
-                clarify.mutate();
-              }}
-              provider={job.data.value.provider}
-              model={job.data.value.model}
-            />
-          )}
-          {job.data.value.result?.blockers.map((blocker, index) => (
-            <p key={index} role="alert">
-              {blocker}
-            </p>
-          ))}
-          {proposedConfig && typeof proposedConfig.source === "string" && (
-            <>
-              <label htmlFor={`proposed-source-${node.id}`}>
-                Proposed source (not approved)
-              </label>
-              <textarea
-                id={`proposed-source-${node.id}`}
-                className="mono generation-source"
-                rows={10}
-                readOnly
-                value={proposedConfig.source}
-              />
-              <details open>
-                <summary>Proposed input and output schemas</summary>
-                <strong>Input schema</strong>
-                <pre>
-                  {JSON.stringify(proposedConfig.input_schema, null, 2)}
-                </pre>
-                <strong>Output schema</strong>
-                <pre>
-                  {JSON.stringify(proposedConfig.output_schema, null, 2)}
-                </pre>
-                {proposal?.operations.some(
-                  (operation) => operation.op === "set_input_schema",
-                ) && (
-                  <p>
-                    The proposed input schema also sets the workflow’s manual
-                    inputs.
-                  </p>
-                )}
-              </details>
-              {proposal?.draft_edit_token !== draftToken &&
-                !job.data.value.applied_workflow_id && (
-                  <p className="field-help">
-                    Generate a new proposal for the current saved draft.
-                  </p>
-                )}
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={
-                  disabled || !saved || !proposalCurrent || apply.isPending
-                }
-                onClick={() => apply.mutate()}
-              >
-                Apply function proposal to saved draft
-              </button>
-            </>
-          )}
-        </>
-      )}
-      <label htmlFor={`function-prompt-${node.id}`}>
-        What should this function do?
-      </label>
+    <section aria-label={`${node.label} requirements`}>
+      <label htmlFor={`function-prompt-${node.id}`}>Requirements</label>
       <textarea
         id={`function-prompt-${node.id}`}
-        value={prompt}
         rows={3}
         maxLength={6000}
-        disabled={disabled}
+        value={prompt}
+        placeholder="What should this Action do?"
+        disabled={disabled || busy}
         onChange={(event) => setPrompt(event.target.value)}
       />
-      {!saved && !saveDraft && (
-        <p className="field-help">
-          Apply or revert pending step settings and resolve any draft errors to
-          generate code.
-        </p>
-      )}
-      <label>
-        Provider
-        <select
-          disabled={disabled || !availableProviders.length}
-          value={provider?.id ?? ""}
-          onChange={(event) => {
-            setSelection({ provider: event.target.value, model: "" });
-            setConsent("");
-          }}
+      <div className="action-node-controls">
+        <button
+          type="button"
+          className="button button-small"
+          disabled={!ready || busy}
+          onClick={() => generate.mutate()}
         >
-          {availableProviders.length !== 1 && (
-            <option value="">
-              {availableProviders.length
-                ? "Choose configured provider"
-                : providers.isFetching
-                  ? "Loading providers…"
-                  : "No available provider"}
-            </option>
-          )}
-          {availableProviders.map((value) => (
-            <option key={value.id} value={value.id}>
-              {value.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Model
-        <select
-          disabled={disabled || !models.length}
-          value={model?.id ?? ""}
-          onChange={(event) => {
-            if (!provider) return;
-            setSelection({
-              provider: provider.id,
-              model: event.target.value,
-            });
-            setConsent("");
-          }}
+          {busy
+            ? "Working…"
+            : node.config.source
+              ? "Regenerate function"
+              : "Generate function"}
+        </button>
+        <button
+          type="button"
+          className="button button-small button-secondary"
+          onClick={onShowSource}
         >
-          {models.length !== 1 && <option value="">Choose model</option>}
-          {models.map((value) => (
-            <option key={value.id} value={value.id}>
-              {value.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="field-help">
-        Only this description and the function’s displayed schemas are sent. AI
-        proposes the Python source and both schemas from your instructions.
-        Review them before applying.
-      </p>
-      {(saved || saveDraft) && (
-        <details>
-          <summary>Review function schemas</summary>
-          <strong>Input schema</strong>
-          <pre>{JSON.stringify(node.config.input_schema, null, 2)}</pre>
-          <strong>Output schema</strong>
-          <pre>{JSON.stringify(node.config.output_schema, null, 2)}</pre>
-        </details>
+          View or edit code
+        </button>
+      </div>
+      {current?.state === "RUNNING" && (
+        <LivePythonPreview source={current.preview_source} />
       )}
-      {provider?.external_processing && (
-        <label>
-          <input
-            type="checkbox"
-            checked={consent === contextKey}
-            disabled={disabled}
-            onChange={(event) =>
-              setConsent(event.target.checked ? contextKey : "")
-            }
-          />
-          Allow this provider to process the displayed description and function
-          schemas.
-        </label>
+      {active && current && (
+        <button
+          type="button"
+          className="button button-small button-secondary"
+          disabled={cancel.isPending}
+          onClick={() => cancel.mutate()}
+        >
+          Cancel generation
+        </button>
       )}
-      <button
-        type="button"
-        className="button button-secondary"
-        disabled={
-          disabled ||
-          (!saved && !saveDraft) ||
-          !provider ||
-          !model ||
-          !prompt.trim() ||
-          generate.isPending ||
-          (!!jobId &&
-            (job.isPending ||
-              (!!job.data && planningActive(job.data.value.state)))) ||
-          (provider.external_processing && consent !== contextKey)
-        }
-        onClick={() => generate.mutate()}
-      >
-        {saveDraft
-          ? "Save draft and generate source"
-          : "Generate source proposal"}
-      </button>
-      <button
-        type="button"
-        className="button button-small button-secondary"
-        disabled={
-          disabled ||
-          generate.isPending ||
-          !(selection.provider || selection.model || consent)
-        }
-        onClick={() => {
-          setSelection({ provider: "", model: "" });
-          setConsent("");
-        }}
-      >
-        Reset AI options
-      </button>
-      {!capabilities.features.ai_planning && (
-        <p className="field-help">
-          Configure an AI provider and restart the app to generate a function.
-          You can also write and review source directly.
+      {current?.error_code && (
+        <ErrorNotice error={new ApiError(400, current.error_code)} />
+      )}
+      {current?.result?.summary && <p>{current.result.summary}</p>}
+      {current?.result?.blockers.map((blocker, index) => (
+        <p key={index} role="alert">
+          {blocker}
         </p>
+      ))}
+      {kind === "clarification" && current && (
+        <ClarificationForm
+          questions={questions}
+          answers={answers}
+          disabled={disabled || !saved || clarify.isPending}
+          ready={planningQuestionsReady(questions, answers)}
+          onChange={(id, value) => setAnswers({ ...answers, [id]: value })}
+          onSubmit={(event) => {
+            event.preventDefault();
+            clarify.mutate();
+          }}
+          provider={current.provider}
+          model={current.model}
+        />
       )}
-      {capabilities.features.ai_planning &&
-        providers.isSuccess &&
-        !availableProviders.length && (
+      {current?.result?.proposal &&
+        !current.applied_workflow_id &&
+        !applicable && (
           <p className="field-help">
-            No AI provider is available to this workspace. Check the workspace’s
-            provider policy.
+            The draft changed. Generate again against the current schemas.
           </p>
         )}
+      {apply.isError && applicable && (
+        <button
+          type="button"
+          className="button button-small button-secondary"
+          disabled={disabled || busy || !saved}
+          onClick={() => apply.mutate()}
+        >
+          Retry applying function
+        </button>
+      )}
       <ErrorNotice
         error={
-          providers.error ||
           generate.error ||
-          job.error ||
           apply.error ||
+          clarify.error ||
           cancel.error ||
-          clarify.error
+          job.error
         }
       />
     </section>

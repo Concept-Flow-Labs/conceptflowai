@@ -45,7 +45,6 @@ import {
 } from "./workflowLifecycle";
 import { ArchivedWorkflowNotice } from "./WorkflowLifecycleViews";
 import {
-  AUTHORABLE_NODE_TYPES,
   hasFileSteps,
   connectionOperations,
   diffGraph,
@@ -60,15 +59,21 @@ import {
 } from "./graph";
 import { NodeConfigEditor } from "./NodeConfigEditor";
 import { FunctionGeneration } from "./FunctionGeneration";
+import { useAiSettings } from "./AiSettings";
 import type { PlanningApplied, PlanningJob } from "./planning";
 import { PythonFunctionEditor } from "./PythonFunctionEditor";
 import { resultDownloadFormat, resultDownloadLabels } from "./resultDownloads";
 import { ConnectorNodeEditor } from "./ConnectorNodeEditor";
 import { WorkflowInputEditor } from "./WorkflowInputEditor";
-import { functionWorkflow, isObject } from "./functionSchemas";
+import {
+  functionWorkflow,
+  isObject,
+  schemasCompatible,
+} from "./functionSchemas";
 import {
   addNodeOperations,
   applyCanvasOperations,
+  connectionAdapterOperations,
   filterInsertionAvailable,
   filterConfigOperations,
   removeNodeOperations,
@@ -78,7 +83,7 @@ import { ErrorNotice, Loading, PageHeading, Status } from "./ui";
 import { GraphFullscreenTools, type GraphTool } from "./GraphFullscreenTools";
 
 type CanvasNode = Node<
-  GraphNodeData & { generation?: ReactNode; onRemove?: () => void },
+  GraphNodeData & { controls?: ReactNode; onRemove?: () => void },
   "workflowStep"
 >;
 interface EditableDraft {
@@ -91,13 +96,13 @@ const palette: Record<
   { name: string; detail: string; icon: string }
 > = {
   "connector.operation": {
-    name: "Connector operation",
-    detail: "Typed provider reads and approved external actions",
+    name: "Connection Node",
+    detail: "Choose a connector and operation",
     icon: "API",
   },
   "python.function": {
-    name: "Python function",
-    detail: "Describe, review and test typed JSON transformations",
+    name: "Action Node",
+    detail: "Describe what this step should do",
     icon: "PY",
   },
   "file.read_xlsx": {
@@ -131,6 +136,41 @@ const palette: Record<
     icon: "↓",
   },
 };
+const canvasStepTypes = ["python.function", "connector.operation"] as const;
+type CanvasStepType = (typeof canvasStepTypes)[number];
+const adapterRequirements =
+  "Adapt the previous step’s result to the next step’s declared input. Preserve the meaning of the data. Ask if a required value cannot be derived.";
+type ActivityEntry = { label: string; message: string };
+
+function savedActivity(key: string): ActivityEntry[] {
+  try {
+    const value: unknown = JSON.parse(
+      window.sessionStorage.getItem(key) ?? "[]",
+    );
+    return Array.isArray(value)
+      ? value
+          .filter(
+            (item): item is ActivityEntry =>
+              isObject(item) &&
+              typeof item.label === "string" &&
+              typeof item.message === "string",
+          )
+          .slice(-40)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function requirementsFor(definition: WorkflowDefinition, id: string) {
+  const requirements = definition.ui?.action_requirements;
+  const value = isObject(requirements) ? requirements[id] : undefined;
+  return typeof value === "string" ? value : "";
+}
+
+function newStepId() {
+  return `step_${crypto.randomUUID().replaceAll("-", "")}`;
+}
 function editable(result: Versioned<Draft>): EditableDraft {
   const value = result.value.definition as WorkflowDefinition;
   return {
@@ -201,7 +241,7 @@ function StepNode({ data, isConnectable }: NodeProps<CanvasNode>) {
           ))}
         </div>
       </div>
-      {data.generation}
+      {data.controls}
     </div>
   );
 }
@@ -214,6 +254,7 @@ export function GraphBuilderPage() {
 
 function GraphBuilder({ workflowId }: { workflowId: string }) {
   const { session, workspace, setWorkspace, capabilities } = useWorkspace();
+  const ai = useAiSettings();
   const client = useQueryClient();
   const [editing, setEditing] = useState<EditableDraft | null>(null);
   const editingRef = useRef<EditableDraft | null>(null);
@@ -225,7 +266,40 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [resetVersion, setResetVersion] = useState(0);
   const [settingsDirty, setSettingsDirty] = useState(false);
+  const [connectorEditing, setConnectorEditing] = useState<string | null>(null);
   const [localError, setLocalError] = useState<unknown>(null);
+  const [activeAction, setActiveAction] = useState<string | null>(null);
+  const [automaticActions, setAutomaticActions] = useState<string[]>([]);
+  const activityKey = `conceptflow.activity.${session.user_id}.${workflowId}`;
+  const [activity, setActivity] = useState(() => savedActivity(activityKey));
+  const activityLog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(activityKey, JSON.stringify(activity));
+    } catch {
+      // Keep activity visible in memory if session storage is unavailable.
+    }
+    if (activityLog.current)
+      activityLog.current.scrollTop = activityLog.current.scrollHeight;
+  }, [activity, activityKey]);
+  const recordActivity = useCallback((id: string, message: string) => {
+    const graph = editingRef.current?.value;
+    const nodes = graph ? orderedNodes(graph) : [];
+    const index = nodes.findIndex((node) => node.id === id);
+    const label =
+      index < 0 ? "Workflow" : `${index + 1}. ${nodes[index].label}`;
+    setActivity((previous) => [...previous.slice(-39), { label, message }]);
+  }, []);
+  const trackAction = useCallback((id: string, busy: boolean) => {
+    setActiveAction((previous) =>
+      busy ? id : previous === id ? null : previous,
+    );
+  }, []);
+  const finishAutomatic = useCallback((id: string) => {
+    setAutomaticActions((previous) =>
+      previous.includes(id) ? previous.filter((item) => item !== id) : previous,
+    );
+  }, []);
   const [sourceId, setSourceId] = useState("");
   const [targetId, setTargetId] = useState("");
   const [panel, setPanel] = useState<"canvas" | "steps" | "settings">("canvas");
@@ -381,14 +455,17 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   }
   const save = useMutation({
     onError: refreshArchived,
-    mutationFn: () => {
-      if (!editing || !pending.patch?.operations.length)
+    mutationFn: (value?: WorkflowDefinition) => {
+      const current = editingRef.current;
+      const patch =
+        value && current ? diffGraph(current.base, value) : pending.patch;
+      if (!current || !patch?.operations.length)
         throw new Error("There are no graph changes to save.");
       return mutate<Draft>(
         `/api/v1/workflows/${workflowId}/draft`,
         session.csrf_token,
-        pending.patch,
-        { method: "PATCH", token: editing.token },
+        patch,
+        { method: "PATCH", token: current.token },
       );
     },
     onSuccess: async (result) => {
@@ -462,7 +539,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     applyGeneration.isPending ||
     conflict ||
     staleCommand;
-  const graphLocked = locked || settingsDirty;
+  const graphLocked = locked || settingsDirty || !!activeAction;
   const selected = editing?.value.nodes.find((node) => node.id === selectedId);
   const canvasNodes: CanvasNode[] = projection.nodes.map((node) => ({
     ...node,
@@ -470,32 +547,61 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     data: {
       ...node.data,
       onRemove: graphLocked ? undefined : () => removeStep(node.id),
-      generation: node.data.type === "python.function" && editing && (
-        <details
-          id={`ai-instructions-${node.id}`}
-          className="graph-generation nodrag nopan nowheel"
+      controls: jsonNode(node.data.type) && editing && (
+        <div
+          id={`canvas-controls-${node.id}`}
+          className="graph-node-controls nodrag nopan nowheel"
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
         >
-          <summary>AI instructions</summary>
-          <FunctionGeneration
-            node={editing.value.nodes.find((item) => item.id === node.id)!}
-            workflowId={workflowId}
-            draftToken={draft.data?.value.draft_edit_token ?? ""}
-            saved={!dirty && !settingsDirty}
-            saveDraft={
-              dirty && pending.patch && !graphLocked
-                ? async () => (await save.mutateAsync()).value.draft_edit_token
-                : undefined
-            }
-            disabled={graphLocked}
-            onApplyProposal={async (job) => {
-              await applyGeneration.mutateAsync(job);
-              setSelectedId(node.id);
-              showPanel("settings");
-            }}
-          />
-        </details>
+          {node.data.type === "python.function" ? (
+            <FunctionGeneration
+              key={`${node.id}:${resetVersion}`}
+              node={editing.value.nodes.find((item) => item.id === node.id)!}
+              workflowId={workflowId}
+              draftToken={draft.data?.value.draft_edit_token ?? ""}
+              saved={!dirty && !settingsDirty}
+              requirements={
+                requirementsFor(editing.value, node.id) ||
+                (automaticActions.includes(node.id) ? adapterRequirements : "")
+              }
+              saveDraft={(requirements) =>
+                saveActionRequirements(node.id, requirements)
+              }
+              disabled={
+                locked ||
+                settingsDirty ||
+                (!!activeAction && activeAction !== node.id) ||
+                (!!automaticActions[0] && automaticActions[0] !== node.id)
+              }
+              ai={ai}
+              autoGenerate={automaticActions[0] === node.id}
+              onApplyProposal={async (job) => {
+                await applyGeneration.mutateAsync(job);
+              }}
+              onBusy={trackAction}
+              onActivity={recordActivity}
+              onAutomaticSettled={finishAutomatic}
+              onShowSource={() => select(node.id, true)}
+            />
+          ) : (
+            <ConnectorNodeEditor
+              key={`${node.id}:${resetVersion}`}
+              node={editing.value.nodes.find((item) => item.id === node.id)!}
+              definition={editing.value}
+              disabled={
+                locked ||
+                !!activeAction ||
+                (settingsDirty && connectorEditing !== node.id)
+              }
+              onDirty={(dirty) => {
+                setConnectorEditing(dirty ? node.id : null);
+                setSettingsDirty(dirty);
+              }}
+              onApply={(operations) => configureConnection(node.id, operations)}
+            />
+          )}
+        </div>
       ),
     },
     selected: node.id === selectedId,
@@ -516,6 +622,117 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     const value = applyCanvasOperations(current.value, operations);
     replaceEditing({ ...current, value });
     setLocalError(null);
+  }
+  async function saveActionRequirements(id: string, requirements: string) {
+    const current = editingRef.current;
+    if (!current?.value.nodes.some((node) => node.id === id) || !draft.data)
+      throw new Error("Open the saved Action before generating.");
+    if (requirements === requirementsFor(current.value, id) && !dirty)
+      return draft.data.value.draft_edit_token;
+    const prior = current.value.ui?.action_requirements;
+    const next = {
+      ...current.value,
+      ui: {
+        ...current.value.ui,
+        action_requirements: {
+          ...(isObject(prior) ? prior : {}),
+          [id]: requirements,
+        },
+      },
+    };
+    return (await save.mutateAsync(next)).value.draft_edit_token;
+  }
+
+  function configureConnection(id: string, operations: GraphOperation[]) {
+    const current = editingRef.current;
+    if (!current || locked) return;
+    let next = applyCanvasOperations(current.value, operations);
+    const node = next.nodes.find((item) => item.id === id);
+    const binding = node?.inputs.value;
+    if (
+      binding?.source === "node" &&
+      binding.pointer === "/value" &&
+      !next.edges.some(
+        (edge) => edge.to === id || edge.from === binding.node_id,
+      ) &&
+      next.nodes.some(
+        (item) => item.id === binding.node_id && jsonNode(item.type),
+      )
+    ) {
+      next = applyCanvasOperations(next, [
+        {
+          op: "connect_control",
+          from_node_id: binding.node_id,
+          to_node_id: id,
+          port: "success",
+        },
+      ]);
+    }
+    const inserted: string[] = [];
+    let waitingForAction = false;
+    let unresolved = false;
+    for (const edge of next.edges.filter(
+      (item) => item.from === id || item.to === id,
+    )) {
+      const from = next.nodes.find((node) => node.id === edge.from)!;
+      const to = next.nodes.find((node) => node.id === edge.to)!;
+      if (schemasCompatible(from.config.output_schema, to.config.input_schema))
+        continue;
+      if (
+        [from, to].some(
+          (node) => node.type === "python.function" && !node.config.source,
+        )
+      ) {
+        waitingForAction = true;
+        continue;
+      }
+      if (
+        ai.blocker ||
+        !capabilities.features.custom_python ||
+        next.nodes.length >= capabilities.limits.graph_max_nodes
+      ) {
+        unresolved = true;
+        continue;
+      }
+      const actionId = newStepId();
+      const adapter = connectionAdapterOperations(
+        next,
+        edge.from,
+        edge.to,
+        actionId,
+      );
+      if (adapter.length) {
+        inserted.push(actionId);
+        next = applyCanvasOperations(next, adapter);
+      } else {
+        unresolved = true;
+      }
+    }
+    const hasChanges = diffGraph(current.base, next).operations.length > 0;
+    replaceEditing({ ...current, value: next });
+    setLocalError(null);
+    recordActivity(
+      id,
+      "Applied the connector choice and checked its neighboring schemas.",
+    );
+    if (waitingForAction)
+      recordActivity(
+        id,
+        "Generate the neighboring Action to complete this connection.",
+      );
+    if (unresolved)
+      recordActivity(
+        id,
+        "A schema mismatch needs attention in Draft validation.",
+      );
+    for (const actionId of inserted)
+      recordActivity(
+        actionId,
+        "Added an Action to adapt the incompatible schemas.",
+      );
+    if (inserted.length)
+      setAutomaticActions((previous) => [...previous, ...inserted]);
+    else if (hasChanges) save.mutate(next);
   }
   function editMetadata(field: "name" | "description", text: string) {
     const current = editingRef.current;
@@ -546,6 +763,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     if (!editing || graphLocked) return;
     act(() => {
       commit(removeNodeOperations(editing.value, id));
+      finishAutomatic(id);
       if (id === selectedId) setSelectedId(null);
       setSelectedEdge(null);
     });
@@ -560,27 +778,42 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     );
     commit([{ op: "set_layout", ui: { ...editing.value.ui, positions } }]);
   }
-  function available(type: InstalledNodeType) {
-    if (type === "connector.operation") return true;
-    return type === "python.function"
-      ? capabilities.features.custom_python
-      : capabilities.features.execution &&
-          capabilities.executable_node_types.includes(type);
+  function available(type: CanvasStepType) {
+    return (
+      !ai.blocker &&
+      (type === "connector.operation" || capabilities.features.custom_python)
+    );
   }
-  function add(type: InstalledNodeType, position?: { x: number; y: number }) {
+  function add(type: CanvasStepType, position?: { x: number; y: number }) {
     if (
       !editing ||
       graphLocked ||
       !available(type) ||
-      (type === "table.filter" && !filterInsertionAvailable(editing.value)) ||
+      editing.value.nodes.some((node) => !jsonNode(node.type)) ||
       editing.value.nodes.length >= capabilities.limits.graph_max_nodes
     )
       return;
-    const id = `step_${crypto.randomUUID().replaceAll("-", "")}`;
+    const id = newStepId();
     commit(addNodeOperations(editing.value, type, id, position));
     setSelectedId(id);
     setSelectedEdge(null);
-    showPanel(type === "python.function" ? "canvas" : "settings");
+    showPanel("canvas");
+    recordActivity(
+      id,
+      type === "python.function"
+        ? "Added an Action. Enter its requirements to generate and check its schemas."
+        : "Added a Connection. Choose the connector to check how it fits.",
+    );
+    focusCanvasControls(id);
+  }
+  function focusCanvasControls(id: string) {
+    requestAnimationFrame(() => {
+      void flow?.fitView({ nodes: [{ id }], padding: 0.15, maxZoom: 1 });
+      document
+        .getElementById(`canvas-controls-${id}`)
+        ?.querySelector<HTMLElement>("textarea, select")
+        ?.focus({ preventScroll: true });
+    });
   }
   function connect(connection: Connection) {
     if (!editing || graphLocked) return;
@@ -650,11 +883,10 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   function drop(event: DragEvent) {
     event.preventDefault();
     const type = event.dataTransfer.getData("application/conceptflow-node");
-    if (!AUTHORABLE_NODE_TYPES.includes(type as InstalledNodeType) || !flow)
-      return;
+    if (!canvasStepTypes.includes(type as CanvasStepType) || !flow) return;
     act(() =>
       add(
-        type as InstalledNodeType,
+        type as CanvasStepType,
         flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
       ),
     );
@@ -665,6 +897,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
       replaceEditing(editable(fresh.data));
       setSelectedId(null);
       setSettingsDirty(false);
+      setConnectorEditing(null);
+      setAutomaticActions([]);
+      setResetVersion((version) => version + 1);
       setLocalError(null);
       save.reset();
       publish.reset();
@@ -698,7 +933,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             maxLength={200}
             required
             aria-invalid={!editing.value.name.trim()}
-            readOnly={locked}
+            readOnly={graphLocked}
           />
         </div>
         <div>
@@ -711,7 +946,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             }
             maxLength={2000}
             rows={2}
-            readOnly={locked}
+            readOnly={graphLocked}
           />
         </div>
       </div>
@@ -748,12 +983,15 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 save.isPending ||
                 publish.isPending ||
                 applyGeneration.isPending ||
+                !!activeAction ||
                 (!dirty && !settingsDirty)
               }
               onClick={() => {
                 if (!draft.data) return;
                 replaceEditing(editable(draft.data));
                 setSettingsDirty(false);
+                setConnectorEditing(null);
+                setAutomaticActions([]);
                 setResetVersion((version) => version + 1);
                 setSelectedId(null);
                 setSelectedEdge(null);
@@ -766,7 +1004,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             </button>
             <button
               className="button"
-              disabled={locked || settingsDirty || !dirty || !pending.patch}
+              disabled={graphLocked || !dirty || !pending.patch}
               onClick={() => save.mutate()}
             >
               {save.isPending ? "Saving…" : "Save draft"}
@@ -830,29 +1068,15 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
       >
         <div className="graph-palette-heading">
           <h2 id="palette-heading">Available steps</h2>
-          <p className="field-help">Select to add, or drag onto the canvas.</p>
-          <details className="graph-guide">
-            <summary>Editing tips</summary>
-            <p>
-              Select a step to edit its settings. You can save an incomplete
-              draft and return to it later.
-            </p>
-            <p>
-              Use the step list and connection controls for keyboard editing.
-              Publication requires a valid linear workflow.
-            </p>
-          </details>
-          {!capabilities.features.execution && (
+          <p className="field-help">Select a node to add it to the workflow.</p>
+          {editing.value.nodes.some((node) => !jsonNode(node.type)) && (
             <p className="field-help">
-              Installed report steps are unavailable in this deployment. You can
-              inspect saved drafts.
+              Use a new workflow to add Action and Connection Nodes.
             </p>
           )}
         </div>
         <div className="graph-palette-items">
-          {AUTHORABLE_NODE_TYPES.filter(
-            (type) => !functionWorkflow(editing.value) || jsonNode(type),
-          ).map((type) => (
+          {canvasStepTypes.map((type) => (
             <button
               key={type}
               className="palette-node"
@@ -860,19 +1084,14 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               disabled={
                 graphLocked ||
                 !available(type) ||
-                (jsonNode(type)
-                  ? editing.value.nodes.some((node) => !jsonNode(node.type))
-                  : editing.value.nodes.some((node) => jsonNode(node.type))) ||
-                (type === "table.filter" &&
-                  !filterInsertionAvailable(editing.value)) ||
+                editing.value.nodes.some((node) => !jsonNode(node.type)) ||
                 editing.value.nodes.length >=
                   capabilities.limits.graph_max_nodes
               }
               draggable={
                 !graphLocked &&
                 available(type) &&
-                (type !== "table.filter" ||
-                  filterInsertionAvailable(editing.value))
+                !editing.value.nodes.some((node) => !jsonNode(node.type))
               }
               onDragStart={(event) => {
                 event.dataTransfer.setData(
@@ -893,6 +1112,60 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               <span aria-hidden="true">+</span>
             </button>
           ))}
+        </div>
+      </section>
+      <section
+        id="graph-panel-ai"
+        className="graph-ai panel"
+        aria-labelledby="graph-ai-title"
+        hidden={fullscreen && floatingTool !== "ai"}
+        tabIndex={fullscreen ? -1 : undefined}
+      >
+        <h2 id="graph-ai-title">AI activity</h2>
+        {ai.blocker && (
+          <div
+            className={ai.loading ? "notice" : "notice notice-error"}
+            role={ai.loading ? "status" : "alert"}
+          >
+            <div>
+              <strong>{ai.blocker}</strong>
+            </div>
+            {!ai.loading && (
+              <Link
+                className="button button-small button-secondary"
+                to="/app/settings"
+              >
+                Open AI settings
+              </Link>
+            )}
+          </div>
+        )}
+        {!capabilities.features.custom_python && (
+          <p className="field-help">
+            Action Nodes require the Python runtime enabled for this app.
+          </p>
+        )}
+        <div
+          className="graph-ai-log"
+          ref={activityLog}
+          role="log"
+          aria-label="Workflow AI activity"
+        >
+          {activity.length ? (
+            <ol>
+              {activity.map(({ label, message }, index) => (
+                <li key={`${index}:${label}:${message}`}>
+                  <strong>{label}</strong> {message}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            !ai.blocker && (
+              <p className="field-help">
+                Activity appears here as nodes are added, generated and checked.
+              </p>
+            )
+          )}
         </div>
       </section>
       <div
@@ -1172,14 +1445,16 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                     </label>
                   )}
                   {selected.type === "connector.operation" ? (
-                    <ConnectorNodeEditor
-                      key={`${selected.id}:${draft.data?.value.draft_edit_token}`}
-                      node={selected}
-                      definition={editing.value}
-                      disabled={locked}
-                      onDirty={setSettingsDirty}
-                      onApply={(operations) => commit(operations)}
-                    />
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => {
+                        showPanel("canvas");
+                        focusCanvasControls(selected.id);
+                      }}
+                    >
+                      Open connector on canvas
+                    </button>
                   ) : (
                     <PythonFunctionEditor
                       key={`${selected.id}:${draft.data?.value.draft_edit_token}`}
@@ -1192,7 +1467,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                             WorkflowDefinition | undefined
                         )?.nodes.find((node) => node.id === selected.id)
                       }
-                      disabled={locked}
+                      disabled={locked || !!activeAction}
                       onDirty={setSettingsDirty}
                       onApply={(changes) =>
                         commit([
@@ -1205,21 +1480,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                       }
                       onShowGeneration={() => {
                         showPanel("canvas");
-                        const card = document.getElementById(
-                          `ai-instructions-${selected.id}`,
-                        );
-                        if (card instanceof HTMLDetailsElement)
-                          card.open = true;
-                        requestAnimationFrame(() => {
-                          void flow?.fitView({
-                            nodes: [{ id: selected.id }],
-                            padding: 0.1,
-                            maxZoom: 1,
-                          });
-                          card
-                            ?.querySelector("textarea")
-                            ?.focus({ preventScroll: true });
-                        });
+                        focusCanvasControls(selected.id);
                       }}
                     />
                   )}
@@ -1260,6 +1521,33 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 />
               )}
               <div className="graph-node-actions">
+                {selected.id === editing.value.entry_node_id &&
+                  filterInsertionAvailable(editing.value) && (
+                    <button
+                      type="button"
+                      className="button button-small button-secondary"
+                      disabled={
+                        graphLocked ||
+                        editing.value.nodes.length >=
+                          capabilities.limits.graph_max_nodes
+                      }
+                      onClick={() =>
+                        act(() => {
+                          const id = newStepId();
+                          commit(
+                            addNodeOperations(
+                              editing.value,
+                              "table.filter",
+                              id,
+                            ),
+                          );
+                          select(id, true);
+                        })
+                      }
+                    >
+                      Add report filter
+                    </button>
+                  )}
                 <button
                   type="button"
                   className="button button-small button-secondary"
@@ -1514,9 +1802,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
           <button
             type="button"
             className="button button-secondary"
-            disabled={
-              locked || dirty || settingsDirty || !validation.data?.publishable
-            }
+            disabled={graphLocked || dirty || !validation.data?.publishable}
             onClick={() => publish.mutate()}
           >
             {publish.isPending ? "Publishing…" : "Publish saved draft"}

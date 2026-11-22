@@ -147,121 +147,144 @@ export function ConnectorNodeEditor({
     }
   }
   return (
-    <form className="node-config-form" onSubmit={submit}>
+    <form
+      className="node-config-form"
+      aria-label="Connection settings"
+      onSubmit={submit}
+    >
       <fieldset disabled={disabled}>
-        <legend>Connector operation</legend>
-        <p className="field-help">
-          Pass a typed JSON argument object. Results contain only declared
-          fields; required fields and types are checked before downstream steps
-          run.
-        </p>
         {catalog.isPending && <Loading label="Loading operations…" />}
         <label>
-          Operation
+          Connector
           <select
             value={operationId}
             onChange={(event) => choose(event.target.value)}
           >
-            {catalog.data?.operations.map((value) => (
-              <option key={value.operation_id} value={value.operation_id}>
-                {value.operation_id} · {value.effect}
-                {value.implementation_state !== "implemented"
-                  ? " · contract only"
-                  : ""}
-              </option>
+            <option value="">Choose a connector operation</option>
+            {catalog.data?.providers.map((provider) => (
+              <optgroup key={provider.id} label={provider.label}>
+                {catalog.data.operations
+                  .filter((item) => item.provider === provider.id)
+                  .map((value) => (
+                    <option
+                      key={value.operation_id}
+                      value={value.operation_id}
+                      disabled={
+                        value.implementation_state !== "implemented" &&
+                        value.operation_id !== operationId
+                      }
+                    >
+                      {value.label} · {value.effect}
+                      {value.implementation_state !== "implemented"
+                        ? " · contract only"
+                        : ""}
+                    </option>
+                  ))}
+              </optgroup>
             ))}
           </select>
         </label>
-        <label>
-          Approved account
-          <select
-            value={connectionId}
-            onChange={(event) =>
-              change(() => setConnectionId(event.target.value))
-            }
-          >
-            <option value="">Choose active account</option>
-            {accounts.data
-              ?.filter((value) => value.provider === operation?.provider)
-              .map((value) => (
-                <option
-                  key={value.id}
-                  value={value.id}
-                  disabled={!connectorUsable(value, operation?.provider ?? "")}
-                >
-                  {value.name} · {value.state}
-                </option>
-              ))}
-          </select>
-        </label>
-        <a
-          className="text-link"
-          href="/app/connectors"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Manage account grants ↗
-        </a>
-        {!connectionId && (
-          <p className="field-help">
-            You can save this unbound draft. Choose an active account before
-            publication or running.
-          </p>
+        {operation && (
+          <>
+            <button className="button button-small" disabled={!dirty}>
+              Apply connection
+            </button>
+            <label>
+              Approved account
+              <select
+                value={connectionId}
+                onChange={(event) =>
+                  change(() => setConnectionId(event.target.value))
+                }
+              >
+                <option value="">Choose active account</option>
+                {accounts.data
+                  ?.filter((value) => value.provider === operation?.provider)
+                  .map((value) => (
+                    <option
+                      key={value.id}
+                      value={value.id}
+                      disabled={
+                        !connectorUsable(value, operation?.provider ?? "")
+                      }
+                    >
+                      {value.name} · {value.state}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <a
+              className="text-link"
+              href="/app/connectors"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Manage account grants ↗
+            </a>
+            {!connectionId && (
+              <p className="field-help">
+                You can save this unbound draft. Choose an active account before
+                publication or running.
+              </p>
+            )}
+            <details>
+              <summary>Connector schemas and options</summary>
+              <SchemaEditor
+                id={`connector-input-${node.id}`}
+                label="Connector argument schema"
+                text={input}
+                onChange={(value) => change(() => setInput(value))}
+                disabled={disabled}
+                objectOnly
+              />
+              <SchemaEditor
+                id={`connector-output-${node.id}`}
+                label="Connector result schema"
+                text={output}
+                onChange={(value) => change(() => setOutput(value))}
+                disabled={disabled}
+              />
+              <label>
+                Result JSON pointer
+                <input
+                  value={pointer}
+                  maxLength={1000}
+                  onChange={(event) =>
+                    change(() => setPointer(event.target.value))
+                  }
+                  placeholder="Whole normalized result"
+                />
+              </label>
+              <p className="field-help">
+                Start with the operation's default result. To consume additional
+                CRM/database fields, explicitly declare their types; undeclared
+                fields are dropped. A pointer selects a nested provider result
+                before projection.
+              </p>
+              {entry && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={useAsInput}
+                    onChange={(event) =>
+                      change(() => setUseAsInput(event.target.checked))
+                    }
+                  />
+                  Use this argument contract as the workflow input schema.
+                </label>
+              )}
+              <OperationDetails operation={operation} />
+            </details>
+            {operation?.effect === "write" && (
+              <p className="notice">
+                This step waits for approval of the exact request during the
+                run. Approval is separate from activating the account grant.
+              </p>
+            )}
+          </>
         )}
-        <SchemaEditor
-          id={`connector-input-${node.id}`}
-          label="Connector argument schema"
-          text={input}
-          onChange={(value) => change(() => setInput(value))}
-          disabled={disabled}
-          objectOnly
-        />
-        <SchemaEditor
-          id={`connector-output-${node.id}`}
-          label="Connector result schema"
-          text={output}
-          onChange={(value) => change(() => setOutput(value))}
-          disabled={disabled}
-        />
-        <label>
-          Result JSON pointer
-          <input
-            value={pointer}
-            maxLength={1000}
-            onChange={(event) => change(() => setPointer(event.target.value))}
-            placeholder="Whole normalized result"
-          />
-        </label>
-        <p className="field-help">
-          Start with the operation's default result. To consume additional
-          CRM/database fields, explicitly declare their types; undeclared fields
-          are dropped. A pointer selects a nested provider result before
-          projection.
-        </p>
-        {entry && (
-          <label>
-            <input
-              type="checkbox"
-              checked={useAsInput}
-              onChange={(event) =>
-                change(() => setUseAsInput(event.target.checked))
-              }
-            />
-            Use this argument contract as the workflow input schema.
-          </label>
-        )}
-        {operation?.effect === "write" && (
-          <p className="notice">
-            This step waits for approval of the exact request during the run.
-            Approval is separate from activating the account grant.
-          </p>
-        )}
-        <button className="button" disabled={!dirty}>
-          Apply connector settings
-        </button>
       </fieldset>
       <ErrorNotice error={error || catalog.error || accounts.error} />
-      {operation && <OperationDetails operation={operation} />}
     </form>
   );
 }

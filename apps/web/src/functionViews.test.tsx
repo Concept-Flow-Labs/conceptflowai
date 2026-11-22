@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FunctionWorkflowPage } from "./FunctionWorkflowPage";
 import { FunctionGeneration, LivePythonPreview } from "./FunctionGeneration";
 import { PythonFunctionEditor } from "./PythonFunctionEditor";
+import { AiSettingsPage, resolveAiSettings } from "./AiSettings";
 import { applyCanvasOperations, addNodeOperations } from "./graphCommands";
 import { blankWorkflow } from "./graph";
 import type { PlanningProvider } from "./planning";
@@ -40,10 +41,10 @@ const provider: PlanningProvider = {
   streaming: true,
 };
 function render(
-  kind: "workflow" | "inspector" | "card",
+  kind: "workflow" | "inspector" | "card" | "settings",
   archived = false,
   providers: PlanningProvider[] = [],
-  saveDraft?: () => Promise<string>,
+  requirements = "",
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -92,11 +93,27 @@ function render(
             node={definition.nodes[0]}
             workflowId="workflow"
             draftToken="draft-token"
-            saved={!saveDraft}
-            saveDraft={saveDraft}
+            saved
+            requirements={requirements}
+            saveDraft={async () => "saved-token"}
             disabled={false}
+            ai={{
+              ...resolveAiSettings(providers, {
+                provider: "hosted",
+                model: "standard",
+                external: true,
+              }),
+              blocker: providers.length ? "" : "No AI provider is enabled",
+            }}
+            autoGenerate={false}
             onApplyProposal={async () => {}}
+            onBusy={() => {}}
+            onActivity={() => {}}
+            onAutomaticSettled={() => {}}
+            onShowSource={() => {}}
           />
+        ) : kind === "settings" ? (
+          <AiSettingsPage />
         ) : (
           <PythonFunctionEditor
             node={definition.nodes[0]}
@@ -145,63 +162,63 @@ describe("function authoring and admission views", () => {
     expect(html).toMatch(/disabled="">Run validated version/);
     expect(html).toContain("archived");
   });
-  it("allows manual source authoring while generation is unconfigured and requires explicit review", () => {
-    const html = render("inspector");
-    expect(render("card")).toContain("What should this function do?");
-    expect(html).toContain("Open AI instructions on canvas");
-    expect(html).toContain("Advanced: source and explicit review");
-    expect(html).toContain("Source is not approved");
-    expect(html).toMatch(/disabled="">Approve reviewed source/);
-    expect(render("card")).toContain(
-      "Configure an AI provider and restart the app",
-    );
-    expect(html).toContain("Add field");
-    expect(html).toContain("Root value type");
+  it("shows requirements on the Action and makes generated source editable in settings", () => {
+    const inspector = render("inspector");
+    const card = render("card");
+    expect(card).toContain("Requirements");
+    expect(card).toContain("View or edit code");
+    expect(card).toMatch(/disabled="">Generate function/);
+    expect(inspector).toContain("Open Action requirements on canvas");
+    expect(inspector).toContain("Generated function");
+    expect(inspector).toContain("Source is not approved");
+    expect(inspector).toMatch(/disabled="">Approve reviewed source/);
   });
-  it("shows the sole configured provider and model with external consent unchecked", () => {
+  it("enables generation with requirements and globally configured AI", () => {
+    const html = render(
+      "card",
+      false,
+      [provider],
+      "Transform the incoming value.",
+    );
+    expect(html).toContain("Transform the incoming value.");
+    expect(html).not.toMatch(/disabled="">Generate function/);
+    expect(html).not.toContain("<select");
+  });
+  it("puts provider and model selection and external consent in global settings", () => {
     context.capabilities.features.ai_planning = true;
-    const html = render("card", false, [provider]);
+    const html = render("settings", false, [provider]);
     expect(html).toContain('<option value="hosted" selected="">');
     expect(html).toContain('<option value="standard" selected="">');
     expect(html).toMatch(/<input type="checkbox"\/>Allow this provider/);
-    expect(html).toMatch(/disabled="">Generate source proposal/);
   });
-  it("offers to save a new function before generation and displays the schemas for consent", () => {
-    context.capabilities.features.ai_planning = true;
-    const html = render("card", false, [provider], async () => "saved-token");
-    expect(html).toContain("Save draft and generate source");
-    expect(html).toContain("Review function schemas");
-    expect(html).toContain("Reset AI options");
-    expect(html).toMatch(/disabled="">Save draft and generate source/);
+  it("alerts in global settings when the app has no provider", () => {
+    const html = render("settings");
+    expect(html).toContain("No AI provider is enabled");
+    expect(html).toContain('role="alert"');
   });
-  it("explains an empty workspace policy and disables the provider selection", () => {
-    context.capabilities.features.ai_planning = true;
-    const html = render("card", false, []);
-    expect(html).toContain("No AI provider is available to this workspace");
-    expect(html).toMatch(/Provider<select disabled=""/);
-  });
-  it("waits for a model choice when a single provider offers several", () => {
-    context.capabilities.features.ai_planning = true;
-    const html = render("card", false, [
-      {
-        ...provider,
-        models: [...provider.models, { id: "other", label: "Other" }],
-      },
-    ]);
-    expect(html).toContain('<option value="hosted" selected="">');
-    expect(html).toContain('<option value="" selected="">Choose model');
-    expect(html).not.toContain('<option value="standard" selected="">');
-  });
-  it("requires a provider choice when several are available", () => {
-    context.capabilities.features.ai_planning = true;
-    const html = render("card", false, [
-      provider,
-      { ...provider, id: "alternative", label: "Alternative" },
-    ]);
-    expect(html).toContain(
-      '<option value="" selected="">Choose configured provider',
-    );
-    expect(html).not.toContain('<option value="hosted" selected="">');
-    expect(html).not.toContain("Allow this provider");
+  it("requires a global selection for multiple models and scopes consent to the selected provider", () => {
+    const multi = {
+      ...provider,
+      models: [...provider.models, { id: "other", label: "Other" }],
+    };
+    expect(
+      resolveAiSettings([multi], { provider: "", model: "", external: false })
+        .model,
+    ).toBeUndefined();
+    const alternate = { ...provider, id: "alternate" };
+    const selected = resolveAiSettings([provider, alternate], {
+      provider: "alternate",
+      model: "standard",
+      external: true,
+    });
+    expect(selected.provider).toBe(alternate);
+    expect(selected.allowExternal).toBe(true);
+    expect(
+      resolveAiSettings([alternate], {
+        provider: "hosted",
+        model: "standard",
+        external: true,
+      }).allowExternal,
+    ).toBe(false);
   });
 });

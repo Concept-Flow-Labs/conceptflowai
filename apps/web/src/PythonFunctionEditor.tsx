@@ -116,29 +116,25 @@ export function PythonFunctionEditor({
     <div className="node-config-form">
       <form onSubmit={(event) => void submit(event)}>
         <fieldset disabled={disabled}>
-          <legend>Python function</legend>
-          <p className="field-help">
-            Use main(**kwargs) for object fields or main(inputs) for the full
-            JSON value. Return JSON. Runs use an isolated runner with no network
-            or credentials; authoring works while the runner is unavailable.
-            Libraries must already be installed in its approved image.
-          </p>
-          <SchemaEditor
-            id={`function-input-${node.id}`}
-            label="Function input schema"
-            text={input}
-            disabled={disabled}
-            onChange={(text) => change(() => setInput(text))}
-          />
-          <SchemaEditor
-            id={`function-output-${node.id}`}
-            label="Function output schema"
-            text={output}
-            disabled={disabled}
-            onChange={(text) => change(() => setOutput(text))}
-          />
-          <details open={!approved}>
-            <summary>Advanced: source and explicit review</summary>
+          <legend>Generated function</legend>
+          <details>
+            <summary>Input and output schemas</summary>
+            <SchemaEditor
+              id={`function-input-${node.id}`}
+              label="Function input schema"
+              text={input}
+              disabled={disabled}
+              onChange={(text) => change(() => setInput(text))}
+            />
+            <SchemaEditor
+              id={`function-output-${node.id}`}
+              label="Function output schema"
+              text={output}
+              disabled={disabled}
+              onChange={(text) => change(() => setOutput(text))}
+            />
+          </details>
+          <div>
             <label htmlFor={`function-source-${node.id}`}>Python source</label>
             <textarea
               id={`function-source-${node.id}`}
@@ -146,6 +142,7 @@ export function PythonFunctionEditor({
               rows={12}
               value={source}
               spellCheck={false}
+              placeholder="Generate this function from the Action’s requirements."
               onChange={(event) =>
                 change(() => setSource(event.target.value), true)
               }
@@ -172,7 +169,7 @@ export function PythonFunctionEditor({
                 ? `Approval recorded: ${approved.slice(0, 12)}… The server verifies this exact source hash before publication. Apply settings and save the draft.`
                 : "Source is not approved. Generation never grants approval; source edits clear it."}
             </p>
-          </details>
+          </div>
           <button className="button" disabled={!dirty}>
             Apply function settings
           </button>
@@ -204,8 +201,8 @@ export function PythonFunctionEditor({
         </button>
         {!saved && (
           <p className="field-help">
-            Save the draft before testing. You can save and generate from AI
-            instructions.
+            Save the draft before testing. Generation saves the Action’s
+            requirements automatically.
           </p>
         )}
         <ErrorNotice error={test.error} />
@@ -233,7 +230,7 @@ export function PythonFunctionEditor({
         className="button button-secondary"
         onClick={onShowGeneration}
       >
-        Open AI instructions on canvas
+        Open Action requirements on canvas
       </button>
     </div>
   );

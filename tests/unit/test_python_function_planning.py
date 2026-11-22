@@ -16,8 +16,10 @@ from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.domain import PlanningCompileError, model_output_schema, result_hash
 from conceptflowai.planning.functions import (
     FUNCTION_PROMPT_VERSION,
+    SCHEMA_INFERENCE_VERSION,
     compile_function_candidate,
     function_prompt_hash,
+    function_version,
     partial_function_source,
 )
 from conceptflowai.planning.prompts import request_for
@@ -152,9 +154,11 @@ def test_generation_wire_contains_only_approved_description_schemas_and_token() 
         "output_schema",
         "draft_edit_token",
         "clarifications",
+        "connections",
     }
     assert packet["clarifications"] == [{"behavior": "Increment once"}]
     assert packet["input_schema"] == SCHEMA
+    assert packet["connections"] == {"input": SCHEMA, "outputs": [], "workflow_input": False}
     assert "PRIVATE_" not in str(outgoing)
     assert "node_id" not in packet and "definition" not in packet
     state.artifacts.get.assert_not_called()
@@ -162,6 +166,7 @@ def test_generation_wire_contains_only_approved_description_schemas_and_token() 
     assert submission.prompt_version == FUNCTION_PROMPT_VERSION
     assert submission.prompt_hash == function_prompt_hash()
     assert submission.consent_scope["function_description_and_schemas"] is True
+    assert submission.consent_scope["connected_schemas"] is True
     assert submission.consent_scope["current_draft"] is False
     assert submission.consent_scope["file_rows"] is False
 
@@ -537,9 +542,64 @@ def test_preexisting_function_job_still_compiles_its_pinned_source_only_response
     state = state_with_function()
     payload = submit(state, state.value).input_payload
     del payload["infer_schemas"]
+    del payload["connections"]
     legacy = {"source": "def main(inputs): return inputs"}
     result = compile_function_candidate(
         json.dumps(envelope(legacy, mode="patch", token=state.token)), payload
     )
     assert result.proposal is not None
     assert result.proposal.operations[0]["changes"] == {**legacy, "approved_source_hash": ""}
+
+
+def test_preexisting_schema_inference_job_keeps_its_provider_packet() -> None:
+    state = state_with_function()
+    payload = submit(state, state.value).input_payload
+    del payload["connections"]
+    assert function_version(payload) == SCHEMA_INFERENCE_VERSION
+    wire = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    assert "connections" not in json.loads(wire.messages[0].content)
+    result = compile_function_candidate(
+        json.dumps(envelope(CANDIDATE, mode="patch", token=state.token)), payload
+    )
+    assert result.proposal is not None
+
+
+def test_incomplete_workflow_input_does_not_prevent_action_generation() -> None:
+    state = state_with_function()
+    state.current["input_schema"]["properties"] = None
+    payload, result = proposed(state)
+    assert payload["connections"]["input"] is None
+    assert result.proposal is not None
+
+
+@pytest.mark.parametrize("incompatible", [None, "input", "output"])
+def test_generation_enforces_both_sides_of_a_connection(incompatible: str | None) -> None:
+    state = state_with_function()
+    connector = connector_definition()["nodes"][0]
+    connector["inputs"] = {"value": {"source": "node", "node_id": "code", "pointer": "/value"}}
+    state.current["nodes"].append(connector)
+    state.current["edges"].append({"from": "code", "to": "request", "port": "success"})
+    payload = submit(state, state.value).input_payload
+    packet = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    expected = connector["config"]["input_schema"]
+    assert json.loads(packet.messages[0].content)["connections"] == {
+        "input": SCHEMA,
+        "outputs": [{"path": "", "schema": expected}],
+        "workflow_input": False,
+    }
+    candidate = {**CANDIDATE, "output_schema": expected}
+    candidate["source"] = "def main(**kwargs):\n    return {'path': str(kwargs['x'])}\n"
+    if incompatible == "input":
+        candidate["input_schema"] = {**SCHEMA, "properties": {"x": {"type": "string"}}}
+    if incompatible == "output":
+        candidate = CANDIDATE
+    reply = json.dumps(envelope(candidate, mode="patch", token=state.token))
+    if incompatible:
+        with pytest.raises(PlanningCompileError) as failure:
+            compile_function_candidate(reply, payload)
+        assert failure.value.code == "ACTION_SCHEMA_INCOMPATIBLE"
+        assert failure.value.issues[0].path == f"/{incompatible}_schema"
+    else:
+        result = compile_function_candidate(reply, payload)
+        assert result.proposal is not None
+        assert result.proposal.definition["nodes"][1] == connector

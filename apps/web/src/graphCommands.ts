@@ -17,7 +17,6 @@ import {
   rawSourceColumns,
   type GraphOperation,
   type InstalledNodeType,
-  connectionOperations,
   jsonNode,
 } from "./graph";
 
@@ -131,6 +130,15 @@ export function removeNodeOperations(
   const selected = definition.nodes.find((node) => node.id === id);
   const removal: GraphOperation[] = [{ op: "remove_node", node_id: id }];
   if (selected && jsonNode(selected.type)) {
+    const requirements = definition.ui?.action_requirements;
+    if (isObject(requirements) && Object.hasOwn(requirements, id)) {
+      const next = { ...requirements };
+      delete next[id];
+      removal.push({
+        op: "set_layout",
+        ui: { ...definition.ui, action_requirements: next },
+      });
+    }
     const previous = definition.nodes.find((node) =>
       definition.edges.some((edge) => edge.from === node.id && edge.to === id),
     );
@@ -383,16 +391,13 @@ export function addNodeOperations(
               : definition.policy.max_external_actions,
         },
       });
-      if (
-        previous &&
-        schemasCompatible(
-          previous.config.output_schema,
-          addedNode.config.input_schema,
-        )
-      ) {
-        const intermediate = applyCanvasOperations(definition, operations);
-        operations.push(...connectionOperations(intermediate, previous.id, id));
-      }
+      if (previous)
+        operations.push({
+          op: "connect_control",
+          from_node_id: previous.id,
+          to_node_id: id,
+          port: "success",
+        });
       operations.push({
         op: "set_outputs",
         outputs: { result: { source: "node", node_id: id, pointer: "/value" } },
@@ -435,12 +440,90 @@ export function addNodeOperations(
   const positions = Object.fromEntries(
     editorProjection(definition).nodes.map((node) => [node.id, node.position]),
   );
-  positions[id] = position ?? {
-    x: 60 + (definition.nodes.length % 3) * 280,
-    y: 60 + Math.floor(definition.nodes.length / 3) * 200,
-  };
+  const previous = jsonNode(type) ? orderedNodes(definition).at(-1) : undefined;
+  positions[id] =
+    position ??
+    (previous
+      ? {
+          x: positions[previous.id].x + 390,
+          y: positions[previous.id].y,
+        }
+      : {
+          x: 60 + (definition.nodes.length % 3) * 280,
+          y: 60 + Math.floor(definition.nodes.length / 3) * 200,
+        });
   operations.push({ op: "set_layout", ui: { ...definition.ui, positions } });
   return operations;
+}
+
+/** Insert an editable Action between an incompatible pair of JSON ports. */
+export function connectionAdapterOperations(
+  definition: WorkflowDefinition,
+  fromId: string,
+  toId: string,
+  actionId: string,
+): GraphOperation[] {
+  const from = definition.nodes.find((node) => node.id === fromId);
+  const to = definition.nodes.find((node) => node.id === toId);
+  const binding = to?.inputs.value;
+  if (
+    !from ||
+    !to ||
+    !jsonNode(from.type) ||
+    !jsonNode(to.type) ||
+    binding?.source !== "node" ||
+    binding.node_id !== fromId ||
+    binding.pointer !== "/value" ||
+    !definition.edges.some(
+      (edge) => edge.from === fromId && edge.to === toId,
+    ) ||
+    !schemaValid(from.config.output_schema) ||
+    !schemaValid(to.config.input_schema) ||
+    schemasCompatible(from.config.output_schema, to.config.input_schema)
+  )
+    return [];
+  const action = createNode("python.function", actionId);
+  action.label = "Adapt connection data";
+  action.config.input_schema = structuredClone(from.config.output_schema);
+  action.config.output_schema = structuredClone(to.config.input_schema);
+  action.inputs.value = binding;
+  const bridge = {
+    source: "node",
+    node_id: actionId,
+    pointer: "/value",
+  } as const;
+  const positions = Object.fromEntries(
+    editorProjection(definition).nodes.map((node) => [node.id, node.position]),
+  );
+  const start = positions[fromId],
+    end = positions[toId];
+  positions[actionId] = {
+    x: (start.x + end.x) / 2,
+    y: Math.min(start.y, end.y) - 230,
+  };
+  return [
+    {
+      op: "disconnect_control",
+      from_node_id: fromId,
+      to_node_id: toId,
+      port: "success",
+    },
+    { op: "add_node", node: action },
+    { op: "set_binding", node_id: toId, input_name: "value", binding: bridge },
+    {
+      op: "connect_control",
+      from_node_id: fromId,
+      to_node_id: actionId,
+      port: "success",
+    },
+    {
+      op: "connect_control",
+      from_node_id: actionId,
+      to_node_id: toId,
+      port: "success",
+    },
+    { op: "set_layout", ui: { ...definition.ui, positions } },
+  ];
 }
 
 /** Keep an account edit local when imported nodes deliberately share an alias. */

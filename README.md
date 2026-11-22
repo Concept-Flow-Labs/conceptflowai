@@ -1,9 +1,9 @@
 # ConceptFlowAI
 
-ConceptFlowAI is a local visual workflow builder. Choose what starts your
-workflow, connect steps on a canvas, and inspect the status and results of
-each run. You can use built-in steps, write or generate Python functions, and
-connect external services.
+ConceptFlowAI is a local visual workflow builder. Describe what each Action
+should do, connect external services, and inspect the status and results of
+each run. AI generates editable Python and checks how data passes between
+steps. Report templates support file-based workflows.
 
 ## Install and start
 
@@ -39,21 +39,23 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 
 ## Build and run your first workflow
 
-1. In **Workflow library**, choose **Start blank workflow**. Enter a **Workflow
+1. [Enable an AI provider](#configure-ai-assistance). Open **Settings**, choose
+   a provider and model, and allow external Action processing if needed.
+2. In **Workflow library**, choose **Start blank workflow**. Enter a **Workflow
    name** and select **Create workflow** to open the canvas.
-2. Select a step under **Available steps**. Configure what it accepts and what
-   it produces. Add any further steps you need. To connect two compatible
-   steps, drag between their handles or use **From step**, **To step** and **Connect**.
-3. Apply the step settings and choose **Save draft**. Check **Draft validation**
-   for settings or connections that need attention. When the draft is valid,
-   choose **Publish saved draft**.
-4. Choose **Open workflow and runs**. Supply the inputs requested by that
-   version and start the run. The run page shows each step’s status and the
-   workflow’s result.
+3. Under **Available steps**, add an **Action Node**. Enter its **Requirements**
+   and choose **Generate function**. The app saves the draft, checks connected
+   schemas and applies the function. Use **View or edit code** to review it.
+4. Add further Actions or choose a connector in a **Connection Node**. The
+   canvas appends each node to the workflow. **AI activity** shows what was
+   generated, adapted or needs clarification.
+5. Approve the reviewed source, save the draft and resolve **Draft validation**
+   issues. Choose **Publish saved draft**, then **Open workflow and runs** to
+   supply inputs and run the published version.
 
-Choose **Full screen** in the builder to give the canvas more room. Open the
-step palette, settings, connections or draft validation as floating panels.
-Choose **Exit full screen** or press **Esc** to return to the standard layout.
+Choose **Full screen** in the builder to give the canvas more room. The full
+screen toolbar opens the step palette, settings, connections, AI activity and
+draft validation. Press **Esc** to return to the standard layout.
 
 To edit an existing workflow, open **Workflows** and choose **Edit draft** on
 its card. Change a step or open **Workflow details** to edit the name and
@@ -65,7 +67,7 @@ new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workf
 | To do this | Open this guide |
 | --- | --- |
 | Filter rows, calculate totals or work with Excel worksheets | [Data and calculations](docs/workflows.md#calculations-and-data-rules) · [Filters](docs/workflows.md#filter-report-rows) |
-| Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#use-ai-assistance) |
+| Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#generate-a-function-with-ai) |
 | Run on a schedule or from an authenticated webhook | [Schedules with file inputs](docs/workflows.md#set-up-recurring-reports) · [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
 | Read from an external service or review an action before it writes | [Connector catalog and permissions](docs/connectors.md) |
 | Import mailbox attachments | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) |
@@ -89,30 +91,26 @@ OPENAI_API_KEY=your-key-here
 ```
 
 For Claude, use `ANTHROPIC_API_KEY`. For Google Gemini, use `GEMINI_API_KEY`.
-Start or restart the app from that folder. Open **Describe a workflow** in the
-library, or open **AI instructions** inside a **Python function** canvas item, to see the available providers and models. If you add several keys,
-choose the provider you want for each request. Manual workflows work without
-an AI key. [All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
+Restart the app from that folder and open **Settings**. The provider and model
+selection applies across the workspace in your browser. To use an external
+provider for Actions, allow it to process requirements, clarification answers
+and declared schemas for the Action and connected values. Review any
+report-planning context separately when you submit a report request.
+[All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
 
-Use the **×** on a canvas item to remove the step. **Revert unsaved changes**
-restores the saved draft, including removed steps and their connections.
+AI is required to build with Action and Connection Nodes. The library and
+canvas link to **Settings** when no provider is enabled. Published workflows
+and saved reports remain available to run without AI.
 
-Describe what the function should accept and return. AI infers both JSON schemas
-and shows them alongside the generated Python for review. For a new first step
-with blank workflow inputs, applying the proposal also sets up the run form.
-Object fields are passed as keyword arguments to matching named parameters or
-`main(**kwargs)`. Give optional named parameters Python defaults. Existing
-`main(inputs)` functions receive the whole validated JSON value.
+Action generation infers input and output schemas, checks compatibility with
+connected steps, and sets up the run form when the first Action starts with
+blank inputs. A connector mismatch can add an editable Action to transform the
+data. If a required value cannot be derived, answer the clarification on the
+Action or change the workflow. Generation updates the draft. Source approval,
+connector permissions and publication are separate.
 
-To generate a function, enter its instructions in the item and choose **Save
-draft and generate source** or, for a saved draft, **Generate source proposal**.
-**Reset AI options** restores the default provider and model and clears consent. For external providers, review the schemas
-and allow processing first. The dark code preview in the canvas item follows
-the newest lines as Python source arrives. Providers that return one complete
-response show the code at completion. Review the proposal and choose **Apply
-function proposal to saved draft**, even while other steps need attention.
-Resolve **Draft validation** issues and approve the exact source in step
-settings before publishing.
+Use the **×** on a canvas item to remove it. **Revert unsaved changes** restores
+the saved draft. [Action Nodes, connectors and publishing](docs/workflows.md)
 
 To offer your own list in the **Model** dropdown, set `PLANNING_ENABLED=true`
 and add `PLANNING_PROVIDERS` to the same `.env`. Each provider entry declares its
@@ -129,9 +127,9 @@ endpoint and models. Restart with `conceptflowai start` to apply the changes.
 | A workflow won't publish or run | Read **Draft validation**, apply the corrected settings, save the draft and publish it. For a report, select a validated file matching the published reader. |
 | A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
 | A scheduled report doesn't start | Keep the app running, activate the schedule, and enroll a fresh matching file for each occurrence. |
-| **Python function** is disabled in the Compose development stack | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
+| **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
-| My AI provider does not appear | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false` if you want to enable AI. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
+| No AI provider appears in **Settings** | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false`. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
 | AI generation says the planning worker could not verify the request | Start a new request from the current draft. If it fails again, restart the app. In the contributor stack, run `./infra/compose/dev.sh restart planning` before retrying. |
 
 This release supports single-user local workflows with steps connected in a

@@ -7,6 +7,7 @@ import {
 } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspace } from "./App";
+import { useAiSettings } from "./AiSettings";
 import {
   workflowArchived,
   workflowMutable,
@@ -29,7 +30,6 @@ import {
 import {
   planningActive,
   planningArtifactContext,
-  planningAvailable,
   planningResultExpired,
   planningCanApply,
   planningConsentRequired,
@@ -38,7 +38,6 @@ import {
   type PlanningApplied,
   type PlanningCreateRequest,
   type PlanningJob,
-  type PlanningProvider,
 } from "./planning";
 import {
   ClarificationForm,
@@ -99,11 +98,10 @@ function PlanningComposer({
   initialArtifactId: string | null;
 }) {
   const { workspace, session, capabilities, setWorkspace } = useWorkspace();
+  const ai = useAiSettings();
   const client = useQueryClient();
   const navigate = useNavigate();
   const captureCompletion = useCommandScope(workspace.id);
-  const [providerId, setProviderId] = useState("");
-  const [modelId, setModelId] = useState("");
   const [prompt, setPrompt] = useState("");
   const [consentedContext, setConsentedContext] = useState("");
   const [artifactId, setArtifactId] = useState<string | null>(
@@ -118,15 +116,6 @@ function PlanningComposer({
   const [uploadError, setUploadError] = useState<unknown>(null);
   const identity = useRef<CommandIdentity | null>(null);
   const uploadIdentity = useRef<CommandIdentity | null>(null);
-  const providers = useQuery({
-    queryKey: ["planning-providers", workspace.id],
-    queryFn: async () =>
-      (
-        await request<PlanningProvider[]>(
-          `/api/v1/planning/providers?workspace_id=${workspace.id}`,
-        )
-      ).value,
-  });
   const workflow = useQuery({
     queryKey: ["workflow", workflowId],
     enabled: !!workflowId,
@@ -191,13 +180,8 @@ function PlanningComposer({
   useEffect(() => {
     if (workflow.data) setWorkspace(workflow.data.workspace_id);
   }, [workflow.data, setWorkspace]);
-  const provider =
-    providers.data?.find((item) => item.id === providerId) ??
-    providers.data?.[0];
-  const model =
-    provider?.models.find((item) => item.id === modelId)?.id ??
-    provider?.models[0]?.id ??
-    "";
+  const provider = ai.provider;
+  const model = ai.model?.id ?? "";
   const columns =
     preview.data?.columns.map((column) =>
       typeof column === "string" ? column : column.name,
@@ -320,7 +304,7 @@ function PlanningComposer({
     create.mutate();
   }
   const disabled = create.isPending || !canEdit || filteredContext;
-  if (providers.isPending && !filteredContext)
+  if (ai.loading && !filteredContext)
     return <Loading label="Loading configured planning models…" />;
   return (
     <>
@@ -345,21 +329,21 @@ function PlanningComposer({
       </PageHeading>
       {workflowArchived(workflow.data) && <ArchivedWorkflowNotice />}
       {filteredContext && <PlanningFilterNotice workflowId={workflowId} />}
-      <ErrorNotice
-        error={providers.error}
-        onRetry={() => void providers.refetch()}
-      />
-      {!planningAvailable(capabilities) || providers.data?.length === 0 ? (
+      <ErrorNotice error={ai.error} onRetry={() => void ai.refresh()} />
+      {!provider || !model ? (
         <Empty
-          title="AI planning is not configured"
+          title={
+            ai.available.length
+              ? "Choose an AI model in Settings"
+              : "No AI provider is enabled"
+          }
           action={
-            <Link className="button" to="/app/workflows">
-              Open manual workflows
+            <Link className="button" to="/app/settings">
+              Open AI settings
             </Link>
           }
         >
-          A model provider must be configured before planning can start. Your
-          manual workflows remain available.
+          A model provider and model are required to start planning.
         </Empty>
       ) : (
         provider &&
@@ -390,39 +374,12 @@ function PlanningComposer({
             )}
             <fieldset disabled={disabled}>
               <legend className="sr-only">Planning request</legend>
-              <div className="settings-row">
-                <div>
-                  <label htmlFor="planning-provider">Model provider</label>
-                  <select
-                    id="planning-provider"
-                    value={provider.id}
-                    onChange={(event) => {
-                      setProviderId(event.target.value);
-                      setModelId("");
-                    }}
-                  >
-                    {providers.data?.map((item) => (
-                      <option value={item.id} key={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="planning-model">Model</label>
-                  <select
-                    id="planning-model"
-                    value={model}
-                    onChange={(event) => setModelId(event.target.value)}
-                  >
-                    {provider.models.map((item) => (
-                      <option value={item.id} key={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              <p className="field-help">
+                Using {provider.label} · {ai.model?.label}.{" "}
+                <Link className="text-link" to="/app/settings">
+                  Change AI settings
+                </Link>
+              </p>
               <label htmlFor="planning-prompt">Describe the outcome</label>
               <textarea
                 id="planning-prompt"
@@ -519,7 +476,7 @@ function PlanningComposer({
               error={create.error}
               onRetry={() => {
                 void draft.refetch();
-                void providers.refetch();
+                void ai.refresh();
               }}
             />
           </form>

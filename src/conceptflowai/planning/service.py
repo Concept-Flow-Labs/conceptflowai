@@ -28,10 +28,10 @@ from conceptflowai.planning.domain import (
     result_hash,
 )
 from conceptflowai.planning.functions import (
-    FUNCTION_PROMPT_VERSION,
-    LEGACY_FUNCTION_VERSION,
+    FUNCTION_INSTRUCTION_VERSIONS,
     captured_function,
     compile_function_candidate,
+    function_connections,
     function_prompt_hash,
     function_version,
     has_private_nodes,
@@ -323,7 +323,7 @@ class PlanningService:
                 ),
                 None,
             )
-            if node is None:
+            if definition is None or node is None:
                 raise PlanningServiceError(
                     "PYTHON_GENERATION_CONTEXT_INVALID",
                     "Save and select an enabled Python function before generating source.",
@@ -342,6 +342,7 @@ class PlanningService:
                     "PYTHON_GENERATION_CONTEXT_INVALID",
                     "Review the selected function's declared input and output schemas.",
                 ) from None
+            payload["connections"] = function_connections(definition, node)
         elif request.node_id is not None:
             raise PlanningServiceError(
                 "PLANNING_CONTEXT_INVALID", "Select a function generation purpose."
@@ -407,6 +408,7 @@ class PlanningService:
                 file_columns=False,
                 worksheet_metadata=False,
                 function_description_and_schemas=True,
+                connected_schemas="connections" in payload,
             )
         # A price ceiling is meaningful only with a configured, versioned price.
         priced = model.input_microusd_per_million is not None
@@ -648,7 +650,7 @@ class PlanningService:
             proposal = result.proposal
             if has_private_nodes(current) or has_private_nodes(proposal.definition):
                 job = self.repository.get(user_id, job_id)
-                if job.prompt_version in (FUNCTION_PROMPT_VERSION, LEGACY_FUNCTION_VERSION):
+                if job.prompt_version in FUNCTION_INSTRUCTION_VERSIONS:
                     return self._prepare_function_proposal(
                         user_id, job_id, workflow_id, current, result
                     )

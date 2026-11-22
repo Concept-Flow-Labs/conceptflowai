@@ -435,7 +435,6 @@ function checkConnection(
       "MULTIPLE_INPUTS",
       "Disconnect the step's existing incoming connection first.",
     );
-  connectionPorts(definition, source, target);
 }
 
 export function fileInputName(
@@ -540,13 +539,13 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
     "report.render_pdf": { template_id: "sales_digest_v1" },
     "artifact.output": {},
     "python.function": {
-      source: "def main(inputs):\n    return inputs\n",
+      source: "",
       input_schema: structuredClone(emptyObjectSchema),
       output_schema: structuredClone(emptyObjectSchema),
       approved_source_hash: "",
     },
     "connector.operation": {
-      operation_id: "http.get_json",
+      operation_id: "",
       connection_alias: `connection_${id.slice(0, 80)}`,
       input_schema: {
         type: "object",
@@ -570,11 +569,15 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
     type,
     type_version: manifest.type_version,
     label:
-      type === "file.read_csv"
-        ? "Read CSV"
-        : type === "report.render_pdf"
-          ? "Create PDF"
-          : manifest.label,
+      type === "python.function"
+        ? "Action Node"
+        : type === "connector.operation"
+          ? "Connection Node"
+          : type === "file.read_csv"
+            ? "Read CSV"
+            : type === "report.render_pdf"
+              ? "Create PDF"
+              : manifest.label,
     inputs: jsonNode(type)
       ? { value: { source: "input", pointer: "" } }
       : ["file.read_csv", "file.read_xlsx"].includes(type)
@@ -744,6 +747,11 @@ export function applyGraphOperation(
       if (op.port !== "success")
         fail("INVALID_PORT", "Use the success control port.");
       checkConnection(result, op.from_node_id, op.to_node_id);
+      if (
+        !jsonNode(node(result, op.from_node_id).type) ||
+        !jsonNode(node(result, op.to_node_id).type)
+      )
+        connectionPorts(result, op.from_node_id, op.to_node_id);
       result.edges.push({
         from: op.from_node_id,
         port: op.port,

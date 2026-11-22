@@ -59,8 +59,9 @@ a Compose secret. Keep `PLANNING_ENABLED` and
 `PLANNING_EXTERNAL_PROCESSING_ALLOWED` unset or `true` to list the provider.
 To apply key changes, rerun the same startup command.
 
-Open **Describe a workflow** in the library or **AI instructions** in a Python
-function to choose the provider and model. Use
+Open **Settings** to choose the provider and model for Action Nodes and
+workflow planning. Allow external Action processing in Settings to use OpenAI
+with the canvas. Use
 `./infra/compose/dev.sh logs -f planning` to inspect the worker's status.
 The API reloads Python source automatically. After changing shared planning
 code, prompts, or the node registry, run `./infra/compose/dev.sh restart planning`
@@ -382,7 +383,7 @@ manual Python workflow, keep these services running:
 
 | To do this | Services you need |
 | --- | --- |
-| Sign in, edit, and save a draft | PostgreSQL, Redis, and Keycloak (`make identity-up`), plus the API (`make dev-api API_PORT=8001`) and Vite (`make dev-web`). Enable Python in the API as described below so the palette offers **Python function**. |
+| Sign in, edit, and save a draft | PostgreSQL, Redis, and Keycloak (`make identity-up`), plus the API (`make dev-api API_PORT=8001`) and Vite (`make dev-web`). Enable AI and Python in the API to add **Action Nodes**. |
 | Test a function and validate a published workflow before running it | The same services plus the isolated Python broker (`make python-sandbox-broker` with the image and socket settings below). |
 | Run the published workflow | Keep the broker running and start `make runtime-worker` in another terminal. |
 | Generate Python source with AI | Configure a provider and start `make planning-worker`. |

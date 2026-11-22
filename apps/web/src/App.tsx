@@ -88,6 +88,9 @@ const TemplatesPage = lazy(async () => ({
 const PlanningPage = lazy(async () => ({
   default: (await import("./PlanningPage")).PlanningPage,
 }));
+const AiSettingsPage = lazy(async () => ({
+  default: (await import("./AiSettings")).AiSettingsPage,
+}));
 const DeliveryPage = lazy(async () => ({
   default: (await import("./DeliveryPage")).DeliveryPage,
 }));
@@ -149,6 +152,14 @@ export function App() {
       />
       <Route path="/app" element={<Shell />}>
         <Route index element={<Navigate to="workflows" replace />} />
+        <Route
+          path="settings"
+          element={
+            <Suspense fallback={<Loading label="Loading settings…" />}>
+              <AiSettingsPage />
+            </Suspense>
+          }
+        />
         <Route path="workflows" element={<Library />} />
         <Route
           path="templates"
@@ -555,6 +566,14 @@ function Shell() {
             >
               <span aria-hidden="true">⌘</span>Connectors
             </NavLink>
+            <NavLink
+              to="/app/settings"
+              className={({ isActive }) =>
+                isActive ? "nav-item active" : "nav-item"
+              }
+            >
+              <span aria-hidden="true">⚙</span>Settings
+            </NavLink>
             {workspaceTools.length > 0 && (
               <details className="workspace-tools" open={workspaceToolActive}>
                 <summary className="nav-item">Workspace tools</summary>
@@ -696,7 +715,7 @@ function WorkflowLibrary() {
               <button
                 className="button"
                 type="button"
-                disabled={create.isPending}
+                disabled={create.isPending || !planningAvailable(capabilities)}
                 onClick={() => setShowCreate(true)}
               >
                 Start blank workflow
@@ -705,6 +724,19 @@ function WorkflowLibrary() {
           </div>
         }
       />
+      {!planningAvailable(capabilities) && (
+        <div className="notice notice-error" role="alert">
+          <div>
+            <strong>No AI provider is enabled</strong>
+            <p>
+              Set up AI to build workflows with Action and Connection Nodes.
+            </p>
+          </div>
+          <Link className="button button-secondary" to="/app/settings">
+            Open AI settings
+          </Link>
+        </div>
+      )}
       <WorkflowPortability />
       {showCreate && (
         <section
@@ -715,7 +747,7 @@ function WorkflowLibrary() {
             <div>
               <h2 id="create-heading">Name your workflow</h2>
               <p className="muted">
-                You’ll add and connect steps on the canvas next.
+                Add Action or Connection Nodes on the canvas next.
               </p>
             </div>
             <label htmlFor="workflow-name">Workflow name</label>

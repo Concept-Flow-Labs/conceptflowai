@@ -3,6 +3,7 @@ const tools = [
   ["steps", "Step list"],
   ["settings", "Settings"],
   ["draft", "Draft"],
+  ["ai", "AI activity"],
 ] as const;
 
 export type GraphTool = (typeof tools)[number][0];

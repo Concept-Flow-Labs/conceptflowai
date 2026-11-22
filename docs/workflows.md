@@ -4,36 +4,33 @@ Use this guide after [installing and opening the app](../README.md#install-and-s
 
 ## Create a workflow graphically
 
-In **Workflow library**, choose **Start blank workflow**, enter a **Workflow
-name**, then choose **Create workflow**. The canvas opens with no steps.
-Under **Available steps**, select a step or drag it onto the canvas. The first
-step determines which other steps can be combined with it.
+Set up [AI assistance](../README.md#configure-ai-assistance) and choose a
+provider and model in **Settings**. In **Workflow library**, choose **Start
+blank workflow**, enter a name and choose **Create workflow**.
 
-- For typed inputs and JSON results, use [Python functions](#create-a-python-function-workflow)
-  or [connector operations](#connect-workflows-to-external-services).
-- For file inputs, use **Read CSV** or **Read XLSX**. The available table and
-  PDF steps work with the reader’s output. [File inputs and calculations](#calculations-and-data-rules)
+**Available steps** offers two node types.
 
-Select each step and apply its settings. Connections determine which output a
-step receives and when it runs. The editor connects newly added JSON steps
-automatically. To connect steps yourself, drag between compatible handles, or
-select **From step** and **To step** and choose **Connect**. The current runtime
-supports a single sequence of steps. Review the selected result in the settings
-panel.
+- **Action Node** generates an editable Python function from your requirements.
+- **Connection Node** lets you choose a connector operation and an approved
+  account. The operation defines the input and output contracts.
+
+The editor appends new nodes in a single sequence. To change connections
+manually, drag between compatible handles or select **From step** and **To
+step**, then choose **Connect**. Use a [report template](#reuse-a-workflow) for
+a file-based report. The editor still opens and edits saved report steps.
 
 **Save draft** preserves settings and node positions, including incomplete work.
 **Draft validation** lists issues to resolve before publication, such as a
 missing connection or a reference to a deleted step. Once the draft is valid,
 choose **Publish saved draft**. [Run the published version](#save-publish-and-run)
 
-**Editing tips** explains the keyboard controls. You can use the step list,
-connection selectors and move buttons throughout the editor.
+Use the step list, connection selectors and move buttons for keyboard editing.
 On smaller screens, switch between **Canvas**, **Step list** and **Step settings**.
 On desktop, the settings panel scrolls independently.
 
 Choose **Full screen** to expand the canvas. The toolbar keeps **Save draft**
-and **Revert changes** available. Use **Add steps**, **Step list**, **Settings**
-or **Draft** to open a floating panel. Select its button again to close it.
+and **Revert changes** available. Use **Add steps**, **Step list**, **Settings**,
+**AI activity** or **Draft** to open a floating panel. Select its button again to close it.
 **Step list** includes connection controls. **Draft** includes validation,
 **Workflow details** and publishing. Choose **Exit full screen** or press **Esc**
 to return to the standard editor. Draft edits and the canvas zoom carry across
@@ -58,39 +55,23 @@ choose **Archived** in the library and **Restore workflow** before editing.
 
 ## Create a Python function workflow
 
-Python steps become available when the app can run your code in isolation.
-Start a blank workflow and add **Python function** from the palette. This starts a
-workflow with typed inputs. Its output can be a downloadable file.
-Add more Python functions to build a linear chain. The editor wires the chain;
-each function receives one JSON value and returns one JSON value.
+Action Nodes run Python in isolation. To generate and test one:
 
-1. In **Start and inputs**, define the **Manual workflow input schema**. Add field
-   names and types, mark required fields, then choose **Apply workflow input schema**.
-   Workflow inputs are an object. Function inputs/outputs may also be arrays,
-   strings, numbers, integers, booleans or null. Use **Advanced JSON Schema** for nested
-   schemas and additional supported constraints.
-2. Select a function. Define **Function input schema** and **Function output schema**.
-   The first function can receive the whole workflow input object or a selected
-   required field; later functions receive their predecessor's output. The
-   producer's schema must fit the consumer's schema. Required fields, types,
-   declared fields and bounds are checked before publication.
-3. Write `main(**kwargs)` for object fields or `main(inputs)` for the whole value under **Advanced: source and explicit review**, or save
-   the function and use [natural-language generation](#generate-a-function-with-ai).
-   The function must return a JSON-compatible value satisfying its output schema.
-   Functions can use the supported Python standard-library modules. Use a connector
-   step when your workflow needs an external service.
-4. Choose **Apply function settings** and **Save draft**, enter **Test input (JSON
-   value)** and choose **Test function**.
-   This explicitly executes the current source in isolation and checks its input
-   and output. Test representative and failure cases. A test does not publish or
-   create a workflow run, and a passing test applies only to those inputs.
-5. Read the exact source, check its calculations and schemas, select the review
-   checkbox, then choose **Approve reviewed source**, **Apply function settings**
-   and **Save draft**. Source edits and applying generated code clear approval.
-6. Review **Draft validation**, choose the **Result step** and **Download format**, and publish
-   the valid saved draft. Open its workflow page, fill the typed manual inputs,
-   choose **Validate before Run**, then **Run validated version**. Inspect step states and
-   the result on the run page. A successful run offers the download you selected.
+1. Add an **Action Node**, enter its **Requirements** and choose **Generate
+   function**. Add further Actions for each transformation. The editor passes
+   the preceding step’s JSON output into each new Action.
+2. Choose **View or edit code**. Review the source and its **Input and output
+   schemas**. You can edit the source or schemas and choose **Apply function
+   settings** and **Save draft**. Use `main(**kwargs)` for named object fields
+   or `main(inputs)` for the whole value. Return a JSON-compatible value.
+3. Enter **Test input (JSON value)** and choose **Test function**. The test
+   executes the source in isolation and validates the result for those inputs.
+4. Select the source review checkbox and choose **Approve reviewed source**,
+   **Apply function settings** and **Save draft**. Editing or regenerating the
+   code clears approval.
+5. Review **Draft validation**, choose the **Result step** and **Download
+   format**, and publish. On the workflow page, supply the typed inputs and
+   choose **Validate before Run**, then **Run validated version**.
 
 **Download format** applies to the selected result step, including connector steps.
 **JSON file** saves its value as UTF-8 JSON. **PDF document** lays out the value
@@ -127,27 +108,27 @@ Custom-source workflows currently block portable export, import and duplication.
 
 ### Generate a function with AI
 
-Enable [AI assistance](operations/local-release.md#configure-an-integration) and open
-**AI instructions** inside the Python function's canvas item. Describe the inputs,
-the intended behavior and the expected result. The model proposes source and both
-JSON schemas together. Choose a provider and model, review the information to
-be shared, and allow processing when required.
+On an **Action Node**, enter **Requirements** that describe the intended
+behavior and expected result. Choose **Generate function**. The app saves
+the requirements, supplies the declared connected schemas to AI, and checks
+that the proposed input accepts the preceding value and that the proposed
+output satisfies existing consumers. A first Action with blank inputs also sets
+up the manual run form.
 
-Choose **Save draft and generate source** for an edited draft or **Generate
-source proposal** for a saved draft. The item shows code as it arrives.
-Review the finished source and both schemas, then choose **Apply function
-proposal to saved draft**. For a first step bound to the whole empty workflow
-input object, applying the proposal also populates the manual run form.
-You can generate and apply the proposal while other steps are incomplete.
-Resolve **Draft validation** issues and approve the reviewed source before
-publishing. Test the published function with a manual run.
+The app applies a validated function proposal to the draft. Follow the steps in
+**AI activity** and use **View or edit code** to inspect or change the generated
+source. Input and output schemas are available in that editor. If a connector
+contract differs from its neighbor, the canvas can add an Action that adapts
+the data. If AI cannot infer a required value, the Action asks for clarification.
 
-Generation sends the description, saved input/output schemas and any explicitly
-approved clarification answers. It does not send existing source, surrounding
-nodes or run inputs. Schema enum/constant values are part of the reviewed context;
-avoid secrets in descriptions and schemas. Existing report-planner suggestions
-cannot use custom-source workflows as context. Provider errors and quotas retain
-the same durable accounting as report planning; there is no implicit fallback.
+Resolve **Draft validation** issues and approve the exact source before
+publishing. Draft generation does not publish or run the workflow.
+
+Action generation sends requirements, saved Action schemas, declared schemas
+of connected values and approved clarification answers. Schema enums and
+constants are included. Existing source, account credentials and run inputs
+stay private. Use **Settings** to change the model or external-processing
+permission. Report planning asks for consent to its own context.
 
 ## Validate before running
 
@@ -170,7 +151,8 @@ not retry automatically.
 
 ## Filter report rows
 
-With the reader already connected to the first calculation, choose **Filter rows**
+With the reader already connected to the first calculation, select the reader
+and choose **Add report filter**
 to insert a single filter between them. Choose **All conditions** (every condition
 must match) or **Any condition** (at least one must match). Use an exact column
 name, comparison and literal value.
@@ -432,10 +414,12 @@ For an OAuth account, choose **Sign in with provider**. Review the exact account
 scope, check the review box, then choose **Activate account grant**. Credentials
 stay in a separate broker; never paste them into a workflow, prompt or function.
 
-Use a connector operation in a typed JSON Canvas workflow, bind its account
-alias, and declare compatible argument/result schemas. It can connect to other
-JSON/Python steps. It uses no uploaded report file and cannot be mixed with the
-CSV/XLSX-to-PDF report profile. Validate, save, publish and run as usual.
+Add a **Connection Node**. Choose an operation in **Connector**, select the
+**Approved account** and choose **Apply connection**. The editor checks the
+schemas and can generate an Action to adapt mismatched data. Use **Connector
+schemas and options** to inspect or edit the declared arguments and result.
+Connection Nodes and Action Nodes form a separate linear workflow from file
+report templates. Validate, save, publish and run as usual.
 
 Reads use the active account grant. Writes pause for review of the exact
 resolved account, destination and arguments; choose **Approve external action**

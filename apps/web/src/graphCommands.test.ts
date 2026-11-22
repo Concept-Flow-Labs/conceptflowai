@@ -1,12 +1,61 @@
 import { describe, expect, it } from "vitest";
-import { addNodeOperations, applyCanvasOperations } from "./graphCommands";
+import {
+  addNodeOperations,
+  applyCanvasOperations,
+  connectionAdapterOperations,
+} from "./graphCommands";
 import {
   applyGraphOperation,
   blankWorkflow,
   connectionOperations,
+  diffGraph,
 } from "./graph";
 
 describe("palette command defaults", () => {
+  it("appends mismatched Connection Nodes and inserts a scoped Action to adapt the values", () => {
+    const empty = blankWorkflow("workflow", "Connected workflow");
+    const initial = applyCanvasOperations(
+      empty,
+      addNodeOperations(empty, "python.function", "read"),
+    );
+    const ready = applyGraphOperation(initial, {
+      op: "update_node_config",
+      node_id: "read",
+      changes: { output_schema: { type: "string" } },
+    });
+    const appended = applyCanvasOperations(
+      ready,
+      addNodeOperations(ready, "connector.operation", "send"),
+    );
+    expect(appended.edges).toEqual([
+      { from: "read", to: "send", port: "success" },
+    ]);
+    const updated = applyCanvasOperations(
+      appended,
+      connectionAdapterOperations(appended, "read", "send", "adapter"),
+    );
+    expect(updated.edges).toEqual([
+      { from: "read", to: "adapter", port: "success" },
+      { from: "adapter", to: "send", port: "success" },
+    ]);
+    expect(
+      updated.nodes.find((node) => node.id === "send")?.inputs.value,
+    ).toEqual({ source: "node", node_id: "adapter", pointer: "/value" });
+    expect(
+      updated.nodes.find((node) => node.id === "adapter")?.config,
+    ).toMatchObject({
+      source: "",
+      input_schema: { type: "string" },
+      output_schema: appended.nodes[1].config.input_schema,
+    });
+    expect(
+      connectionAdapterOperations(updated, "adapter", "send", "duplicate"),
+    ).toEqual([]);
+    expect(
+      applyCanvasOperations(appended, diffGraph(appended, updated).operations),
+    ).toEqual(updated);
+  });
+
   it("keeps a node deleted when React Flow follows it with companion edge removal", () => {
     let value = blankWorkflow("workflow", "Report");
     value = addNodeOperations(value, "file.read_csv", "csv").reduce(
