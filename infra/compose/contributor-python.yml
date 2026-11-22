@@ -71,5 +71,10 @@ services:
     volumes:
       - python-broker:/run/python-broker:ro
 
+  planning:
+    environment:
+      PYTHON_NODES_ENABLED: "true"
+      SANDBOX_IMAGE_DIGEST: ${CFA_SANDBOX_IMAGE_ID:?Build and inspect the Python runner image first}
+
 volumes:
   python-broker:

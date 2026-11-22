@@ -275,6 +275,7 @@ compose-check:
 	$(COMPOSE) --profile identity config --quiet
 	$(DOCKER) compose --env-file /dev/null -f infra/compose/contributor.yml --profile identity --profile checks config --quiet
 	CFA_SANDBOX_IMAGE_ID=sha256:0000000000000000000000000000000000000000000000000000000000000000 $(DOCKER) compose --env-file /dev/null -f infra/compose/contributor.yml -f infra/compose/contributor-python.yml --profile identity config --quiet
+	python3 infra/testing/test_contributor_planning.py $(DOCKER)
 
 # Fixed coverage selections followed by the disposable PostgreSQL/Redis profile.
 # These never run integration cleanup against existing development services.

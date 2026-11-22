@@ -135,6 +135,11 @@ Open [the development app](http://localhost:8000/app/) and sign in with `admin` 
 Run `./infra/compose/dev.sh check` to run contributor checks and
 `./infra/compose/dev.sh down` to stop the stack while keeping its data.
 
+For OpenAI-assisted workflow and Python generation in the development stack,
+set `OPENAI_API_KEY` in the repo root's private `.env` and rerun
+`./infra/compose/dev.sh up-python`. The launcher starts the planning worker and
+the provider and model selectors list the OpenAI preset.
+
 For hot reload, troubleshooting, and building a wheel from source, see the
 [development guide](docs/development.md#start-with-docker-compose).
 

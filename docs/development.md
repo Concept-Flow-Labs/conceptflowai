@@ -30,7 +30,7 @@ After changing dependencies, shared packages, configuration files or migrations,
 The contributor stack and the [host-process integration fixture](#integration-fixture-setup)
 use the same localhost ports. Stop a running host-process fixture before starting
 the contributor stack. The integration fixture also covers optional external
-integrations such as AI planning and email delivery. Use
+integrations such as email delivery and custom AI providers. Use
 [standalone](operations/local-release.md#native-wheel-installation) for native
 launcher and macOS sandbox testing.
 
@@ -48,6 +48,23 @@ uses a different socket path. The broker checks engine confinement before
 enabling Python. Use the broker profile only on a trusted local Docker engine.
 If the broker reports a cleanup failure, follow the
 [isolated runner recovery procedure](operations/local-operations.md#isolated-python-runner-recovery).
+
+### Enable OpenAI in the contributor stack
+
+Set `OPENAI_API_KEY` in the repository root's private `.env` and rerun
+`./infra/compose/dev.sh up-python`. The launcher also enables OpenAI on
+`./infra/compose/dev.sh up` for workflow planning. The API advertises the OpenAI
+preset using a public marker, and the planning worker receives the real key as
+a Compose secret. Keep `PLANNING_ENABLED` and
+`PLANNING_EXTERNAL_PROCESSING_ALLOWED` unset or `true` to list the provider.
+To apply key changes, rerun the same startup command.
+
+Open **Describe a workflow** in the library or **AI instructions** in a Python
+function to choose the provider and model. Use
+`./infra/compose/dev.sh logs -f planning` to inspect the worker's status.
+After editing planning worker code, run `./infra/compose/dev.sh restart planning`.
+For custom provider policies or endpoints, see
+[the host-process integration setup](#configure-ai-providers).
 
 ## Build a wheel from this repository
 

@@ -20,6 +20,20 @@ x-storage: &storage
   OBJECT_STORE_ENDPOINT: http://objectstore:9000
   OBJECT_STORE_BUCKET: conceptflowai-dev
 
+x-planning: &planning
+  PLANNING_ENABLED:
+  PLANNING_EXTERNAL_PROCESSING_ALLOWED:
+  PLANNING_EXTERNAL_WORKSPACE_DENYLIST:
+  PLANNING_POLICY_VERSION:
+  PLANNING_DAILY_TOKENS:
+  PLANNING_DAILY_COST_MICROUSD:
+  PLANNING_ATTEMPT_TOKENS:
+  PLANNING_ATTEMPT_COST_MICROUSD:
+  PLANNING_MAX_ATTEMPTS:
+  PLANNING_MAX_OUTPUT_TOKENS:
+  PLANNING_TIMEOUT_SECONDS:
+  PLANNING_RETENTION_DAYS:
+
 x-workflows-ready: &workflows-ready
   migrate:
     condition: service_completed_successfully
@@ -81,7 +95,7 @@ services:
       keycloak:
         condition: service_healthy
     environment:
-      <<: *storage
+      <<: [*storage, *planning]
       APP_ENV: development
       APP_PUBLIC_ORIGIN: http://localhost:8000
       API_PUBLIC_ORIGIN: http://localhost:8000
@@ -89,6 +103,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       OIDC_ISSUER_URL: http://localhost:${CFA_DEV_KEYCLOAK_PORT:-8081}/realms/conceptflowai
       OIDC_CLIENT_ID: conceptflowai-local
+      OPENAI_API_KEY: ${OPENAI_API_KEY:+worker-only}
       ARTIFACTS_ENABLED: "true"
       OBJECT_STORE_ENDPOINT: http://localhost:${CFA_DEV_OBJECTSTORE_PORT:-9000}
       OBJECT_STORE_ACCESS_KEY: conceptflowai-local
@@ -141,6 +156,34 @@ services:
       OBJECT_STORE_WORKER_SECRET_KEY: conceptflowai-object-worker-secret
     volumes: *source
 
+  planning:
+    <<: *toolchain
+    # Older Compose engines resolve the secret owner before the container starts.
+    user: root
+    profiles: [openai]
+    command:
+      - sh
+      - -ec
+      - |
+        OPENAI_API_KEY=$$(cat /run/secrets/openai_api_key)
+        if [ -z "$$OPENAI_API_KEY" ] || [ "$$OPENAI_API_KEY" = worker-only ]; then
+          echo "Set OPENAI_API_KEY to a real credential in the root .env." >&2
+          exit 1
+        fi
+        export OPENAI_API_KEY
+        exec setpriv --reuid=10001 --regid=10001 --clear-groups \
+          --bounding-set=-all python -m conceptflowai.planning.worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *planning
+      PLANNING_DATABASE_URL: postgresql://conceptflowai_planning_worker:conceptflowai-planning-worker-local@postgres:5432/conceptflowai
+      REPORT_NODES_ENABLED: "true"
+    secrets:
+      - openai_api_key
+    volumes: *source
+
   web:
     <<: *toolchain
     command: [pnpm, --filter, "@conceptflowai/web", exec, vite, --host, "0.0.0.0"]
@@ -183,3 +226,7 @@ volumes:
   redis-data:
   keycloak-data:
   objectstore-data:
+
+secrets:
+  openai_api_key:
+    environment: OPENAI_API_KEY
