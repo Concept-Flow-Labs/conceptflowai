@@ -28,6 +28,9 @@ def test_source_accepts_general_imports_without_host_execution(source: str) -> N
     [
         "",
         "def main(: secret-value",
+        "def main(x, x): pass",
+        "return 1\ndef main(inputs): return inputs",
+        "def main(inputs): nonlocal missing",
         "def other(inputs): pass",
         "async def main(inputs): pass",
         "def main(): pass",

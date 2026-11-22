@@ -103,6 +103,8 @@ def source_issues(
         if not isinstance(source, str) or not 0 < len(source.encode("utf-8")) <= MAX_SOURCE_BYTES:
             raise ValueError
         tree = ast.parse(source)
+        # AST parsing alone does not check scoping or duplicate parameters.
+        compile(tree, "<python-function>", "exec", dont_inherit=True)
     except SyntaxError as error:
         return issue(
             "PYTHON_SYNTAX_INVALID",

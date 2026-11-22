@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import golden from "../../../packages/workflow-schema/fixtures/sales-report.valid.json";
 import { uploadCsv } from "./api";
+import { functionProposalCurrent } from "./functionRuns";
 import {
   planningActive,
   planningAvailable,
@@ -151,6 +152,27 @@ describe("planning capability and application policies", () => {
       expect(
         planningCanApply(planningJob({ result: { ...result, kind } }), now),
       ).toBe(false);
+  });
+  it("applies a function proposal only while its saved draft is current", () => {
+    const job = planningJob({
+      result: {
+        ...result,
+        proposal: {
+          ...result.proposal!,
+          mode: "patch",
+          draft_edit_token: "saved",
+        },
+      },
+    });
+    expect(functionProposalCurrent(job, "saved", now)).toBe(true);
+    expect(functionProposalCurrent(job, "newer", now)).toBe(false);
+    expect(
+      functionProposalCurrent(
+        { ...job, applied_workflow_id: "workflow" },
+        "saved",
+        now,
+      ),
+    ).toBe(false);
   });
   it("recognizes purged successful results as expired review rather than provider failure", () => {
     expect(

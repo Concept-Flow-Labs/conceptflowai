@@ -60,6 +60,7 @@ import {
 } from "./graph";
 import { NodeConfigEditor } from "./NodeConfigEditor";
 import { FunctionGeneration } from "./FunctionGeneration";
+import type { PlanningApplied, PlanningJob } from "./planning";
 import { PythonFunctionEditor } from "./PythonFunctionEditor";
 import { resultDownloadFormat, resultDownloadLabels } from "./resultDownloads";
 import { ConnectorNodeEditor } from "./ConnectorNodeEditor";
@@ -333,11 +334,43 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
       ]);
     },
   });
+  const applyGeneration = useMutation({
+    onError: refreshArchived,
+    mutationFn: (job: Versioned<PlanningJob>) =>
+      mutate<PlanningApplied>(
+        `/api/v1/planning/jobs/${job.value.id}/apply`,
+        session.csrf_token,
+        { result_hash: job.value.result_hash },
+        { token: job.etag ?? `"${job.value.state_version}"` },
+      ),
+    onSuccess: async ({ value }) => {
+      await client.cancelQueries({ queryKey: ["draft", workflowId] });
+      const result = {
+        value: value.draft,
+        etag: `"${value.draft.draft_edit_token}"`,
+      };
+      client.setQueryData(["draft", workflowId], result);
+      replaceEditing(editable(result));
+      client.setQueryData(["python-generation", value.job.id], {
+        value: value.job,
+        etag: `"${value.job.state_version}"`,
+      });
+      void Promise.all([
+        client.invalidateQueries({ queryKey: ["workflow", workflowId] }),
+        client.invalidateQueries({ queryKey: ["library"] }),
+      ]);
+    },
+  });
   const archived = workflowArchived(metadata.data);
   const { canEdit } = workflowPermissions(workspace.role, metadata.data);
   const staleCommand = draftNeedsReload(false, save.error, publish.error);
   const locked =
-    !canEdit || save.isPending || publish.isPending || conflict || staleCommand;
+    !canEdit ||
+    save.isPending ||
+    publish.isPending ||
+    applyGeneration.isPending ||
+    conflict ||
+    staleCommand;
   const graphLocked = locked || settingsDirty;
   const selected = editing?.value.nodes.find((node) => node.id === selectedId);
   const canvasNodes: CanvasNode[] = projection.nodes.map((node) => ({
@@ -365,8 +398,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 : undefined
             }
             disabled={graphLocked}
-            onGeneratedApply={async () => {
-              await reload();
+            onApplyProposal={async (job) => {
+              await applyGeneration.mutateAsync(job);
               setSelectedId(node.id);
               setPanel("settings");
             }}
@@ -588,6 +621,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               disabled={
                 save.isPending ||
                 publish.isPending ||
+                applyGeneration.isPending ||
                 (!dirty && !settingsDirty)
               }
               onClick={() => {

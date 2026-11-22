@@ -95,7 +95,7 @@ function render(
             saved={!saveDraft}
             saveDraft={saveDraft}
             disabled={false}
-            onGeneratedApply={async () => {}}
+            onApplyProposal={async () => {}}
           />
         ) : (
           <PythonFunctionEditor

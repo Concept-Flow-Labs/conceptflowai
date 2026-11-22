@@ -1,5 +1,6 @@
 import type { FunctionCheck } from "./functionSchemas";
 import { activeRun } from "./api";
+import { planningCanApply, type PlanningJob } from "./planning";
 
 export function functionHistoryPollingInterval(
   runs: readonly { state: string }[] | undefined,
@@ -26,6 +27,18 @@ export function functionGenerationCommand(value: {
     prompt: value.prompt,
     allow_external_processing: value.allowExternalProcessing,
   };
+}
+
+export function functionProposalCurrent(
+  job: PlanningJob | undefined,
+  draftToken: string,
+  now = Date.now(),
+) {
+  return (
+    !!job &&
+    job.result?.proposal?.draft_edit_token === draftToken &&
+    planningCanApply(job, now)
+  );
 }
 
 export async function reviewedSourceHash(

@@ -1,20 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useWorkspace } from "./App";
-import { commandIdentity, mutate, request, type CommandIdentity } from "./api";
+import {
+  commandIdentity,
+  mutate,
+  request,
+  type CommandIdentity,
+  type Versioned,
+} from "./api";
 import type { WorkflowNode } from "./graph";
 
 import { isObject } from "./functionSchemas";
 import {
   planningActive,
-  planningCanApply,
   planningQuestionsReady,
   type PlanningJob,
   type PlanningProvider,
 } from "./planning";
 import { ClarificationForm } from "./PlanningViews";
 import { useCommandScope } from "./useCommandScope";
-import { functionGenerationCommand } from "./functionRuns";
+import {
+  functionGenerationCommand,
+  functionProposalCurrent,
+} from "./functionRuns";
 import { ErrorNotice, Status } from "./ui";
 
 function selectedOrOnly<T extends { id: string }>(
@@ -52,7 +60,7 @@ export function FunctionGeneration({
   saved,
   saveDraft,
   disabled,
-  onGeneratedApply,
+  onApplyProposal,
 }: {
   node: WorkflowNode;
   workflowId: string;
@@ -60,7 +68,7 @@ export function FunctionGeneration({
   saved: boolean;
   saveDraft?: () => Promise<string>;
   disabled: boolean;
-  onGeneratedApply: () => Promise<void>;
+  onApplyProposal: (job: Versioned<PlanningJob>) => Promise<void>;
 }) {
   const { session, workspace, capabilities } = useWorkspace();
   const capture = useCommandScope(workspace.id);
@@ -157,21 +165,12 @@ export function FunctionGeneration({
       if (isCurrent()) setJobId(value.id);
     },
   });
+  const proposalCurrent = functionProposalCurrent(job.data?.value, draftToken);
   const apply = useMutation({
     mutationFn: async () => {
-      const current = job.data;
-      if (!saved || !current || !planningCanApply(current.value))
-        throw new Error(
-          "Review a current successful proposal before applying.",
-        );
-      await mutate(
-        `/api/v1/planning/jobs/${current.value.id}/apply`,
-        session.csrf_token,
-        { result_hash: current.value.result_hash },
-        { token: current.etag ?? `"${current.value.state_version}"` },
-      );
-      await job.refetch();
-      await onGeneratedApply();
+      if (disabled || !saved || !job.data || !proposalCurrent)
+        throw new Error("Generate a proposal against the current saved draft.");
+      await onApplyProposal(job.data);
     },
   });
   const cancel = useMutation({
@@ -224,19 +223,17 @@ export function FunctionGeneration({
       }
     },
   });
-  const proposed = job.data?.value.result?.proposal?.definition;
-  const proposedNode =
-    isObject(proposed) && Array.isArray(proposed.nodes)
-      ? (proposed.nodes.find(
-          (item: unknown) => isObject(item) && item.id === node.id,
-        ) as Record<string, unknown> | undefined)
-      : undefined;
-  const proposedSource =
-    proposedNode &&
-    isObject(proposedNode.config) &&
-    typeof proposedNode.config.source === "string"
-      ? proposedNode.config.source
-      : null;
+  const proposal = job.data?.value.result?.proposal;
+  const proposed = proposal?.definition;
+  const proposedNode = Array.isArray(proposed?.nodes)
+    ? (proposed.nodes as unknown[]).find(
+        (item): item is Record<string, unknown> =>
+          isObject(item) && item.id === node.id,
+      )
+    : undefined;
+  const proposedConfig = isObject(proposedNode?.config)
+    ? proposedNode.config
+    : null;
   return (
     <section aria-label="Generate function" ref={panelRef}>
       {job.data && (
@@ -285,7 +282,7 @@ export function FunctionGeneration({
               {blocker}
             </p>
           ))}
-          {proposedSource !== null && (
+          {proposedConfig && typeof proposedConfig.source === "string" && (
             <>
               <label htmlFor={`proposed-source-${node.id}`}>
                 Proposed source (not approved)
@@ -295,37 +292,38 @@ export function FunctionGeneration({
                 className="mono generation-source"
                 rows={10}
                 readOnly
-                value={proposedSource}
+                value={proposedConfig.source}
               />
-              {isObject(proposedNode?.config) && (
-                <details open>
-                  <summary>Proposed input and output schemas</summary>
-                  <strong>Input schema</strong>
-                  <pre>
-                    {JSON.stringify(proposedNode.config.input_schema, null, 2)}
-                  </pre>
-                  <strong>Output schema</strong>
-                  <pre>
-                    {JSON.stringify(proposedNode.config.output_schema, null, 2)}
-                  </pre>
-                  {job.data.value.result?.proposal?.operations.some(
-                    (operation) => operation.op === "set_input_schema",
-                  ) && (
-                    <p>
-                      The proposed input schema also sets the workflow’s manual
-                      inputs.
-                    </p>
-                  )}
-                </details>
-              )}
+              <details open>
+                <summary>Proposed input and output schemas</summary>
+                <strong>Input schema</strong>
+                <pre>
+                  {JSON.stringify(proposedConfig.input_schema, null, 2)}
+                </pre>
+                <strong>Output schema</strong>
+                <pre>
+                  {JSON.stringify(proposedConfig.output_schema, null, 2)}
+                </pre>
+                {proposal?.operations.some(
+                  (operation) => operation.op === "set_input_schema",
+                ) && (
+                  <p>
+                    The proposed input schema also sets the workflow’s manual
+                    inputs.
+                  </p>
+                )}
+              </details>
+              {proposal?.draft_edit_token !== draftToken &&
+                !job.data.value.applied_workflow_id && (
+                  <p className="field-help">
+                    Generate a new proposal for the current saved draft.
+                  </p>
+                )}
               <button
                 type="button"
                 className="button button-secondary"
                 disabled={
-                  disabled ||
-                  !saved ||
-                  !planningCanApply(job.data.value) ||
-                  apply.isPending
+                  disabled || !saved || !proposalCurrent || apply.isPending
                 }
                 onClick={() => apply.mutate()}
               >
