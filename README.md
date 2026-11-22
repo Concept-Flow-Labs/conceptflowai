@@ -62,6 +62,10 @@ its card. Change a step or open **Workflow details** to edit the name and
 description, then choose **Save draft**. Publish when you want runs to use a
 new version. [Editing a saved workflow](docs/workflows.md#edit-an-existing-workflow)
 
+Use **Workflow details** in the editor to archive or delete a workflow. To
+manage an archived workflow, choose **Archived** in the library and then
+**Open archived draft** on its card. [Archive or delete a workflow](docs/workflows.md#archive-a-workflow)
+
 ## More you can do
 
 | To do this | Open this guide |

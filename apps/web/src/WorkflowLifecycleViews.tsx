@@ -1,20 +1,27 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router-dom";
 import { useWorkspace } from "./App";
-import { request, type CommandIdentity } from "./api";
+import { ApiError, request, type CommandIdentity } from "./api";
 import { ErrorNotice, shortDate, Status } from "./ui";
-import { createCompletionScope } from "./queryPolicy";
+import { useCommandScope } from "./useCommandScope";
 import {
   canManageWorkflowLifecycle,
   canDeleteWorkflow,
+  deleteWorkflow,
   transitionWorkflow,
   workflowArchived,
   workflowLifecycleChanged,
   workflowLifecycleIdentity,
   workflowMutable,
   workflowOwnerLabel,
-  workflowPermissions,
+  type WorkflowDeletionReceipt,
   type WorkflowLibraryItem,
   type WorkflowState,
 } from "./workflowLifecycle";
@@ -32,8 +39,8 @@ export function ArchivedWorkflowNotice() {
         <strong>This workflow is archived</strong>
         <p>
           Its saved definition is read-only and new runs are blocked. Existing
-          runs can finish, and run history is retained. Restore it to make
-          changes or start another run.
+          runs can finish, and run history is retained. Restore the workflow
+          from <strong>Workflow details</strong> in the editor.
         </p>
         <p>
           Restoring leaves its schedules paused until explicitly reactivated.
@@ -43,87 +50,52 @@ export function ArchivedWorkflowNotice() {
   );
 }
 
-export function WorkflowLifecycleResult({
-  workflow,
-  onConfirmed,
-}: {
-  workflow: WorkflowState;
-  onConfirmed: (latest: WorkflowState) => void;
-}) {
-  const metadata = useQuery({
-    queryKey: ["workflow", workflow.id],
-    queryFn: async () =>
-      (await request<WorkflowState>(`/api/v1/workflows/${workflow.id}`)).value,
-  });
-  const latest = metadata.data ?? workflow;
-  return (
-    <section className="panel" aria-label="Latest workflow state change">
-      <h2>Latest saved state</h2>
-      <p className="reference">
-        <strong>{latest.name}</strong> is{" "}
-        {workflowArchived(latest) ? "archived" : "active"}.
-      </p>
-      <p className="field-help">
-        Restoring a workflow leaves its schedules paused until explicitly
-        reactivated.
-      </p>
-      <WorkflowLifecycleControl workflow={latest} onConfirmed={onConfirmed} />
-    </section>
-  );
+function refreshWorkflowLists(client: QueryClient, workspaceId: string) {
+  return Promise.all([
+    ...[
+      "library",
+      "schedule-workflows",
+      "schedules",
+      "workflow-picker",
+      "planning-history",
+    ].map((key) => client.invalidateQueries({ queryKey: [key, workspaceId] })),
+    client.invalidateQueries({ queryKey: ["schedule"] }),
+  ]);
 }
 
-export function WorkflowLifecycleControl({
+export function WorkflowEditorActions({
   workflow,
-  reviewImmediately = false,
-  onClose,
-  onConfirmed,
+  busy,
 }: {
   workflow: WorkflowState;
-  reviewImmediately?: boolean;
-  onClose?: () => void;
-  onConfirmed?: (latest: WorkflowState) => void;
+  busy: boolean;
 }) {
   const { workspace, session } = useWorkspace();
   return (
-    <LifecycleControl
+    <EditorActions
       key={`${workspace.id}:${session.user_id}:${workflow.id}`}
       workflow={workflow}
-      reviewImmediately={reviewImmediately}
-      onClose={onClose}
-      onConfirmed={onConfirmed}
+      busy={busy}
     />
   );
 }
 
-function LifecycleControl({
+function EditorActions({
   workflow,
-  reviewImmediately,
-  onClose,
-  onConfirmed,
+  busy,
 }: {
   workflow: WorkflowState;
-  reviewImmediately: boolean;
-  onClose?: () => void;
-  onConfirmed?: (latest: WorkflowState) => void;
+  busy: boolean;
 }) {
   const { workspace, session } = useWorkspace();
   const client = useQueryClient();
-  const [completion] = useState(createCompletionScope);
-  useEffect(
-    () => () => completion.invalidate(),
-    [completion, workspace.id, session.user_id],
-  );
+  const navigate = useNavigate();
+  const captureCompletion = useCommandScope(workspace.id);
   const generation = useRef(0);
+  const lifecycleButton = useRef<HTMLButtonElement>(null);
   const command = useRef<CapturedTransition | null>(null);
-  const [review, setReview] = useState<CapturedTransition | null>(() =>
-    reviewImmediately
-      ? {
-          workflow,
-          action: workflowArchived(workflow) ? "unarchive" : "archive",
-          identity: null,
-        }
-      : null,
-  );
+  const [review, setReview] = useState<CapturedTransition | null>(null);
+  const [deleteReview, setDeleteReview] = useState<WorkflowState | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [completed, setCompleted] = useState<"ACTIVE" | "ARCHIVED" | null>(
@@ -139,18 +111,79 @@ function LifecycleControl({
     workspace.id === latest.workspace_id &&
     canManageWorkflowLifecycle(workspace.role);
   const hasState = workflowMutable(latest) || workflowArchived(latest);
+  const canDelete = canDeleteWorkflow(
+    workspace.role,
+    latest.owner_user_id,
+    session.user_id,
+  );
+  const deletion = useMutation({
+    mutationFn: async (selected: WorkflowState) => {
+      const isCurrent = captureCompletion();
+      await deleteWorkflow(selected, session.csrf_token);
+      return { selected, isCurrent };
+    },
+    onSuccess: async ({ selected, isCurrent }) => {
+      const libraryKey = ["library", selected.workspace_id];
+      await client.cancelQueries({ queryKey: libraryKey });
+      client.setQueriesData<InfiniteData<WorkflowLibraryItem[]>>(
+        { queryKey: libraryKey },
+        (cached) =>
+          cached && {
+            ...cached,
+            pages: cached.pages.map((page) =>
+              page.filter((item) => item.id !== selected.id),
+            ),
+          },
+      );
+      for (const key of [
+        "workflow",
+        "draft",
+        "validation",
+        "revisions",
+        "revision",
+        "runs",
+      ]) {
+        client.removeQueries({ queryKey: [key, selected.id] });
+      }
+      if (isCurrent()) {
+        const receipt: WorkflowDeletionReceipt = {
+          workspaceId: selected.workspace_id,
+          actorId: session.user_id,
+          name: selected.name,
+        };
+        navigate(
+          workflowArchived(selected)
+            ? "/app/workflows?state=archived"
+            : "/app/workflows",
+          {
+            replace: true,
+            state: { deletedWorkflow: receipt },
+          },
+        );
+      }
+      await refreshWorkflowLists(client, selected.workspace_id);
+    },
+  });
+  const deleteReviewStale =
+    deletion.error instanceof ApiError &&
+    ([404, 409, 428].includes(deletion.error.status) ||
+      deletion.error.code === "WORKFLOW_DELETE_TOKEN_INVALID");
+  const actionDisabled = busy || pending || metadata.isError;
 
+  function closeLifecycleReview() {
+    setReview(null);
+    requestAnimationFrame(() => lifecycleButton.current?.focus());
+  }
   function reset() {
     generation.current += 1;
     command.current = null;
-    setReview(null);
+    closeLifecycleReview();
     setError(null);
     setCompleted(null);
-    onClose?.();
   }
   function openReview() {
     if (
-      pending ||
+      actionDisabled ||
       !allowed ||
       !hasState ||
       !latest.lifecycle_etag ||
@@ -168,7 +201,7 @@ function LifecycleControl({
     });
   }
   async function submit() {
-    if (!allowed || pending || !review) return;
+    if (!allowed || busy || pending || !review) return;
     if (!command.current) {
       command.current = {
         ...review,
@@ -183,7 +216,7 @@ function LifecycleControl({
     }
     const selected = command.current;
     if (!selected.identity) return;
-    const scope = completion.capture();
+    const scope = captureCompletion();
     const selectedGeneration = generation.current;
     const current = () => scope() && selectedGeneration === generation.current;
     setPending(true);
@@ -198,20 +231,9 @@ function LifecycleControl({
       );
       if (!current()) return;
       await Promise.all([
-        client.invalidateQueries({ queryKey: ["library", workspace.id] }),
+        refreshWorkflowLists(client, workspace.id),
         client.invalidateQueries({
           queryKey: ["workflow", selected.workflow.id],
-        }),
-        client.invalidateQueries({
-          queryKey: ["schedule-workflows", workspace.id],
-        }),
-        client.invalidateQueries({ queryKey: ["schedules", workspace.id] }),
-        client.invalidateQueries({
-          queryKey: ["workflow-picker", workspace.id],
-        }),
-        client.invalidateQueries({ queryKey: ["schedule"] }),
-        client.invalidateQueries({
-          queryKey: ["planning-history", workspace.id],
         }),
       ]);
       if (!current()) return;
@@ -229,15 +251,14 @@ function LifecycleControl({
       });
       if (!current()) return;
       command.current = null;
-      setReview(null);
+      closeLifecycleReview();
       setCompleted(currentWorkflow.lifecycle_state);
-      onConfirmed?.(currentWorkflow);
     } catch (failure) {
       if (current()) {
         setError(failure);
         if (workflowLifecycleChanged(failure)) {
           command.current = null;
-          setReview(null);
+          closeLifecycleReview();
           await Promise.all([
             client.invalidateQueries({ queryKey: ["library", workspace.id] }),
             client.invalidateQueries({ queryKey: ["workflow", workflow.id] }),
@@ -267,19 +288,54 @@ function LifecycleControl({
           workflowName={review.workflow.name}
           action={review.action}
           pending={pending}
+          confirmDisabled={busy}
           retry={command.current !== null}
           onConfirm={() => void submit()}
           onCancel={reset}
         />
       ) : (
-        <button
-          type="button"
-          className="button button-small button-secondary"
-          disabled={pending || !latest.lifecycle_etag || metadata.isError}
-          onClick={openReview}
-        >
-          {workflowArchived(latest) ? "Restore workflow" : "Archive workflow"}
-        </button>
+        <div className="button-row">
+          <button
+            ref={lifecycleButton}
+            type="button"
+            className="button button-small button-secondary"
+            disabled={
+              actionDisabled || !latest.lifecycle_etag || !!deleteReview
+            }
+            onClick={openReview}
+          >
+            {workflowArchived(latest) ? "Restore workflow" : "Archive workflow"}
+          </button>
+          {canDelete && (
+            <button
+              type="button"
+              className="button button-small button-secondary"
+              disabled={
+                actionDisabled || metadata.isFetching || !latest.deletion_etag
+              }
+              aria-haspopup="dialog"
+              onClick={() => {
+                deletion.reset();
+                setDeleteReview(latest);
+              }}
+            >
+              Delete workflow
+            </button>
+          )}
+        </div>
+      )}
+      {deleteReview && canDelete && (
+        <WorkflowDeleteDialog
+          workflow={deleteReview}
+          error={deletion.error}
+          pending={deletion.isPending}
+          refreshRequired={deleteReviewStale}
+          onConfirm={() => deletion.mutate(deleteReview)}
+          onClose={() => {
+            setDeleteReview(null);
+            if (deleteReviewStale) void metadata.refetch();
+          }}
+        />
       )}
       {command.current && !!error && (
         <p className="field-help" role="status">
@@ -296,6 +352,7 @@ export function LifecycleReview({
   workflowName,
   action,
   pending,
+  confirmDisabled = false,
   retry,
   onConfirm,
   onCancel,
@@ -303,6 +360,7 @@ export function LifecycleReview({
   workflowName: string;
   action: "archive" | "unarchive";
   pending: boolean;
+  confirmDisabled?: boolean;
   retry: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -327,7 +385,7 @@ export function LifecycleReview({
         <button
           type="button"
           className="button button-small"
-          disabled={pending}
+          disabled={pending || confirmDisabled}
           onClick={onConfirm}
         >
           {pending
@@ -355,20 +413,13 @@ export function WorkflowLibraryCard({
   workflow,
   actorId,
   workspaceRole,
-  action,
-  onDelete,
 }: {
   workflow: WorkflowLibraryItem;
   actorId: string;
   workspaceRole: string;
-  action?: ReactNode;
-  onDelete?: (workflow: WorkflowLibraryItem) => void;
 }) {
   const archived = workflowArchived(workflow);
-  const { canEdit } = workflowPermissions(workspaceRole, workflow);
-  const deleteAllowed =
-    onDelete &&
-    canDeleteWorkflow(workspaceRole, workflow.owner_user_id, actorId);
+  const canOpenEditor = canManageWorkflowLifecycle(workspaceRole);
   return (
     <article className="workflow-card library-card">
       <div className="card-top">
@@ -423,29 +474,15 @@ export function WorkflowLibraryCard({
         </span>
         <span>Updated {shortDate(workflow.updated_at)}</span>
       </div>
-      {(canEdit || action || deleteAllowed) && (
+      {canOpenEditor && (
         <div className="button-row">
-          {canEdit && (
-            <Link
-              className="button button-small"
-              to={`/app/workflows/${workflow.id}/build`}
-              aria-label={`Edit draft for ${workflow.name}`}
-            >
-              Edit draft
-            </Link>
-          )}
-          {action}
-          {deleteAllowed && (
-            <button
-              className="button button-small button-secondary"
-              type="button"
-              aria-label={`Delete workflow ${workflow.name}`}
-              aria-haspopup="dialog"
-              onClick={() => onDelete(workflow)}
-            >
-              Delete workflow
-            </button>
-          )}
+          <Link
+            className={`button button-small${archived ? " button-secondary" : ""}`}
+            to={`/app/workflows/${workflow.id}/build`}
+            aria-label={`${archived ? "Open archived draft" : "Edit draft"} for ${workflow.name}`}
+          >
+            {archived ? "Open archived draft" : "Edit draft"}
+          </Link>
         </div>
       )}
     </article>

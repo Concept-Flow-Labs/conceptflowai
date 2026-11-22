@@ -1,11 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
+import { useWorkspace } from "./App";
 import {
   ArchivedWorkflowNotice,
   LifecycleReview,
   WorkflowDeleteDialog,
+  WorkflowEditorActions,
   WorkflowLibraryCard,
 } from "./WorkflowLifecycleViews";
 import {
@@ -26,6 +29,8 @@ import {
   type LifecycleView,
   type WorkflowLibraryItem,
 } from "./workflowLifecycle";
+
+vi.mock("./App", () => ({ useWorkspace: vi.fn() }));
 
 const workflow: WorkflowLibraryItem = {
   id: "10000000-0000-4000-8000-000000000001",
@@ -72,10 +77,26 @@ function cardHtml(
         workflow={item}
         actorId={actorId}
         workspaceRole={workspaceRole}
-        action={<button>Archive workflow</button>}
-        onDelete={vi.fn()}
       />
     </MemoryRouter>,
+  );
+}
+
+function editorActionsHtml(
+  item: WorkflowLibraryItem,
+  actorId: string,
+  role: string,
+) {
+  vi.mocked(useWorkspace).mockReturnValue({
+    workspace: { id: item.workspace_id, role },
+    session: { user_id: actorId, csrf_token: "fixture" },
+  } as ReturnType<typeof useWorkspace>);
+  return renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <WorkflowEditorActions workflow={item} busy={false} />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 function reviewHtml(
@@ -101,22 +122,26 @@ afterEach(() => {
 });
 
 describe("workflow deletion", () => {
-  it("offers deletion on active and archived cards to authorized roles only", () => {
+  it("keeps workflow state changes and deletion in the editor for authorized roles", () => {
     for (const item of [workflow, archived]) {
-      expect(cardHtml(item)).toContain("Delete workflow");
-      expect(cardHtml(item, "another-member", "admin")).toContain(
-        "Delete workflow",
+      const actions =
+        item === archived ? "Restore workflow" : "Archive workflow";
+      expect(cardHtml(item)).not.toMatch(/(Archive|Restore|Delete) workflow/);
+      for (const role of ["owner", "admin", "builder"]) {
+        const html = editorActionsHtml(item, item.owner_user_id, role);
+        expect(html).toContain(actions);
+        expect(html).toContain("Delete workflow");
+      }
+      const anotherBuilder = editorActionsHtml(
+        item,
+        "another-member",
+        "builder",
       );
-      expect(cardHtml(item, item.owner_user_id, "builder")).toContain(
-        "Delete workflow",
-      );
-      expect(cardHtml(item, "another-member", "builder")).not.toContain(
-        "Delete workflow",
-      );
-      for (const role of ["viewer", "operator"])
-        expect(cardHtml(item, item.owner_user_id, role)).not.toContain(
-          "Delete workflow",
-        );
+      expect(anotherBuilder).toContain(actions);
+      expect(anotherBuilder).not.toContain("Delete workflow");
+      for (const role of ["viewer", "operator"]) {
+        expect(editorActionsHtml(item, item.owner_user_id, role)).toBe("");
+      }
     }
   });
 
@@ -271,7 +296,11 @@ describe("private library filters and summary rendering", () => {
     const html = cardHtml(archived);
     expect(html).toContain(">archived</span>");
     expect(html).toContain("Version 3");
-    expect(html).not.toContain("/build");
+    expect(html).toContain(`href="/app/workflows/${workflow.id}/build"`);
+    expect(html).toContain(">Open archived draft</a>");
+    expect(cardHtml(archived, archived.owner_user_id, "viewer")).not.toContain(
+      "/build",
+    );
     expect(html).not.toContain(">published</span>");
   });
   it("escapes authored workflow names in card links and review headings", () => {

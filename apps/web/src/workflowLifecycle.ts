@@ -15,6 +15,12 @@ export type WorkflowState = components["schemas"]["WorkflowView"];
 export type WorkflowLibraryItem = components["schemas"]["WorkflowLibraryView"];
 export type LifecycleView = components["schemas"]["LifecycleView"];
 
+export interface WorkflowDeletionReceipt {
+  workspaceId: string;
+  actorId: string;
+  name: string;
+}
+
 export function workflowFilter(value: string | null): WorkflowFilter {
   return WORKFLOW_FILTERS.find((filter) => filter === value) ?? "active";
 }

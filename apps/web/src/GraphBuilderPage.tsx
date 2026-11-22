@@ -43,7 +43,10 @@ import {
   workflowLifecycleChanged,
   type WorkflowState,
 } from "./workflowLifecycle";
-import { ArchivedWorkflowNotice } from "./WorkflowLifecycleViews";
+import {
+  ArchivedWorkflowNotice,
+  WorkflowEditorActions,
+} from "./WorkflowLifecycleViews";
 import {
   hasFileSteps,
   connectionOperations,
@@ -327,7 +330,11 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         leaveFullscreen();
     }
     function escapeFullscreen(event: KeyboardEvent) {
-      if (event.key === "Escape" && !document.fullscreenElement) {
+      if (
+        event.key === "Escape" &&
+        !document.fullscreenElement &&
+        !builderRef.current?.querySelector("dialog[open]")
+      ) {
         event.preventDefault();
         leaveFullscreen();
       }
@@ -950,6 +957,15 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
           />
         </div>
       </div>
+      <WorkflowEditorActions
+        workflow={metadata.data}
+        busy={
+          save.isPending ||
+          publish.isPending ||
+          applyGeneration.isPending ||
+          !!activeAction
+        }
+      />
     </details>
   );
   return (

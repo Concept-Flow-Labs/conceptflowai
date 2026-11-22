@@ -50,10 +50,7 @@ import {
   workflowLifecycleChanged,
   type WorkflowState,
 } from "./workflowLifecycle";
-import {
-  ArchivedWorkflowNotice,
-  WorkflowLifecycleControl,
-} from "./WorkflowLifecycleViews";
+import { ArchivedWorkflowNotice } from "./WorkflowLifecycleViews";
 
 interface Editor {
   name: string;
@@ -495,7 +492,6 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
       </PageHeading>
       {archived && <ArchivedWorkflowNotice />}
       <ErrorNotice error={downloadError} />
-      <WorkflowLifecycleControl workflow={metadata.data} />
       <WorkflowPortability
         source={{
           workflowId,

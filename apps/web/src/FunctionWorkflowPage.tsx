@@ -28,10 +28,7 @@ import {
 } from "./functionRuns";
 import { ErrorNotice, Loading, PageHeading, Status, shortDate } from "./ui";
 import { workflowPermissions, type WorkflowState } from "./workflowLifecycle";
-import {
-  ArchivedWorkflowNotice,
-  WorkflowLifecycleControl,
-} from "./WorkflowLifecycleViews";
+import { ArchivedWorkflowNotice } from "./WorkflowLifecycleViews";
 import { JsonTriggers } from "./JsonTriggers";
 import { useCommandScope } from "./useCommandScope";
 
@@ -342,7 +339,6 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
           <p>No runs yet.</p>
         )}
       </section>
-      <WorkflowLifecycleControl workflow={metadata.data} />
     </div>
   );
 }

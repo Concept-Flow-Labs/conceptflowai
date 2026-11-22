@@ -51,7 +51,8 @@ browser viewport.
 Workspace owners, admins and builders can edit active workflows, including ones
 that already have a published version. Operators and viewers have read-only
 access to the draft. For an archived workflow, an owner, admin or builder can
-choose **Archived** in the library and **Restore workflow** before editing.
+choose **Archived** in the library and **Open archived draft**. In the editor,
+expand **Workflow details** and choose **Restore workflow** before editing.
 
 ## Create a Python function workflow
 
@@ -277,17 +278,21 @@ Review authored names/descriptions/column labels before sharing an export.
 Filtered and custom-source definitions currently block portable export,
 duplication and import to protect their private values and code.
 
-Choose **Archive workflow**, review its effects and confirm. Archiving makes it
-read-only, blocks new runs and pauses all its schedules, including those owned by
-other workspace members. Accepted work can finish and history remains available.
+### Archive a workflow
+
+From the workflow card, choose **Edit draft**. In the editor, expand **Workflow
+details**, choose **Archive workflow**, and confirm. Archiving makes the draft
+read-only, blocks new runs and pauses all its schedules, including those owned
+by other workspace members. Accepted work can finish and history remains available.
 **Restore workflow** permits editing and new runs; schedules remain paused until
 their owners explicitly reactivate them. Unfiltered archived workflows can still
 be exported/duplicated subject to the same privacy rules.
 
 ### Delete a workflow
 
-In **Workflow library**, find the workflow under any state filter, including
-**Archived**. Choose **Delete workflow**, review the named workflow and choose
+Choose **Edit draft** from the workflow card. For an archived workflow, choose
+**Archived** in the library and **Open archived draft** from the card. In the
+editor, expand **Workflow details**, choose **Delete workflow**, and confirm with
 **Delete permanently**. Workspace owners and admins can delete any workflow in
 their workspace. Builders can delete workflows they own.
 
