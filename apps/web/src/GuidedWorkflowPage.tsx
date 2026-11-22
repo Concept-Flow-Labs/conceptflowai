@@ -141,8 +141,6 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
   );
   const [activity, setActivity] = useState<string[]>([]);
   const [canvasError, setCanvasError] = useState<unknown>(null);
-  const [fromId, setFromId] = useState("");
-  const [toId, setToId] = useState("");
   const [inputs, setInputs] = useState<Record<string, unknown>>({});
   const [showInputs, setShowInputs] = useState(false);
   const [runId, setRunId] = useState<string>();
@@ -602,77 +600,6 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
               }));
             }}
           />
-          {nodes.length > 0 && (
-            <details>
-              <summary>Step list</summary>
-              <ol className="graph-accessible-list">
-                {nodes
-                  .filter((node) => !node.id.startsWith("schema_"))
-                  .map((node) => (
-                    <li key={node.id}>
-                      <button
-                        type="button"
-                        aria-pressed={node.id === selectedId}
-                        disabled={busy || running}
-                        onClick={() => selectCanvasNode(node.id)}
-                      >
-                        {node.label}
-                      </button>
-                    </li>
-                  ))}
-              </ol>
-              {nodes.length > 1 && (
-                <form
-                  className="graph-connect-row"
-                  aria-label="Connect steps"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    applyConnection({
-                      source: fromId,
-                      target: toId,
-                      sourceHandle: null,
-                      targetHandle: null,
-                    });
-                  }}
-                >
-                  <label>
-                    From step
-                    <select
-                      value={fromId}
-                      onChange={(event) => setFromId(event.target.value)}
-                    >
-                      <option value="">Select a step</option>
-                      {nodes.map((node) => (
-                        <option key={node.id} value={node.id}>
-                          {node.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    To step
-                    <select
-                      value={toId}
-                      onChange={(event) => setToId(event.target.value)}
-                    >
-                      <option value="">Select a step</option>
-                      {nodes.map((node) => (
-                        <option key={node.id} value={node.id}>
-                          {node.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    className="button button-secondary"
-                    disabled={busy || running || !fromId || !toId}
-                  >
-                    Connect
-                  </button>
-                </form>
-              )}
-            </details>
-          )}
           {selected?.type === "python.function" && (
             <GuidedAction
               key={selected.id}

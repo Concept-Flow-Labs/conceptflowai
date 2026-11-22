@@ -45,9 +45,10 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
    endpoint URL. Choose **Save node**. For an Action, describe what it should
    do and what result you need. Answer any plain-language questions in **Action
    chatbot**, then choose **Generate code**. The AI infers key names and matches
-   the Action's input to the preceding step. Enter a JSON test input, choose
-   **Test**, and review the output. Choose **Save node** or return to the chatbot
-   to refine the requirements.
+   the Action's input to the preceding step. Review **Generated Python code**
+   in **Test Action**, enter a JSON test input, and choose **Test**. Review the
+   output, then choose **Save node** or return to the chatbot to refine the
+   requirements. Select a saved Action on the canvas to see its code again.
 3. Follow checks and run progress in **Concept Flow AI Bot**. When the checks
    pass, choose **Run Workflow** to try the saved draft with workflow inputs.
    The preview runs Actions in isolation and can fetch from approved read

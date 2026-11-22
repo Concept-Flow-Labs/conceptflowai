@@ -193,6 +193,18 @@ export function GuidedAction({
       <section className="guided-node" aria-labelledby="guided-test-heading">
         <h2 id="guided-test-heading">Test Action</h2>
         <p>The test runs the generated code in isolation.</p>
+        {typeof node.config.source === "string" && node.config.source && (
+          <div>
+            <h3 id="guided-source-heading">Generated Python code</h3>
+            <pre
+              className="guided-source"
+              aria-labelledby="guided-source-heading"
+              tabIndex={0}
+            >
+              <code>{node.config.source}</code>
+            </pre>
+          </div>
+        )}
         <label htmlFor="guided-node-input">Test input (JSON)</label>
         <textarea
           id="guided-node-input"

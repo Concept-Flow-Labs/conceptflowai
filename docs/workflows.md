@@ -8,9 +8,9 @@ Choose **Start blank workflow** in the library. The builder opens with **Add
 connector node** and **Add Action Node**. Use **Save draft** at any point.
 The first save assigns `No Name - <count>` if the name is blank.
 
-Select a node on the canvas to open its setup. Drag nodes to arrange the
-canvas, connect compatible ports, or use **Step list** and the connection
-selectors with a keyboard. Canvas controls provide zoom and **Fit View**.
+Select a node on the canvas to open its setup. Use Tab to focus a node and
+Enter to select it. Drag nodes to arrange the canvas and connect compatible
+ports. Canvas controls provide zoom and **Fit View**.
 Choose **Full screen** to expand the canvas and **Exit full screen** to return.
 
 - For a connector, select an approved account, enter its approved HTTPS URL and
@@ -21,9 +21,11 @@ Choose **Full screen** to expand the canvas and **Exit full screen** to return.
   chatbot asks plain-language questions about decisions that affect the result.
   Choose **Generate code** when it confirms the requirements. The generator
   chooses key names and uses the preceding step's output to make the new
-  Action's input compatible. The test opens automatically. Supply JSON, choose
-  **Test**, and review the output. Choose **Save node** to accept that code or
-  **Back to chatbot** to revise the requirements and repeat.
+  Action's input compatible. **Test Action** opens automatically and shows
+  **Generated Python code**. Supply JSON, choose **Test**, and review the
+  output. Choose **Save node** to accept that code or **Back to chatbot** to
+  revise the requirements and repeat. Select the Action on the canvas to view
+  its code again.
 
 **Concept Flow AI Bot** reports progress, graph validation errors and safe
 field-name mappings. A mapping can change key spelling, such as `customerId`

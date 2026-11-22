@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { GuidedWorkflowPage } from "./GuidedWorkflowPage";
 import { blankWorkflow } from "./graph";
@@ -45,6 +45,48 @@ describe("guided workflow creation", () => {
     expect(html).not.toContain("Create workflow");
     expect(hasWorkflowName("No Name - 12")).toBe(false);
     expect(hasWorkflowName("  Quarterly totals  ")).toBe(true);
+  });
+
+  it("shows generated Python alongside the test and uses the canvas to select steps", () => {
+    const workflowId = "guided-draft";
+    const blank = blankWorkflow("wf_guided", "Workflow");
+    const definition = applyCanvasOperations(blank, [
+      ...addNodeOperations(blank, "python.function", "action"),
+      {
+        op: "update_node_config",
+        node_id: "action",
+        changes: { source: 'def main():\n    return "<tag>"\n' },
+      },
+    ]);
+    const client = new QueryClient();
+    client.setQueryData(["workflow", workflowId], {
+      workspace_id: "workspace",
+      lifecycle_state: "ACTIVE",
+    });
+    client.setQueryData(["draft", workflowId], {
+      value: { definition, workflow_id: workflowId, draft_edit_token: "token" },
+      etag: '"token"',
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/app/builder/${workflowId}`]}>
+          <Routes>
+            <Route
+              path="/app/builder/:workflowId"
+              element={<GuidedWorkflowPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(html).toContain('aria-label="Workflow canvas"');
+    expect(html).not.toContain("Step list");
+    expect(html).toContain("Generated Python code");
+    expect(html).toContain(
+      "<code>def main():\n    return &quot;&lt;tag&gt;&quot;",
+    );
+    expect(html).toContain("Test input (JSON)");
   });
 
   it("reconnecting a configured connector preserves its URL binding", () => {
