@@ -5,7 +5,8 @@ Use this guide after [installing and opening the app](../README.md#install-and-s
 ## Create a workflow
 
 Choose **Start blank workflow** in the library. The builder opens with **Add
-connector node** and **Add Action Node**. Use **Save draft** at any point.
+connector node**, **Add Action Node**, and **Add AI Node**. Use **Save draft** at
+any point.
 The first save assigns `No Name - <count>` if the name is blank.
 
 Select a node on the canvas to open its setup. Use Tab to focus a node and
@@ -28,6 +29,9 @@ Choose **Full screen** to expand the canvas and **Exit full screen** to return.
   output. Choose **Save node** to accept that code or **Back to chatbot** to
   revise the requirements and repeat. Select the Action on the canvas to view
   its code again.
+- For an AI Node, write **Instructions** and choose **Save AI Node**. The node
+  analyzes the workflow input or the previous step’s result and returns text.
+  [AI Node setup](#ai-nodes)
 
 **Concept Flow AI Bot** reports progress, graph validation errors and safe
 field-name mappings. A mapping can change key spelling, such as `customerId`
@@ -36,11 +40,35 @@ types or ambiguous mappings that need revised requirements.
 
 With validation clear, choose **Run Workflow** to try the saved draft. The
 typed form marks invalid inputs and shows a matching example. Draft runs can
-execute isolated Actions and approved connector reads. They stay separate from
-published run history and do not publish the workflow. Choose **Save and publish**
+execute isolated Actions, approved connector reads, and configured AI Nodes.
+Previews have their own run history. Choose **Save and publish**
 to create a fixed version. You can keep the assigned name and rename the workflow
 later through **Edit**. **Workflows** lists published versions. **Draft
 Workflows** lists unpublished drafts and newer edits to published workflows.
+
+## AI Nodes
+
+[Configure an AI Node model](../README.md#configure-ai-nodes) to enable **Add AI
+Node**. In a blank workflow the builder creates a required `text` input. When
+you add the node after another step, it uses that step’s declared JSON output.
+The result is a string available to later nodes or as the workflow’s
+`result`. AI Nodes can share a linear JSON workflow with Actions and
+connectors. File-report workflows use a separate execution profile.
+
+Enter up to 4,000 characters of instructions. Each run sends the bound JSON
+value and instructions to the pinned OpenAI Responses model. The runtime
+allows up to 24 KiB of serialized input within the provider request’s total
+size limit. Each node has a 60-second ceiling and makes one request with up to
+1,024 output tokens. AI Nodes are available in previews and published runs.
+Export and duplication of workflows containing AI Nodes require portable model
+policies and are currently unavailable.
+
+For split-service deployments, set the same dated OpenAI model ID in
+`AI_NODE_MODEL` for the API and runtime worker. Set it for the scheduler too
+when using JSON timers. Put `AI_NODE_API_KEY` in the runtime worker’s private
+environment. Apply `PLANNING_EXTERNAL_PROCESSING_ALLOWED` and
+`PLANNING_EXTERNAL_WORKSPACE_DENYLIST` consistently to the API and runtime
+worker. These settings govern model processing for AI Nodes.
 
 ## Edit a workflow in the graph editor
 
@@ -489,8 +517,8 @@ Add a **Connection Node**. Choose an operation in **Connector**, select the
 **Approved account** and choose **Apply connection**. The editor checks the
 schemas and can generate an Action to adapt mismatched data. Use **Connector
 schemas and options** to inspect or edit the declared arguments and result.
-Connection Nodes and Action Nodes form a separate linear workflow from file
-report templates. Validate, save, publish and run as usual.
+Connection Nodes, Action Nodes and AI Nodes work together in linear JSON
+workflows. Validate, save, publish and run as usual.
 
 Reads use the active account grant. Writes pause for review of the exact
 resolved account, destination and arguments; choose **Approve external action**

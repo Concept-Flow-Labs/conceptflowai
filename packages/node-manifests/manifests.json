@@ -1146,6 +1146,73 @@
       "implementation_digest_source": "server_registry"
     },
     {
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "AI Node",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "trusted_inference",
+      "side_effect_class": "external_model",
+      "deterministic": false,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "value": {}
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "properties": {
+          "instructions": {
+            "type": "string",
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "input_schema": {
+            "type": "object"
+          },
+          "output_schema": {
+            "const": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "instructions",
+          "input_schema",
+          "output_schema"
+        ],
+        "additionalProperties": false
+      },
+      "control_ports": [
+        "success"
+      ],
+      "required_capabilities": [
+        "model.inference"
+      ],
+      "retry_class": "no_automatic_retry",
+      "default_timeout_seconds": 60,
+      "test_behavior": "approved_model_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
       "type": "connector.operation",
       "type_version": "1.0.0",
       "label": "Connector operation",

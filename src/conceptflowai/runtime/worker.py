@@ -418,6 +418,19 @@ class RuntimeWorker:
             from conceptflowai.runtime.connectors import ConnectorExecutor
 
             self.executor = ConnectorExecutor(settings, self.executor, jobs)
+        if (
+            executor is None
+            and settings.ai_node_model
+            and settings.planning_external_processing_allowed
+            and settings.ai_node_api_key is not None
+        ):
+            from conceptflowai.runtime.ai import AiNodeExecutor, inference_model
+
+            self.executor = AiNodeExecutor(
+                settings,
+                self.executor,
+                inference_model(settings.ai_node_api_key.get_secret_value()),
+            )
         self.artifact_io_factory = artifact_io_factory
 
     def run_once(self) -> bool:

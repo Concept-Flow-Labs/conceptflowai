@@ -40,7 +40,7 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 ## Build and run your first workflow
 
 1. In **Workflow library**, choose **Start blank workflow**. Select **Add
-   connector node** or **Add Action Node**.
+   connector node**, **Add Action Node**, or **Add AI Node**.
 2. For a connector, choose an approved HTTPS account and enter its exact JSON
    endpoint URL. Choose **Save node**. For an Action, describe what it should
    do and what result you need. Answer any plain-language questions in **Action
@@ -49,10 +49,13 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
    in **Test Action**, enter a JSON test input, and choose **Test**. Review the
    output, then choose **Save node** or return to the chatbot to refine the
    requirements. Select a saved Action on the canvas to see its code again.
+   For an AI Node, enter **Instructions** for analyzing the input and choose
+   **Save AI Node**. It uses workflow input when first in the chain, or the
+   preceding step’s output. Its text result can feed the next step.
 3. Follow checks and run progress in **Concept Flow AI Bot**. When the checks
    pass, choose **Run Workflow** to try the saved draft with workflow inputs.
-   The preview runs Actions in isolation and can fetch from approved read
-   endpoints.
+   The preview can run isolated Actions, fetch from approved read endpoints,
+   and analyze input with the configured OpenAI model.
 4. Choose **Save and publish** when validation passes. Open **Workflows** for
    published versions and **Draft Workflows** for unpublished work, including
    edits to an already published workflow.
@@ -128,6 +131,20 @@ and add `PLANNING_PROVIDERS` to the same `.env`. Each provider entry declares it
 endpoint and models. Restart with `conceptflowai start` to apply the changes.
 [Custom model example](docs/operations/local-release.md#custom-models) · [Standalone configuration template](.env.sample)
 
+### Configure AI Nodes
+
+AI Nodes run their instructions at execution time. For standalone, run
+`conceptflowai config` to find your private `config.json`. Set
+`api.ai_node_model` to a dated OpenAI Responses model ID that supports
+structured output and is available to your account. Set `OPENAI_API_KEY` in
+your private `.env` or `planning.openai_api_key` in `config.json`, then restart
+with `conceptflowai start`. Published AI workflows pin the model. After changing it,
+revalidate and publish a new revision.
+
+Each AI Node sends its bound input and instructions to OpenAI, including during
+draft previews. It returns text, with up to 1,024 output tokens per node.
+[AI Node limits and split-service configuration](docs/workflows.md#ai-nodes)
+
 ## Troubleshooting
 
 | If you see this | Try this |
@@ -140,6 +157,7 @@ endpoint and models. Restart with `conceptflowai start` to apply the changes.
 | A scheduled report doesn't start | Keep the app running, activate the schedule, and enroll a fresh matching file for each occurrence. |
 | **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
+| **Add AI Node** is disabled | Set a dated OpenAI model for AI Nodes and restart. Check that external model processing is enabled for the workspace. |
 | No AI provider appears in **Settings** | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false`. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
 | **Generate code** reports `PYTHON_GENERATION_INVALID` | Retry **Generate code** on the same Action. If generation still fails, clarify what the Action should receive from the preceding step and what it should return. |
 | AI generation says the planning worker could not verify the request | Retry from the saved draft. If the contributor stack was running while you updated the code, run `./infra/compose/dev.sh restart planning`. If the update includes a database migration, first run `./infra/compose/dev.sh up-python --no-build` to apply it using existing images. |

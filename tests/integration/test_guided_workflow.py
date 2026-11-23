@@ -1,17 +1,24 @@
 """Guided drafts, private preview admission and publication on PostgreSQL."""
 
+import json
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine
 
+from conceptflowai.config import RuntimeWorkerSettings
+from conceptflowai.db import create_database_engine
 from conceptflowai.nodes.registry import installed_kernel
+from conceptflowai.planning.provider_types import CancelCheck, ModelReply, ModelRequest, Usage
+from conceptflowai.runtime.repository import RuntimeJobs
+from conceptflowai.runtime.worker import RuntimeWorker
 from conceptflowai.sandbox import source_hash
 from conceptflowai.workflows.documents import empty_definition
 from tests.integration.test_identity_api import sign_in
 from tests.integration.test_workflow_api import api, headers, workspace
 from tests.integration.test_workflow_library import library
 from tests.integration.test_workflow_lifecycle import identity_database as identity_database
+from tests.unit.test_ai_node import definition as ai_definition
 
 pytestmark = pytest.mark.integration
 
@@ -123,3 +130,83 @@ def test_unnamed_draft_runs_privately_then_publishes_and_can_be_renamed(
         original = client.get(url + "/revisions/1")
         assert original.status_code == 200, original.text
         assert original.json()["definition"]["name"] == "No Name - 1"
+
+
+def test_ai_node_runs_in_draft_preview_and_after_publication(
+    runtime_engine: Engine,
+    runtime_database_url: str,
+    admin_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = "gpt-test-2026-01-15"
+    kernel = installed_kernel(include_reports=False, ai_node_model=model)
+    document = ai_definition()
+    sent: list[ModelRequest] = []
+
+    class Model:
+        def generate(self, request: ModelRequest, *, cancelled: CancelCheck | None) -> ModelReply:
+            assert cancelled is not None and not cancelled()
+            sent.append(request)
+            result = "Summary" if request.instructions.endswith("one sentence.") else "Topic"
+            return ModelReply(json.dumps({"value": result}), Usage(), model)
+
+    monkeypatch.setattr("conceptflowai.runtime.ai.inference_model", lambda _key: Model())
+    worker_engine = create_database_engine(
+        admin_engine.url.set(
+            username="conceptflowai_runtime_worker", password="conceptflowai-runtime-worker-local"
+        ).render_as_string(hide_password=False)
+    )
+    try:
+        worker_settings = RuntimeWorkerSettings.model_validate(
+            {
+                "runtime_database_url": worker_engine.url.render_as_string(hide_password=False),
+                "redis_url": "redis://localhost/0",
+                "ai_node_model": model,
+                "ai_node_api_key": "synthetic-credential",
+            }
+        )
+        worker = RuntimeWorker(worker_settings, RuntimeJobs(worker_engine), kernel)
+        with api(runtime_engine, runtime_database_url, runtime_kernel=kernel) as client:
+            sign_in(client)
+            assert client.get("/api/v1/capabilities").json()["executable_node_types"] == [
+                "ai.analyze"
+            ]
+            destination = workspace(client)
+            created = client.post(
+                f"/api/v1/workspaces/{destination}/workflows",
+                headers=headers(client, key="ai-create"),
+                json={"definition": document},
+            )
+            assert created.status_code == 201, created.text
+            url = f"/api/v1/workflows/{created.json()['workflow']['id']}"
+            token = created.headers["etag"]
+            inputs = {"inputs": {"text": "Read this text."}}
+            preview = client.post(
+                url + "/preview-run", headers=headers(client, token, "ai-preview"), json=inputs
+            )
+            assert preview.status_code == 202, preview.text
+            assert worker.run_once() and worker.run_once()
+            preview_run = client.get(preview.headers["location"]).json()
+            assert preview_run["state"] == "SUCCEEDED"
+            assert preview_run["outputs"] == {"result": "Topic"}
+            assert client.get(url + "/runs").json() == []
+            published = client.post(url + "/publish", headers=headers(client, token, "ai-publish"))
+            assert published.status_code == 201, published.text
+            accepted = client.post(
+                url + "/runs",
+                headers=headers(client, key="ai-run"),
+                json={"revision": 1, **inputs},
+            )
+            assert accepted.status_code == 202, accepted.text
+            assert worker.run_once() and worker.run_once()
+            result = client.get(accepted.headers["location"]).json()
+            assert result["state"] == "SUCCEEDED"
+            assert result["outputs"] == {"result": "Topic"}
+    finally:
+        worker_engine.dispose()
+    assert [json.loads(item.messages[0].content) for item in sent] == [
+        {"text": "Read this text."},
+        "Summary",
+        {"text": "Read this text."},
+        "Summary",
+    ]

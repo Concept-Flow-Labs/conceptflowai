@@ -32,6 +32,7 @@ import {
   connectorConfigurationOperations,
   removeNodeOperations,
 } from "./graphCommands";
+import { AiNodeEditor } from "./AiNodeEditor";
 import { GuidedAction } from "./GuidedAction";
 import { GuidedCanvas, workflowNodeDragType } from "./GuidedCanvas";
 import {
@@ -54,7 +55,7 @@ import { useCommandScope } from "./useCommandScope";
 import { useCanvasFullscreen } from "./useCanvasFullscreen";
 import "./guidedWorkflow.css";
 
-type StepType = "python.function" | "connector.operation";
+type StepType = "python.function" | "connector.operation" | "ai.analyze";
 type PreviewStep = {
   node_id: string;
   state: string;
@@ -337,7 +338,9 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
       nodes.length < capabilities.limits.graph_max_nodes &&
       (type === "connector.operation"
         ? capabilities.features.connectors
-        : capabilities.features.custom_python)
+        : type === "ai.analyze"
+          ? capabilities.executable_node_types?.includes(type)
+          : capabilities.features.custom_python)
     );
   }
 
@@ -355,7 +358,9 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
     log(
       type === "python.function"
         ? "Action added. Waiting for requirements."
-        : "Connector added. Waiting for an account and URL.",
+        : type === "ai.analyze"
+          ? "AI Node added. Waiting for instructions."
+          : "Connector added. Waiting for an account and URL.",
     );
   }
 
@@ -530,6 +535,7 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
                 [
                   ["connector.operation", "Add connector node"],
                   ["python.function", "Add Action Node"],
+                  ["ai.analyze", "Add AI Node"],
                 ] as const
               ).map(([type, label]) => (
                 <button
@@ -581,7 +587,11 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
                 );
             }}
             onDropNode={(type, position) => {
-              if (type === "connector.operation" || type === "python.function")
+              if (
+                type === "connector.operation" ||
+                type === "python.function" ||
+                type === "ai.analyze"
+              )
                 add(type, position);
             }}
             onMove={(positions) => {
@@ -618,6 +628,25 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
                     },
                   ],
                   "Saved the tested Action.",
+                )
+              }
+            />
+          )}
+          {selected?.type === "ai.analyze" && (
+            <AiNodeEditor
+              key={selected.id}
+              node={selected}
+              disabled={busy || running}
+              onSave={(instructions) =>
+                saveNode(
+                  [
+                    {
+                      op: "update_node_config",
+                      node_id: selected.id,
+                      changes: { instructions },
+                    },
+                  ],
+                  "Saved the AI Node instructions.",
                 )
               }
             />

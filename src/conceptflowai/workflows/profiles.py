@@ -2,7 +2,11 @@
 
 from typing import Any
 
-from conceptflowai.workflows.validation import ValidationIssue
+from conceptflowai.workflows.validation import (
+    AI_NODE_OUTPUT_TOKENS,
+    JSON_NODE_TYPES,
+    ValidationIssue,
+)
 
 
 def linear_execution_issues(document: dict[str, Any]) -> tuple[ValidationIssue, ...]:
@@ -50,16 +54,24 @@ def linear_execution_issues(document: dict[str, Any]) -> tuple[ValidationIssue, 
         )
     else:
         issues.extend(_table_filter_issues(document, nodes, ordered))
-        if any(
-            node["type"] in {"python.function", "connector.operation"} for node in nodes
-        ) and any(node["type"] not in {"python.function", "connector.operation"} for node in nodes):
+        json_nodes = sum(node["type"] in JSON_NODE_TYPES for node in nodes)
+        if 0 < json_nodes < len(nodes):
             issues.append(
                 ValidationIssue(
                     "EXECUTION_PROFILE_UNSUPPORTED",
                     "/nodes",
-                    "Use a JSON function/connector chain or a separate file report.",
+                    "Use a JSON workflow chain or a separate file report.",
                 )
             )
+    ai_steps = sum(node["type"] == "ai.analyze" for node in nodes)
+    if ai_steps and document["policy"]["max_ai_tokens"] < ai_steps * AI_NODE_OUTPUT_TOKENS:
+        issues.append(
+            ValidationIssue(
+                "AI_NODE_BUDGET_REQUIRED",
+                "/policy/max_ai_tokens",
+                f"Allow at least {AI_NODE_OUTPUT_TOKENS} output tokens per AI Node.",
+            )
+        )
     for index, node in enumerate(nodes):
         if node["type"] in {"logic.if", "logic.merge"}:
             issues.append(

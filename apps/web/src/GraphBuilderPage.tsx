@@ -1,3 +1,4 @@
+import { AiNodeEditor } from "./AiNodeEditor";
 import {
   useCallback,
   useEffect,
@@ -95,6 +96,11 @@ const palette: Record<
   InstalledNodeType,
   { name: string; detail: string; icon: string }
 > = {
+  "ai.analyze": {
+    name: "AI Node",
+    detail: "Analyze input using instructions",
+    icon: "AI",
+  },
   "connector.operation": {
     name: "Connection Node",
     detail: "Choose a connector and operation",
@@ -136,7 +142,11 @@ const palette: Record<
     icon: "↓",
   },
 };
-const canvasStepTypes = ["python.function", "connector.operation"] as const;
+const canvasStepTypes = [
+  "python.function",
+  "connector.operation",
+  "ai.analyze",
+] as const;
 type CanvasStepType = (typeof canvasStepTypes)[number];
 const adapterRequirements =
   "Adapt the previous step’s result to the next step’s declared input. Preserve the meaning of the data. Ask if a required value cannot be derived.";
@@ -487,6 +497,21 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               onAutomaticSettled={finishAutomatic}
               onShowSettings={() => select(node.id, true)}
             />
+          ) : node.data.type === "ai.analyze" ? (
+            <AiNodeEditor
+              key={`${node.id}:${resetVersion}`}
+              node={editing.value.nodes.find((item) => item.id === node.id)!}
+              disabled={graphLocked}
+              onSave={(instructions) =>
+                commit([
+                  {
+                    op: "update_node_config",
+                    node_id: node.id,
+                    changes: { instructions },
+                  },
+                ])
+              }
+            />
           ) : (
             <ConnectorNodeEditor
               key={`${node.id}:${resetVersion}`}
@@ -683,6 +708,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     commit([{ op: "set_layout", ui: { ...editing.value.ui, positions } }]);
   }
   function available(type: CanvasStepType) {
+    if (type === "ai.analyze")
+      return !!capabilities.executable_node_types?.includes(type);
     return (
       !ai.blocker &&
       (type === "connector.operation" || capabilities.features.custom_python)
@@ -706,7 +733,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
       id,
       type === "python.function"
         ? "Added an Action. Enter its requirements to generate and check its schemas."
-        : "Added a Connection. Choose the connector to check how it fits.",
+        : type === "ai.analyze"
+          ? "Added an AI Node. Enter its instructions."
+          : "Added a Connection. Choose the connector to check how it fits.",
     );
     focusCanvasControls(id);
   }
@@ -1368,7 +1397,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                       </select>
                     </label>
                   )}
-                  {selected.type === "connector.operation" ? (
+                  {selected.type !== "python.function" ? (
                     <button
                       type="button"
                       className="button button-secondary"
@@ -1377,7 +1406,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                         focusCanvasControls(selected.id);
                       }}
                     >
-                      Open connector on canvas
+                      {selected.type === "ai.analyze"
+                        ? "Open AI Node on canvas"
+                        : "Open connector on canvas"}
                     </button>
                   ) : (
                     <PythonFunctionEditor

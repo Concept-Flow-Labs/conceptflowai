@@ -175,6 +175,7 @@ def function_router(
                         settings.run_active_timeout_seconds,
                         settings.runtime_max_active_runs,
                         settings.run_artifact_max_bytes,
+                        settings.planning_external_workspace_denylist,
                     ),
                 )
                 artifacts = ArtifactRepository(workflows.repository.engine)

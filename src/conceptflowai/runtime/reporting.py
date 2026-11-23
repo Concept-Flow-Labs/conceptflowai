@@ -9,6 +9,7 @@ from conceptflowai.config import RuntimeWorkerSettings
 from conceptflowai.runtime.context import ArtifactIO
 from conceptflowai.runtime.kernel import ExecutionKernel
 from conceptflowai.runtime.repository import Claim
+from conceptflowai.workflows.validation import JSON_NODE_TYPES
 
 
 def _close_nothing() -> None:
@@ -25,8 +26,12 @@ class RuntimeComponents:
 
 
 def configured_runtime(settings: RuntimeWorkerSettings, engine: Engine) -> RuntimeComponents:
+    ai_node_model = (
+        settings.ai_node_model if settings.planning_external_processing_allowed else None
+    )
     if (
-        not settings.report_nodes_enabled
+        ai_node_model is None
+        and not settings.report_nodes_enabled
         and not settings.python_nodes_enabled
         and not settings.connectors_enabled
     ):
@@ -44,6 +49,7 @@ def configured_runtime(settings: RuntimeWorkerSettings, engine: Engine) -> Runti
         if settings.python_nodes_enabled
         else None,
         include_reports=settings.report_nodes_enabled,
+        ai_node_model=ai_node_model,
         python_policy_version=settings.sandbox_policy_version,
         connector_broker_digest=settings.connector_broker_digest
         if settings.connectors_enabled
@@ -62,10 +68,7 @@ def configured_runtime(settings: RuntimeWorkerSettings, engine: Engine) -> Runti
         kernel,
         lambda claim: (
             None
-            if any(
-                node["type"] in {"python.function", "connector.operation"}
-                for node in claim.run.definition["nodes"]
-            )
+            if any(node["type"] in JSON_NODE_TYPES for node in claim.run.definition["nodes"])
             else ArtifactBroker(claim, generated, storage)
         ),
         storage.close,

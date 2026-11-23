@@ -15,7 +15,7 @@ from conceptflowai.workflows.documents import publication_snapshot
 from conceptflowai.workflows.models import WorkflowDraft
 from conceptflowai.workflows.repository import RevisionRecord
 from conceptflowai.workflows.service import command_hash
-from conceptflowai.workflows.validation import node_manifests
+from conceptflowai.workflows.validation import JSON_NODE_TYPES, node_manifests
 
 
 class RunRequest(BaseModel):
@@ -34,6 +34,7 @@ class RunAdmissionLimits:
     run_timeout_seconds: int = 1800
     max_active_runs: int = 10
     max_artifact_bytes: int = 104_857_600
+    external_model_workspace_denylist: tuple[UUID, ...] = ()
 
 
 def prepare_run(
@@ -42,6 +43,10 @@ def prepare_run(
     kernel: ExecutionKernel,
     limits: RunAdmissionLimits,
 ) -> PreparedRun:
+    if revision.workspace_id in limits.external_model_workspace_denylist and any(
+        node["type"] == "ai.analyze" for node in revision.definition["nodes"]
+    ):
+        raise KernelError("AI_NODE_EXTERNAL_PROCESSING_DISABLED")
     order = kernel.verify_snapshot(
         revision.definition,
         revision.definition_hash,
@@ -97,10 +102,7 @@ def prepare_run(
         ordered_node_ids=list(order),
         timeout_seconds=timeout,
         max_attempts=1
-        if any(
-            node["type"] in {"python.function", "connector.operation"}
-            for node in revision.definition["nodes"]
-        )
+        if any(node["type"] in JSON_NODE_TYPES for node in revision.definition["nodes"])
         else revision.definition["policy"]["max_attempts"],
         artifact_ids=sorted(artifact_ids, key=str),
         step_timeout_seconds={
@@ -152,6 +154,7 @@ class RunService:
                 self.settings.run_active_timeout_seconds,
                 self.settings.runtime_max_active_runs,
                 self.settings.run_artifact_max_bytes,
+                self.settings.planning_external_workspace_denylist,
             ),
         )
 
@@ -162,7 +165,7 @@ class RunService:
 
         def prepare(draft: WorkflowDraft) -> tuple[RevisionRecord, PreparedRun]:
             for node in draft.definition["nodes"]:
-                if node["type"] == "python.function":
+                if node["type"] in {"python.function", "ai.analyze"}:
                     continue
                 if (
                     node["type"] != "connector.operation"

@@ -61,6 +61,11 @@ export function nodeReady(definition: WorkflowDefinition, node: WorkflowNode) {
       phase !== "generate"
     );
   }
+  if (node.type === "ai.analyze")
+    return (
+      typeof node.config.instructions === "string" &&
+      !!node.config.instructions.trim()
+    );
   const alias = node.config.connection_alias;
   return typeof alias === "string" && !!definition.connection_bindings[alias];
 }

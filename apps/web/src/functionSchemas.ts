@@ -457,13 +457,19 @@ export function parseJson(text: string): unknown {
     );
   return value;
 }
+const jsonNodeTypes = [
+  "python.function",
+  "connector.operation",
+  "ai.analyze",
+] as const;
+export const jsonNode = (type: string): boolean =>
+  jsonNodeTypes.some((kind) => kind === type);
+
 export function functionWorkflow(
   definition: { nodes: { type: string }[] } | undefined,
 ): boolean {
   return (
     !!definition?.nodes.length &&
-    definition.nodes.every((node) =>
-      ["python.function", "connector.operation"].includes(node.type),
-    )
+    definition.nodes.every((node) => jsonNode(node.type))
   );
 }

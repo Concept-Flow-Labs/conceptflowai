@@ -367,6 +367,7 @@ def test_scheduler_pins_the_native_python_policy_for_timer_admission(
         python_nodes_enabled=True,
         sandbox_image_digest="sha256:" + "1" * 64,
         sandbox_policy_version="python-native-local-v1",
+        ai_node_model="gpt-test-2026-01-15",
         report_nodes_enabled=True,
         connectors_enabled=True,
         connector_broker_digest="sha256:" + "2" * 64,
@@ -392,6 +393,7 @@ def test_scheduler_pins_the_native_python_policy_for_timer_admission(
     workers._scheduler(instance, WorkerControl(instance))
     assert install.call_args.kwargs["python_policy_version"] == "python-native-local-v1"
     assert install.call_args.kwargs["python_image_digest"] == cfg.sandbox_image_digest
+    assert install.call_args.kwargs["ai_node_model"] == cfg.ai_node_model
     json_timers.assert_called_once_with(cfg, engine, kernel)
     verify.assert_called_once_with(engine)
     engine.dispose.assert_called_once()

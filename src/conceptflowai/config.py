@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import Field, PostgresDsn, RedisDsn, SecretStr, model_validator
 from pydantic_settings import (
@@ -151,7 +152,16 @@ class ArtifactWorkerSettings(ArtifactConfiguration):
         return self
 
 
+class AiNodeConfiguration(BaseSettings):
+    ai_node_model: str | None = Field(
+        default=None,
+        max_length=200,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*-[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+    )
+
+
 class Settings(
+    AiNodeConfiguration,
     ArtifactConfiguration,
     PlanningConfiguration,
     DeliveryConfiguration,
@@ -219,7 +229,7 @@ class Settings(
         if self.schedules_enabled and not (
             self.report_nodes_enabled
             or (
-                (self.python_nodes_enabled or self.connectors_enabled)
+                (self.python_nodes_enabled or self.connectors_enabled or self.ai_node_model)
                 and self.json_triggers_enabled
             )
         ):
@@ -288,7 +298,7 @@ class Settings(
         return self.api_public_origin.rstrip("/") + "/api/v1/auth/callback"
 
 
-class RuntimeWorkerSettings(ArtifactConfiguration):
+class RuntimeWorkerSettings(ArtifactConfiguration, AiNodeConfiguration):
     """Separate least-privileged runtime process; never load the API environment."""
 
     model_config = SettingsConfigDict(
@@ -299,6 +309,9 @@ class RuntimeWorkerSettings(ArtifactConfiguration):
     )
     runtime_database_url: SecretStr
     redis_url: SecretStr
+    ai_node_api_key: SecretStr | None = Field(default=None, repr=False)
+    planning_external_processing_allowed: bool = True
+    planning_external_workspace_denylist: tuple[UUID, ...] = ()
     report_nodes_enabled: bool = False
     python_nodes_enabled: bool = False
     connectors_enabled: bool = False
@@ -326,6 +339,12 @@ class RuntimeWorkerSettings(ArtifactConfiguration):
 
     @model_validator(mode="after")
     def validate_runtime_worker(self) -> Self:
+        if self.ai_node_model and self.planning_external_processing_allowed:
+            from conceptflowai.runtime.ai import inference_model
+
+            if self.ai_node_api_key is None:
+                raise ValueError("AI Nodes require a runtime model credential")
+            inference_model(self.ai_node_api_key.get_secret_value())
         if self.connectors_enabled and not self.connector_broker_digest:
             raise ValueError("Connectors require the reviewed connector broker digest")
         if self.connectors_enabled and not self.connector_socket_path:
@@ -349,7 +368,7 @@ class RuntimeWorkerSettings(ArtifactConfiguration):
         return self
 
 
-class SchedulerWorkerSettings(SchedulingConfiguration):
+class SchedulerWorkerSettings(SchedulingConfiguration, AiNodeConfiguration):
     """Admission-only worker: no storage, session or provider credentials."""
 
     model_config = SettingsConfigDict(
@@ -386,7 +405,7 @@ class SchedulerWorkerSettings(SchedulingConfiguration):
         if self.schedules_enabled and not (
             self.report_nodes_enabled
             or (
-                (self.python_nodes_enabled or self.connectors_enabled)
+                (self.python_nodes_enabled or self.connectors_enabled or self.ai_node_model)
                 and self.json_triggers_enabled
             )
         ):

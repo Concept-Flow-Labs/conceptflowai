@@ -301,7 +301,9 @@
           "maximum": 3
         },
         "max_ai_tokens": {
-          "const": 0
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 102400
         },
         "max_external_actions": {
           "type": "integer",

@@ -669,3 +669,25 @@ def test_web_bundle_uses_packaged_resources_and_reports_missing_assets(
     monkeypatch.setattr(profiles, "__file__", str(fake_module))
     with pytest.raises(StandaloneError, match="FRONTEND_MISSING"):
         profiles.web_directory()
+
+
+def test_ai_node_model_and_credentials_are_projected_to_worker_roles(
+    installation: Installation,
+) -> None:
+    model = "gpt-test-2026-01-15"
+    key = "synthetic-runtime-key"
+    workspace = str(uuid4())
+    configure(
+        installation,
+        api={"ai_node_model": model},
+        planning={"openai_api_key": key, "planning_external_workspace_denylist": [workspace]},
+    )
+    roles = build(installation)
+    assert all(
+        roles[role]["settings"]["ai_node_model"] == model
+        for role in ("api", "runtime", "scheduler")
+    )
+    assert roles["runtime"]["settings"]["ai_node_api_key"] == key
+    assert roles["runtime"]["settings"]["planning_external_workspace_denylist"] == [workspace]
+    assert key not in json.dumps(roles["api"])
+    assert key not in json.dumps(roles["scheduler"])

@@ -113,6 +113,26 @@ def test_capabilities_reports_only_implemented_runtime_features() -> None:
     assert not any(result["features"].values())
 
 
+@pytest.mark.parametrize("external_processing", [True, False])
+def test_capabilities_advertise_ai_node_only_when_external_processing_is_enabled(
+    external_processing: bool,
+) -> None:
+    model = "gpt-test-2026-01-15"
+    configured = settings().model_copy(
+        update={
+            "ai_node_model": model,
+            "planning_external_processing_allowed": external_processing,
+        }
+    )
+    with TestClient(create_app(configured, Probe())) as client:
+        response = client.get("/api/v1/capabilities")
+    assert response.status_code == 200
+    assert response.json()["executable_node_types"] == (
+        ["ai.analyze"] if external_processing else []
+    )
+    assert model not in response.text
+
+
 def test_workflow_and_run_mutations_require_login() -> None:
     with TestClient(create_app(settings(), Probe())) as client:
         assert client.post("/api/v1/workspaces/ws_test/workflows", json={}).status_code == 401

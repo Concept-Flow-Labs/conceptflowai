@@ -26,6 +26,7 @@ from conceptflowai.workflows.documents import (
 )
 from conceptflowai.workflows.profiles import linear_execution_issues
 from conceptflowai.workflows.validation import (
+    JSON_NODE_TYPES,
     effective_node_schemas,
     node_manifests,
     validate_workflow,
@@ -212,11 +213,8 @@ class ExecutionKernel:
             manifest = self._manifests[node["type"], node["type_version"]]
             if (
                 manifest.get("side_effect_class") != "none"
-                and node["type"] != "connector.operation"
-            ) or (
-                not manifest.get("deterministic")
-                and node["type"] not in {"python.function", "connector.operation"}
-            ):
+                and node["type"] not in {"connector.operation", "ai.analyze"}
+            ) or (not manifest.get("deterministic") and node["type"] not in JSON_NODE_TYPES):
                 raise KernelError("NODE_PROFILE_UNSUPPORTED")
         return order
 

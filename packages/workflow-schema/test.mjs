@@ -180,3 +180,13 @@ for (const {id, config, valid} of filterConfigCases.cases) {
     assert.equal(result.valid, valid, JSON.stringify(result.issues));
   });
 }
+
+test('AI Nodes accept bound JSON and supply text to a following node', async () => {
+  const document = JSON.parse(await readFile(new URL('./fixtures/ai-node.valid.json', import.meta.url), 'utf8'));
+  assert.deepEqual(validateWorkflow(document), {valid: true, issues: []});
+  document.nodes[1].config.instructions = '   ';
+  assert.ok(validateWorkflow(document).issues.some(issue => issue.code === 'INVALID_NODE_CONFIG'));
+  document.nodes[1].config.instructions = 'Analyze the text.';
+  document.nodes[1].config.input_schema = {type: 'integer'};
+  assert.equal(validateWorkflow(document).valid, false);
+});

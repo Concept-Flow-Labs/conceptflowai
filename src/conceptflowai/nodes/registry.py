@@ -99,6 +99,7 @@ def _configured_entries(
     include_reports: bool,
     connector_broker_digest: str | None = None,
     python_policy_version: str = "python-function-v1",
+    ai_node_model: str | None = None,
 ) -> dict[tuple[str, str], ExecutableNode]:
     entries = _installed_entries() if include_reports else {}
     if python_image_digest is not None:
@@ -172,7 +173,33 @@ def _configured_entries(
             ),
             _connector_handler,
         )
+    if ai_node_model is not None:
+        from conceptflowai.runtime.ai import AI_NODE_ENDPOINT, AI_NODE_POLICY
+
+        root = Path(__file__).resolve().parents[1]
+        sources = {
+            name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+            for name in (
+                "runtime/ai.py",
+                "planning/providers.py",
+                "planning/provider_types.py",
+                "planning/provider_wire.py",
+            )
+        }
+        assets = {
+            f"model:{AI_NODE_POLICY}": canonical_hash(
+                {"model": ai_node_model, "endpoint": AI_NODE_ENDPOINT}
+            )
+        }
+        entries["ai.analyze", "1.0.0"] = ExecutableNode(
+            InstalledImplementation(canonical_hash({"sources": sources, "assets": assets}), assets),
+            _ai_handler,
+        )
     return entries
+
+
+def _ai_handler(*_args: object) -> dict[str, object]:
+    raise KernelError("AI_NODE_EXECUTOR_REQUIRED")
 
 
 def _connector_handler(*_args: object) -> dict[str, object]:
@@ -185,11 +212,16 @@ def verify_current_installation(
     include_reports: bool = True,
     connector_broker_digest: str | None = None,
     python_policy_version: str = "python-function-v1",
+    ai_node_model: str | None = None,
 ) -> None:
     current = {
         key: entry.implementation
         for key, entry in _configured_entries(
-            python_image_digest, include_reports, connector_broker_digest, python_policy_version
+            python_image_digest,
+            include_reports,
+            connector_broker_digest,
+            python_policy_version,
+            ai_node_model,
         ).items()
     }
     cached = kernel.installed_implementations()
@@ -204,10 +236,15 @@ def installed_kernel(
     include_reports: bool = True,
     connector_broker_digest: str | None = None,
     python_policy_version: str = "python-function-v1",
+    ai_node_model: str | None = None,
 ) -> ExecutionKernel:
     return ExecutionKernel(
         _configured_entries(
-            python_image_digest, include_reports, connector_broker_digest, python_policy_version
+            python_image_digest,
+            include_reports,
+            connector_broker_digest,
+            python_policy_version,
+            ai_node_model,
         ),
         max_inline_bytes=max_inline_bytes,
         registry_verifier=partial(
@@ -216,5 +253,6 @@ def installed_kernel(
             include_reports=include_reports,
             connector_broker_digest=connector_broker_digest,
             python_policy_version=python_policy_version,
+            ai_node_model=ai_node_model,
         ),
     )

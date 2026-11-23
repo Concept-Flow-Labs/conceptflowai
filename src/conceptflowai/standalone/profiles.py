@@ -24,6 +24,7 @@ from conceptflowai.config import (
     ConnectionWorkerSettings,
     DeliveryWorkerSettings,
     PlanningWorkerSettings,
+    RuntimeWorkerSettings,
     Settings,
 )
 from conceptflowai.connections.configuration import ConnectionConfiguration
@@ -78,6 +79,10 @@ class _ExplicitSources:
 
 
 class _PlanningSettings(_ExplicitSources, PlanningWorkerSettings):
+    pass
+
+
+class _RuntimeSettings(_ExplicitSources, RuntimeWorkerSettings):
     pass
 
 
@@ -375,7 +380,7 @@ def build_profiles(
             )
         },
     )
-    runtime = {
+    runtime: dict[str, Any] = {
         "runtime_database_url": db("conceptflowai_runtime_worker"),
         "redis_url": "redis://localhost:1/0",
         "report_nodes_enabled": True,
@@ -430,6 +435,20 @@ def build_profiles(
         )
     )
     validated_api = _APISettings(_env_file=None, **api)
+    if validated_api.ai_node_model:
+        runtime.update(
+            ai_node_model=validated_api.ai_node_model,
+            ai_node_api_key=(
+                configured_planning.openai_api_key.get_secret_value()
+                if configured_planning.openai_api_key
+                else None
+            ),
+            planning_external_processing_allowed=validated_api.planning_external_processing_allowed,
+            planning_external_workspace_denylist=api["planning_external_workspace_denylist"],
+        )
+        _RuntimeSettings(_env_file=None, **runtime)
+        if validated_api.planning_external_processing_allowed:
+            scheduler["ai_node_model"] = validated_api.ai_node_model
     shared_fields = {
         name
         for name in ArtifactConfiguration.model_fields

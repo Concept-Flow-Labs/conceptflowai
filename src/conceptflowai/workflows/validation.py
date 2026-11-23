@@ -25,6 +25,8 @@ from conceptflowai.workflows.schema_compatibility import is_schema_assignable
 JsonObject = dict[str, Any]
 MAX_DOCUMENT_BYTES = 1_048_576
 MAX_DOCUMENT_DEPTH = 32
+JSON_NODE_TYPES = frozenset({"python.function", "connector.operation", "ai.analyze"})
+AI_NODE_OUTPUT_TOKENS = 1024
 SCHEMA_KEYWORDS = {
     "type",
     "properties",
@@ -187,7 +189,7 @@ def _structural_schema(schema: JsonObject) -> JsonObject:
 
 def effective_node_schemas(node: JsonObject, manifest: JsonObject) -> tuple[JsonObject, JsonObject]:
     """Resolve the same declared node ports for static validation and execution."""
-    if node["type"] in {"python.function", "connector.operation"}:
+    if node["type"] in JSON_NODE_TYPES:
         selected_input = node["config"].get("input_schema")
         selected_output = node["config"].get("output_schema")
         if (
@@ -466,7 +468,7 @@ def validate_workflow(document: Any) -> ValidationResult:
             issues.extend(
                 _input_schema_issues(node["config"]["value_schema"], f"{path}/config/value_schema")
             )
-        if node["type"] in {"python.function", "connector.operation"} and not config_errors:
+        if node["type"] in JSON_NODE_TYPES and not config_errors:
             for field in ("input_schema", "output_schema"):
                 schema = node["config"].get(field)
                 at = f"{path}/config/{field}"

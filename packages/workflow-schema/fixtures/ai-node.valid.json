@@ -1,0 +1,96 @@
+{
+  "graph_schema_version": "1.0",
+  "workflow_id": "wf_ai",
+  "revision": 0,
+  "name": "AI Node workflow",
+  "description": "",
+  "entry_node_id": "analyze",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "nodes": [
+    {
+      "id": "analyze",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "AI Node",
+      "inputs": {
+        "value": {
+          "source": "input",
+          "pointer": ""
+        }
+      },
+      "config": {
+        "instructions": "Summarize the input in one sentence.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "review",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "AI Node",
+      "inputs": {
+        "value": {
+          "source": "node",
+          "node_id": "analyze",
+          "pointer": "/value"
+        }
+      },
+      "config": {
+        "instructions": "Extract the main topic.",
+        "input_schema": {
+          "type": "string"
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "analyze",
+      "to": "review",
+      "port": "success"
+    }
+  ],
+  "connection_bindings": {},
+  "outputs": {
+    "result": {
+      "source": "node",
+      "node_id": "review",
+      "pointer": "/value"
+    }
+  },
+  "policy": {
+    "run_timeout_seconds": 1800,
+    "max_parallel_steps": 1,
+    "max_attempts": 1,
+    "max_ai_tokens": 2048,
+    "max_external_actions": 0
+  }
+}

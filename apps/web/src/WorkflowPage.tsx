@@ -36,7 +36,12 @@ import { runHistoryKey } from "./queryPolicy";
 import { useCommandScope } from "./useCommandScope";
 import { PublishedExecutionNotice, ReportSettings } from "./ReportSettings";
 import { planningAvailable } from "./planning";
-import { hasFileSteps, orderedNodes, workflowHasFilter } from "./graph";
+import {
+  hasFileSteps,
+  jsonNode,
+  orderedNodes,
+  workflowHasFilter,
+} from "./graph";
 import { FunctionWorkflowPage } from "./FunctionWorkflowPage";
 import { useTabularPreview } from "./useTabularPreview";
 import { WorkbookSelector } from "./WorkbookSelector";
@@ -132,10 +137,10 @@ function WorkflowProfile({ workflowId }: { workflowId: string }) {
   if (!draft.data) return <Loading label="Opening workflow…" />;
   if (
     (draft.data.value.definition as WorkflowDefinition).nodes.some((node) =>
-      ["python.function", "connector.operation"].includes(node.type),
+      jsonNode(node.type),
     ) ||
     (published.data?.definition as WorkflowDefinition | undefined)?.nodes.some(
-      (node) => ["python.function", "connector.operation"].includes(node.type),
+      (node) => jsonNode(node.type),
     )
   )
     return <FunctionWorkflowPage workflowId={workflowId} />;

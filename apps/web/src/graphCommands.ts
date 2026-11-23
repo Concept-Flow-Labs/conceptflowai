@@ -6,6 +6,7 @@ import {
   schemasCompatible,
 } from "./functionSchemas";
 import {
+  aiNodeOutputTokens,
   applyGraphOperation,
   fileInputName,
   fileInputSchema,
@@ -344,7 +345,7 @@ export function addNodeOperations(
   )
     throw new GraphError(
       "PYTHON_PROFILE_UNSUPPORTED",
-      "Use separate workflows for JSON functions/connectors and reporting steps.",
+      "Use separate workflows for JSON steps and reporting steps.",
     );
   const step = createNode(type, id);
   const operations: GraphOperation[] = [{ op: "add_node", node: step }];
@@ -372,6 +373,14 @@ export function addNodeOperations(
           input_schema: structuredClone(schema),
           output_schema: structuredClone(schema),
         };
+      if (
+        type === "ai.analyze" &&
+        (previous ||
+          (!defaultReportInput &&
+            schemaValid(definition.input_schema) &&
+            Object.keys(definition.input_schema.properties ?? {}).length > 0))
+      )
+        addedNode.config.input_schema = structuredClone(schema);
       if (!definition.nodes.length)
         operations.unshift({
           op: "set_input_schema",
@@ -385,6 +394,16 @@ export function addNodeOperations(
         policy: {
           ...definition.policy,
           max_attempts: 1,
+          max_ai_tokens:
+            type === "ai.analyze"
+              ? Math.max(
+                  definition.policy.max_ai_tokens,
+                  (definition.nodes.filter((node) => node.type === "ai.analyze")
+                    .length +
+                    1) *
+                    aiNodeOutputTokens,
+                )
+              : definition.policy.max_ai_tokens,
           max_external_actions:
             type === "connector.operation"
               ? Math.max(10, definition.policy.max_external_actions)

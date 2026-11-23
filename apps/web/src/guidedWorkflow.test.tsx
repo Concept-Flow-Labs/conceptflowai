@@ -4,12 +4,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { GuidedWorkflowPage } from "./GuidedWorkflowPage";
-import { blankWorkflow } from "./graph";
+import { blankWorkflow, graphIssues } from "./graph";
 import { addNodeOperations, applyCanvasOperations } from "./graphCommands";
 import {
   approvedEndpoint,
   guidedConnectionOperations,
   inputExample,
+  nodeReady,
 } from "./guidedWorkflow";
 import { valueIssues } from "./functionSchemas";
 
@@ -18,6 +19,7 @@ vi.mock("./App", () => ({
     session: { user_id: "user", csrf_token: "synthetic" },
     workspace: { id: "workspace", role: "builder" },
     capabilities: {
+      executable_node_types: ["ai.analyze"],
       features: { connectors: true, custom_python: true },
       limits: { graph_max_nodes: 100 },
     },
@@ -55,7 +57,7 @@ function renderDraft(definition: WorkflowDefinition, publishable = false) {
 }
 
 describe("guided workflow creation", () => {
-  it("opens with the two node choices and saves without requiring a name", () => {
+  it("opens with the node choices and saves without requiring a name", () => {
     const html = renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter initialEntries={["/app/builder"]}>
@@ -65,6 +67,9 @@ describe("guided workflow creation", () => {
     );
     expect(html).toContain("Add connector node");
     expect(html).toContain("Add Action Node");
+    expect(html).toMatch(
+      /<button[^>]*draggable="true"[^>]*>Add AI Node<\/button>/,
+    );
     expect(html).toContain("Save draft");
     expect(html).toContain('aria-label="Workflow canvas"');
     expect(html).toContain("Full screen");
@@ -73,6 +78,39 @@ describe("guided workflow creation", () => {
     expect(html).not.toContain("Save and publish");
     expect(html).not.toContain("Run Workflow");
     expect(html).not.toContain("Create workflow");
+  });
+
+  it("configures instructions and connects the text result to the next step", () => {
+    const blank = blankWorkflow("wf_guided", "Workflow");
+    const draft = applyCanvasOperations(
+      blank,
+      addNodeOperations(blank, "ai.analyze", "ai"),
+    );
+    expect(renderDraft(draft)).toContain("Save AI Node");
+    expect(nodeReady(draft, draft.nodes[0])).toBe(false);
+    expect(draft.input_schema.required).toEqual(["text"]);
+    const instructions = "Find the main point.";
+    const saved = applyCanvasOperations(draft, [
+      { op: "update_node_config", node_id: "ai", changes: { instructions } },
+    ]);
+    expect(nodeReady(saved, saved.nodes[0])).toBe(true);
+    expect(graphIssues(saved)).toEqual([]);
+    const chained = applyCanvasOperations(
+      saved,
+      addNodeOperations(saved, "ai.analyze", "second"),
+    );
+    expect(chained.nodes[1].inputs.value).toEqual({
+      source: "node",
+      node_id: "ai",
+      pointer: "/value",
+    });
+    expect(chained.nodes[1].config.input_schema).toEqual({ type: "string" });
+    expect(chained.policy.max_ai_tokens).toBe(2048);
+    expect(chained.outputs.result).toEqual({
+      source: "node",
+      node_id: "second",
+      pointer: "/value",
+    });
   });
 
   it("allows a validated draft to publish with its assigned name", () => {

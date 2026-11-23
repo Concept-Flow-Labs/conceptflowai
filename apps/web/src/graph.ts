@@ -3,6 +3,7 @@ import manifests from "../../../packages/node-manifests/manifests.json";
 import type { Patch } from "./api";
 import {
   emptyObjectSchema,
+  jsonNode,
   schemaValid,
   schemaAtPointer,
   schemasCompatible,
@@ -31,9 +32,10 @@ export const AUTHORABLE_NODE_TYPES = [
   ...INSTALLED_NODE_TYPES,
   "python.function",
   "connector.operation",
+  "ai.analyze",
 ] as const;
-export const jsonNode = (type: string): boolean =>
-  type === "python.function" || type === "connector.operation";
+export { jsonNode } from "./functionSchemas";
+export const aiNodeOutputTokens = 1024;
 export type InstalledNodeType = (typeof AUTHORABLE_NODE_TYPES)[number];
 export interface FilterPredicate {
   column: string;
@@ -544,6 +546,16 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
       output_schema: structuredClone(emptyObjectSchema),
       approved_source_hash: "",
     },
+    "ai.analyze": {
+      instructions: "",
+      input_schema: {
+        type: "object",
+        properties: { text: { type: "string", minLength: 1 } },
+        required: ["text"],
+        additionalProperties: false,
+      },
+      output_schema: { type: "string" },
+    },
     "connector.operation": {
       operation_id: "",
       connection_alias: `connection_${id.slice(0, 80)}`,
@@ -816,7 +828,10 @@ export function applyGraphOperation(
       const value = op.policy;
       if (
         value.max_parallel_steps !== 1 ||
-        value.max_ai_tokens !== 0 ||
+        typeof value.max_ai_tokens !== "number" ||
+        !Number.isInteger(value.max_ai_tokens) ||
+        value.max_ai_tokens < 0 ||
+        value.max_ai_tokens > 100 * aiNodeOutputTokens ||
         typeof value.max_external_actions !== "number" ||
         !Number.isInteger(value.max_external_actions) ||
         value.max_external_actions < 0 ||
@@ -996,15 +1011,33 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
       issues.push({
         code: "PYTHON_PROFILE_UNSUPPORTED",
         message:
-          "Keep Python functions and connectors in a linear JSON workflow.",
+          "Keep Actions, AI Nodes and connectors in a linear JSON workflow.",
       });
     if (definition.policy.max_attempts !== 1)
       issues.push({
         code: "PYTHON_RETRY_UNSUPPORTED",
         message:
-          "Python function workflows run each step once; set maximum attempts to one.",
+          "JSON workflows run each step once. Set maximum attempts to one.",
+      });
+    const aiSteps = functions.filter((item) => item.type === "ai.analyze");
+    if (definition.policy.max_ai_tokens < aiSteps.length * aiNodeOutputTokens)
+      issues.push({
+        code: "AI_NODE_BUDGET_REQUIRED",
+        message: `Allow at least ${aiNodeOutputTokens} output tokens per AI Node.`,
       });
     for (const item of functions) {
+      if (
+        item.type === "ai.analyze" &&
+        (typeof item.config.instructions !== "string" ||
+          !item.config.instructions.trim() ||
+          Array.from(item.config.instructions).length > 4000)
+      )
+        issues.push({
+          code: "AI_NODE_INSTRUCTIONS_REQUIRED",
+          nodeId: item.id,
+          message:
+            "Enter 1 to 4,000 characters of instructions for this AI Node.",
+        });
       if (item.type === "connector.operation") {
         if (
           typeof item.config.operation_id !== "string" ||
@@ -1032,7 +1065,9 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
           code:
             item.type === "python.function"
               ? "PYTHON_SCHEMA_INVALID"
-              : "CONNECTOR_SCHEMA_INVALID",
+              : item.type === "ai.analyze"
+                ? "AI_NODE_SCHEMA_INVALID"
+                : "CONNECTOR_SCHEMA_INVALID",
           nodeId: item.id,
           message:
             "Declare supported input and output schemas for this JSON step.",

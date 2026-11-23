@@ -31,6 +31,7 @@ from conceptflowai.workflows.documents import WorkflowDocumentError, _bounded, c
 from conceptflowai.workflows.lifecycle import WorkflowArchivedError, require_active_workflow
 from conceptflowai.workflows.models import Workflow, WorkflowRevision
 from conceptflowai.workflows.repository import RevisionRecord
+from conceptflowai.workflows.validation import JSON_NODE_TYPES
 
 JsonObject = dict[str, Any]
 TriggerKind = Literal["webhook", "timer"]
@@ -191,8 +192,7 @@ def _revision_record(row: WorkflowRevision) -> RevisionRecord:
 def _check_revision(row: WorkflowRevision, kernel: ExecutionKernel) -> None:
     nodes = row.definition.get("nodes", [])
     if not nodes or any(
-        node.get("type") not in {"python.function", "connector.operation"}
-        or node.get("type_version") != "1.0.0"
+        node.get("type") not in JSON_NODE_TYPES or node.get("type_version") != "1.0.0"
         for node in nodes
     ):
         raise JsonTriggerError(

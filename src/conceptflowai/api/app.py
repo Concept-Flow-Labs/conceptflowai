@@ -194,12 +194,16 @@ def create_app(
 ) -> FastAPI:
     configuration = settings if settings is not None else Settings()
     infrastructure = probe if probe is not None else InfrastructureProbe(configuration)
+    ai_node_model = (
+        configuration.ai_node_model if configuration.planning_external_processing_allowed else None
+    )
     if runtime_kernel is not None:
         kernel = runtime_kernel
     elif (
         configuration.report_nodes_enabled
         or configuration.python_nodes_enabled
         or configuration.connectors_enabled
+        or ai_node_model is not None
     ):
         from conceptflowai.nodes.registry import installed_kernel
 
@@ -209,6 +213,7 @@ def create_app(
             if configuration.python_nodes_enabled
             else None,
             include_reports=configuration.report_nodes_enabled,
+            ai_node_model=ai_node_model,
             python_policy_version=configuration.sandbox_policy_version,
             connector_broker_digest=configuration.connector_broker_digest
             if configuration.connectors_enabled
@@ -841,9 +846,7 @@ def create_app(
         return Capabilities(
             deployment_profile=deployment_profile,
             graph_schema_versions=["1.0"],
-            executable_node_types=sorted({key[0] for key in kernel.installed_implementations()})
-            if configuration.report_nodes_enabled or configuration.python_nodes_enabled
-            else [],
+            executable_node_types=sorted({key[0] for key in kernel.installed_implementations()}),
             expression_operators=[],
             model_providers=[provider.id for provider in configuration.provider_policies()]
             if configuration.report_nodes_enabled or configuration.python_nodes_enabled

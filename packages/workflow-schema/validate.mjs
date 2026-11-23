@@ -72,7 +72,7 @@ const compatible = isSchemaAssignable;
 
 function effectiveManifest(node) {
   const manifest = manifests.get(`${node.type}@${node.type_version}`);
-  if (manifest && ['python.function', 'connector.operation'].includes(node.type)) {
+  if (manifest && ['python.function', 'connector.operation', 'ai.analyze'].includes(node.type)) {
     if (inputSchemaIssues(node.config.input_schema).length || inputSchemaIssues(node.config.output_schema).length) return manifest;
     return {...manifest,
       input_schema: {type: 'object', properties: {value: node.config.input_schema}, required: ['value'], additionalProperties: false},
@@ -342,7 +342,7 @@ export function validateWorkflow(document) {
       if (new Set(outputNames).size !== outputNames.length || outputNames.some(name => node.config.group_by.includes(name))) issues.push(issue('INVALID_NODE_CONFIG', `${path}/config/metrics`, 'Metric output names must be unique and distinct from grouping columns.'));
     }
     if (node.type === 'logic.merge') issues.push(...inputSchemaIssues(node.config.value_schema, `${path}/config/value_schema`));
-    if (validConfig && ['python.function', 'connector.operation'].includes(node.type)) {
+    if (validConfig && ['python.function', 'connector.operation', 'ai.analyze'].includes(node.type)) {
       for (const field of ['input_schema', 'output_schema']) issues.push(...inputSchemaIssues(node.config[field], `${path}/config/${field}`));
       if (node.type === 'connector.operation') {
         const operation = connectorCatalog.operations.find(value => value.operation_id === node.config.operation_id && value.version === 1);

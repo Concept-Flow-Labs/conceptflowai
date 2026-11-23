@@ -715,6 +715,14 @@ def export_package(definition: JsonObject) -> JsonObject:
             "EXPORT_PRIVATE_CODE_UNSUPPORTED",
             "Python source requires a separately reviewed portable-code format before sharing.",
         )
+    if any(
+        isinstance(node, dict) and node.get("type") == "ai.analyze"
+        for node in definition.get("nodes", [])
+    ):
+        raise WorkflowDocumentError(
+            "EXPORT_AI_NODE_UNSUPPORTED",
+            "AI Nodes require a reviewed portable model policy before sharing.",
+        )
     if has_table_filter(definition):
         raise WorkflowDocumentError(
             "EXPORT_FILTER_UNSUPPORTED",

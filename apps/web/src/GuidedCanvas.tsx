@@ -68,7 +68,12 @@ export function GuidedCanvas({
       type: "workflowStep",
       data: {
         ...data,
-        icon: data.type === "connector.operation" ? "API" : "PY",
+        icon:
+          data.type === "connector.operation"
+            ? "API"
+            : data.type === "ai.analyze"
+              ? "AI"
+              : "PY",
         onRemove: disabled ? undefined : () => onRemove(id),
       },
       ariaLabel: data.label,
