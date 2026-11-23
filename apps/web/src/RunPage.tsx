@@ -29,6 +29,7 @@ import { RunDelivery } from "./RunDelivery";
 import { RunConnectorEffects } from "./RunConnectorEffects";
 import { actionInputQuery, actionTestPath } from "./actionRunInput";
 import { workflowPermissions } from "./workflowLifecycle";
+import { RunRecovery } from "./RunRecovery";
 
 export function RunPage() {
   const { runId = "" } = useParams();
@@ -164,9 +165,15 @@ function RunDetails({ runId }: { runId: string }) {
   if (run.error || !run.data)
     return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
   const record = run.data.value;
+  const permissions = workflowPermissions(workspace.role, workflow.data);
   const canTestAction =
+    workspace.id === record.workspace_id && permissions.canEdit;
+  const canResume =
+    record.state === "FAILED" &&
+    functionWorkflow(definition) &&
     workspace.id === record.workspace_id &&
-    workflowPermissions(workspace.role, workflow.data).canEdit;
+    (record.revision ? permissions.canRun : permissions.canEdit) &&
+    !!run.data.etag;
   const workflowUnavailable =
     workflow.error instanceof ApiError && workflow.error.status === 404;
   const metricValues = detail.data?.output?.metrics;
@@ -205,6 +212,16 @@ function RunDetails({ runId }: { runId: string }) {
           : "a saved draft"}
         .
       </PageHeading>
+      {record.resumed_from_run_id && (
+        <p>
+          <Link
+            className="text-link"
+            to={`/app/runs/${record.resumed_from_run_id}`}
+          >
+            View the original failed run
+          </Link>
+        </p>
+      )}
       {definition?.nodes.some(
         (node) => node.type === "connector.operation",
       ) && (
@@ -292,7 +309,7 @@ function RunDetails({ runId }: { runId: string }) {
                 {record.state === "SUCCEEDED"
                   ? "The workflow completed. Your private result is available within its retention period."
                   : record.state === "FAILED"
-                    ? "Review the issue below. Correct the input or workflow, then start a new run."
+                    ? "Review the failure below to decide how to recover."
                     : record.state === "CANCELLED"
                       ? "No further steps will start. Previously completed work stays in the history."
                       : record.state === "CANCEL_REQUESTED"
@@ -323,6 +340,9 @@ function RunDetails({ runId }: { runId: string }) {
               </button>
             )}
           </section>
+          {canResume && run.data.etag && (
+            <RunRecovery run={record} token={run.data.etag} />
+          )}
           {record.state === "SUCCEEDED" &&
             output &&
             artifact.data?.state === "READY" &&
@@ -367,13 +387,17 @@ function RunDetails({ runId }: { runId: string }) {
                     <p>
                       {step.error_code
                         ? filterFailureMessage(step.error_code, selectedCounts)
-                        : step.state === "SKIPPED"
-                          ? "The condition selected another route."
-                          : step.id === filterStep?.id && selectedCounts
-                            ? `${selectedCounts.matched} of ${selectedCounts.input} rows kept; ${selectedCounts.excluded} excluded`
-                            : step.attempts
-                              ? `${step.attempts} ${step.attempts === 1 ? "attempt" : "attempts"}`
-                              : "Waiting for the previous step"}
+                        : step.state === "SUCCEEDED" &&
+                            !step.attempts &&
+                            record.resumed_from_run_id
+                          ? "Completed result reused from the source run."
+                          : step.state === "SKIPPED"
+                            ? "The condition selected another route."
+                            : step.id === filterStep?.id && selectedCounts
+                              ? `${selectedCounts.matched} of ${selectedCounts.input} rows kept; ${selectedCounts.excluded} excluded`
+                              : step.attempts
+                                ? `${step.attempts} ${step.attempts === 1 ? "attempt" : "attempts"}`
+                                : "Waiting for the previous step"}
                     </p>
                     {step.error_details && (
                       <p className="danger-text">
@@ -384,6 +408,11 @@ function RunDetails({ runId }: { runId: string }) {
                       <AttemptHistory
                         runId={runId}
                         step={step}
+                        reused={
+                          step.state === "SUCCEEDED" &&
+                          !step.attempts &&
+                          !!record.resumed_from_run_id
+                        }
                         actionWorkflowId={
                           definition?.nodes.some(
                             (node) =>
@@ -394,12 +423,15 @@ function RunDetails({ runId }: { runId: string }) {
                             : undefined
                         }
                         canTestAction={canTestAction}
-                        showOutput={definition?.nodes.some(
-                          (node) =>
-                            controlNode(node.type) ||
-                            (node.id === step.node_id &&
-                              node.type === "python.function"),
-                        )}
+                        showOutput={
+                          !!record.resumed_from_run_id ||
+                          definition?.nodes.some(
+                            (node) =>
+                              controlNode(node.type) ||
+                              (node.id === step.node_id &&
+                                node.type === "python.function"),
+                          )
+                        }
                       />
                     )}
                   </div>
@@ -536,12 +568,14 @@ function AttemptHistory({
   showOutput,
   actionWorkflowId,
   canTestAction,
+  reused,
 }: {
   runId: string;
   step: Step;
   showOutput?: boolean;
   actionWorkflowId?: string;
   canTestAction: boolean;
+  reused?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const history = useQuery({
@@ -561,7 +595,9 @@ function AttemptHistory({
       className="attempt-history"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>Attempt history ({step.attempts})</summary>
+      <summary>
+        {reused ? "Reused step output" : `Attempt history (${step.attempts})`}
+      </summary>
       {open && (
         <>
           <ErrorNotice
@@ -572,7 +608,7 @@ function AttemptHistory({
             <Loading label="Loading attempts…" />
           ) : history.data ? (
             <>
-              <AttemptHistoryContent value={history.data} />
+              {!reused && <AttemptHistoryContent value={history.data} />}
               {actionWorkflowId &&
                 history.data.history.at(-1)?.input_digest && (
                   <ActionAttemptInput

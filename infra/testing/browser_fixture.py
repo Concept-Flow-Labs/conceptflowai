@@ -38,7 +38,7 @@ SCRIPT = Path(__file__).resolve()
 STATE_ROOT = Path("/tmp").resolve()
 LABEL = "io.conceptflowai.browser-fixture"
 ROLE_LABEL = LABEL + ".role"
-HEAD = "0022_conditional_steps"
+HEAD = "0023_run_resume"
 ORIGIN = "http://localhost:8000"
 ROLES = {
     "DATABASE_URL": "conceptflowai_app",

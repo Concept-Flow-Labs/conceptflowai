@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -172,11 +173,13 @@ def harness(
                 connection.execute(delete(Run).where(Run.initiator_user_id == user_id))
 
 
-def test_failed_action_input_uses_the_original_upstream_output_and_requires_ownership(
+@pytest.mark.parametrize("published", [False, True])
+def test_failed_action_input_and_resume_use_the_original_checkpoint(
     runtime_engine: Engine,
     runtime_database_url: str,
     worker_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
+    published: bool,
 ) -> None:
     monkeypatch.setattr(
         "conceptflowai.runtime.python_policy.require_python_runner", lambda _settings: None
@@ -185,7 +188,7 @@ def test_failed_action_input_uses_the_original_upstream_output_and_requires_owne
     source = "def main(inputs):\n    return inputs\n"
     value_schema = {"type": "number"}
 
-    def action(node_id: str, binding: dict[str, str]) -> dict[str, Any]:
+    def action(node_id: str, binding: dict[str, str], kind: str = "number") -> dict[str, Any]:
         return {
             "id": node_id,
             "type": "python.function",
@@ -195,8 +198,8 @@ def test_failed_action_input_uses_the_original_upstream_output_and_requires_owne
             "config": {
                 "source": source,
                 "approved_source_hash": source_hash(source),
-                "input_schema": value_schema,
-                "output_schema": value_schema,
+                "input_schema": {"type": kind},
+                "output_schema": {"type": kind},
             },
         }
 
@@ -213,11 +216,16 @@ def test_failed_action_input_uses_the_original_upstream_output_and_requires_owne
         nodes=[
             action("first", {"source": "input", "pointer": "/quantity"}),
             action("failed", {"source": "node", "node_id": "first", "pointer": "/value"}),
+            action("identity", {"source": "system", "key": "run_id"}, "string"),
         ],
-        edges=[{"from": "first", "to": "failed", "port": "success"}],
-        outputs={"result": {"source": "node", "node_id": "failed", "pointer": "/value"}},
+        edges=[
+            {"from": "first", "to": "failed", "port": "success"},
+            {"from": "failed", "to": "identity", "port": "success"},
+        ],
+        outputs={"result": {"source": "node", "node_id": "identity", "pointer": "/value"}},
     )
     called = []
+    fail = True
 
     def execute(
         _kernel: ExecutionKernel,
@@ -228,9 +236,9 @@ def test_failed_action_input_uses_the_original_upstream_output_and_requires_owne
         **_options: Any,
     ) -> dict[str, Any]:
         called.append(node_id)
-        if node_id == "failed":
+        if node_id == "failed" and fail:
             raise KernelError("PYTHON_EXECUTION_FAILED")
-        return {"value": inputs["value"] + 10}
+        return {"value": inputs["value"] + 10 if node_id == "first" else inputs["value"]}
 
     worker = RuntimeWorker(
         RuntimeWorkerSettings.model_validate(
@@ -252,18 +260,25 @@ def test_failed_action_input_uses_the_original_upstream_output_and_requires_owne
         )
         assert created.status_code == 201, created.text
         workflow_id = created.json()["workflow"]["id"]
-        preview = client.post(
-            f"/api/v1/workflows/{workflow_id}/preview-run",
-            headers=headers(client, created.headers["etag"], "debug-preview"),
-            json={"inputs": {"quantity": 7.0}},
+        url = f"/api/v1/workflows/{workflow_id}"
+        if published:
+            publication = client.post(
+                url + "/publish", headers=headers(client, created.headers["etag"], "publish")
+            )
+            assert publication.status_code == 201, publication.text
+        accepted = client.post(
+            url + ("/runs" if published else "/preview-run"),
+            headers=headers(client, None if published else created.headers["etag"], "original"),
+            json={"inputs": {"quantity": 7.0}, **({"revision": 1} if published else {})},
         )
-        assert preview.status_code == 202, preview.text
-        run_path = preview.headers["location"]
-        first, failed = client.get(run_path + "/steps").json()
+        assert accepted.status_code == 202, accepted.text
+        run_path = accepted.headers["location"]
+        first, failed, _last = client.get(run_path + "/steps").json()
         action_path = f"{run_path}/steps/{failed['id']}/action-input"
         assert client.get(action_path).status_code == 404
         assert worker.run_once() and worker.run_once()
-        assert client.get(run_path).json()["state"] == "FAILED"
+        original = client.get(run_path)
+        assert original.json()["state"] == "FAILED"
         captured = client.get(action_path)
         assert captured.status_code == 200, captured.text
         assert captured.headers["cache-control"] == "no-store"
@@ -280,12 +295,56 @@ def test_failed_action_input_uses_the_original_upstream_output_and_requires_owne
             denied = outsider.get(action_path)
             assert denied.status_code == 404
             assert denied.json()["error"]["code"] == "RUN_NOT_FOUND"
+            forbidden = outsider.post(
+                run_path + "/resume", headers=headers(outsider, '"1"', "resume")
+            )
+            assert forbidden.status_code == 404
         with monkeypatch.context() as changed_resolver:
             changed_resolver.setattr(kernel, "resolve_node_inputs", lambda *_: {"value": 18.0})
             unavailable = client.get(action_path)
         assert unavailable.status_code == 404
         assert unavailable.json()["error"]["code"] == "ACTION_INPUT_UNAVAILABLE"
         assert called == ["first", "failed"]
+
+        assert (
+            client.post(run_path + "/resume", headers=headers(client, '"1"', "resume")).status_code
+            == 409
+        )
+        token = original.headers["etag"]
+        assert (
+            client.post(
+                run_path + "/resume", headers=headers(client, token, "original")
+            ).status_code
+            == 409
+        )
+        commands = [headers(client, token, key) for key in ("resume", "another-tab")]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(
+                pool.map(
+                    lambda command: client.post(run_path + "/resume", headers=command), commands
+                )
+            )
+        resumed, duplicate = responses
+        assert resumed.status_code == duplicate.status_code == 202, resumed.text
+        assert resumed.json()["id"] == duplicate.json()["id"]
+        assert resumed.json()["resumed_from_run_id"] == original.json()["id"]
+        assert resumed.json()["execution_hash"] == original.json()["execution_hash"]
+        assert resumed.json()["revision"] == int(published)
+        assert resumed.json()["inputs"] == original.json()["inputs"]
+        child_path = resumed.headers["location"]
+        checkpoint = client.get(child_path + "/steps").json()
+        assert [(step["state"], step["attempts"]) for step in checkpoint] == [
+            ("SUCCEEDED", 0),
+            ("READY", 0),
+            ("PENDING", 0),
+        ]
+        fail = False
+        assert worker.run_once() and worker.run_once() and not worker.run_once()
+        continued = client.get(child_path).json()
+        assert continued["state"] == "SUCCEEDED"
+        assert continued["outputs"] == {"result": original.json()["id"]}
+        assert client.get(run_path).json() == original.json()
+        assert called == ["first", "failed", "failed", "identity"]
 
 
 def test_atomic_acceptance_pins_idempotency_private_inspection_and_completion(

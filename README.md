@@ -97,6 +97,7 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | Filter rows, calculate totals or work with Excel worksheets | [Data and calculations](docs/workflows.md#calculations-and-data-rules) · [Filters](docs/workflows.md#filter-report-rows) |
 | Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#generate-a-function-with-ai) |
 | Inspect the JSON a Python Action received and reuse it in an isolated test | [Debug an Action from a run](docs/workflows.md#debug-an-action-from-a-run) |
+| Continue a failed JSON workflow from its saved checkpoint | [Resume a failed workflow](docs/workflows.md#resume-a-failed-workflow) |
 | Run on a schedule or from an authenticated webhook | [Schedules with file inputs](docs/workflows.md#set-up-recurring-reports) · [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
 | Connect to a database, API or outgoing webhook | [Connector catalog and permissions](docs/connectors.md) |
 | Import mailbox attachments | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) |

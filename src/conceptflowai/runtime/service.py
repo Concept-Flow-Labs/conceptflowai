@@ -137,7 +137,11 @@ class RunService:
             return None
         try:
             resolved = self.kernel.resolve_node_inputs(
-                context.definition, context.node_id, context.inputs, context.prior_outputs, run_id
+                context.definition,
+                context.node_id,
+                context.inputs,
+                context.prior_outputs,
+                context.binding_run_id,
             )
         except KernelError:
             return None
@@ -160,6 +164,35 @@ class RunService:
             request.revision,
             key,
             command_hash(request.model_dump(mode="json")),
+            prepare,
+        )
+
+    def resume(self, user_id: UUID, run_id: UUID, version: int, key: str) -> RunRecord:
+        def prepare(source: RunRecord) -> tuple[RevisionRecord, PreparedRun]:
+            types = {node["type"] for node in source.definition["nodes"]}
+            if not types <= JSON_NODE_TYPES | CONTROL_TYPES:
+                raise KernelError("RUN_RESUME_PROFILE_UNSUPPORTED")
+            revision = RevisionRecord(
+                id=source.id,
+                workflow_id=source.workflow_id,
+                workspace_id=source.workspace_id,
+                revision=source.definition["revision"],
+                definition=source.definition,
+                definition_hash=source.definition_hash,
+                execution_hash=source.execution_hash,
+                pinned_dependencies=source.pinned_dependencies,
+                publisher_user_id=source.initiator_user_id,
+                source_draft_edit_token="",
+                created_at=source.created_at,
+            )
+            return revision, self._prepare(revision, source.inputs)
+
+        return self.repository.resume(
+            user_id,
+            run_id,
+            version,
+            key,
+            command_hash({"resume": str(run_id), "version": version}),
             prepare,
         )
 

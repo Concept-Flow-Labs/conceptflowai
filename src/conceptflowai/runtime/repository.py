@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, load_only
 from conceptflowai.artifacts.models import Artifact
 from conceptflowai.db import RuntimeRoleError, transaction, verify_runtime_role
 from conceptflowai.operations.lifecycle import workspace_active
-from conceptflowai.runtime.kernel import next_node
+from conceptflowai.runtime.kernel import KernelError, next_node
 from conceptflowai.runtime.models import (
     ArtifactReference,
     Run,
@@ -105,6 +105,8 @@ class RunRecord:
     started_at: datetime | None
     finished_at: datetime | None
     connector_snapshots: list[JsonObject] = field(default_factory=list, repr=False)
+    resumed_from_run_id: UUID | None = None
+    binding_run_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,14 @@ class StepRecord:
     started_at: datetime | None
     finished_at: datetime | None
     error_details: JsonObject | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class ResumeCheckpoint:
+    source_id: UUID
+    binding_run_id: UUID
+    next_node_id: str
+    retained_steps: dict[str, StepRecord] = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -154,6 +164,7 @@ class ActionInputContext:
     inputs: JsonObject = field(repr=False)
     prior_outputs: dict[str, JsonObject] = field(repr=False)
     input_digest: str
+    binding_run_id: UUID
 
 
 @dataclass(frozen=True)
@@ -277,6 +288,7 @@ def admit_prepared_run(
     *,
     run_id: UUID | None = None,
     preview: bool = False,
+    checkpoint: ResumeCheckpoint | None = None,
 ) -> RunRecord:
     """Admit inside the caller's transaction and held workspace admission lock.
 
@@ -374,6 +386,8 @@ def admit_prepared_run(
         workflow_id=workflow_id,
         revision=0 if preview else revision,
         initiator_user_id=user_id,
+        resumed_from_run_id=checkpoint.source_id if checkpoint else None,
+        binding_run_id=checkpoint.binding_run_id if checkpoint else None,
         definition=copy.deepcopy(published.definition),
         definition_hash=published.definition_hash,
         execution_hash=published.execution_hash,
@@ -391,25 +405,31 @@ def admit_prepared_run(
     )
     session.add(row)
     session.flush()
+    first_node_id = checkpoint.next_node_id if checkpoint else ids[0]
     for ordinal, node_id in enumerate(ids):
         timeout = prepared.step_timeout_seconds.get(node_id, 60)
         if not 1 <= timeout <= 1800:
             raise ValueError("Use bounded node timeout")
+        retained = checkpoint.retained_steps.get(node_id) if checkpoint else None
+        state = retained.state if retained else "READY" if node_id == first_node_id else "PENDING"
         step = RunStep(
             id=uuid4(),
             workspace_id=row.workspace_id,
             run_id=row.id,
             node_id=node_id,
             ordinal=ordinal,
-            state="READY" if ordinal == 0 else "PENDING",
+            state=state,
             timeout_seconds=timeout,
             attempts=0,
             wake_version=1,
             available_at=now,
+            output=copy.deepcopy(retained.output) if retained else None,
+            started_at=retained.started_at if retained else None,
+            finished_at=retained.finished_at if retained else None,
         )
         session.add(step)
         session.flush()
-        if ordinal == 0:
+        if state == "READY":
             _wake(session, row, step)
     for artifact in artifacts:
         session.add(
@@ -430,8 +450,64 @@ def admit_prepared_run(
         if artifact.state != "READY" or artifact.expires_at <= _now(session):
             raise RuntimeInputError
     _event(session, row, "run.accepted")
+    if checkpoint is not None:
+        _event(session, row, "run.resumed")
     session.flush()
     return _run(row)
+
+
+def _resume_checkpoint(session: Session, source: Run) -> ResumeCheckpoint:
+    if source.error_code == "CONNECTOR_OUTCOME_UNKNOWN":
+        raise KernelError("RUN_RESUME_WRITE_REQUIRES_REVIEW")
+    steps = {
+        step.node_id: step
+        for step in session.scalars(select(RunStep).where(RunStep.run_id == source.id))
+    }
+    nodes = {node["id"]: node for node in source.definition["nodes"]}
+    if steps.keys() != nodes.keys():
+        raise KernelError("RUN_RESUME_CHECKPOINT_UNAVAILABLE")
+    current: str | None = source.definition["entry_node_id"]
+    completed = set()
+    # The executed route depends on committed decision outputs, not on ordinal order.
+    while current is not None and steps[current].state == "SUCCEEDED":
+        output = steps[current].output
+        if output is None or current in completed:
+            raise KernelError("RUN_RESUME_CHECKPOINT_UNAVAILABLE")
+        completed.add(current)
+        current = next_node(source.definition, current, output)
+    if (
+        current is None
+        or steps[current].state != "FAILED"
+        or completed != {key for key, step in steps.items() if step.state == "SUCCEEDED"}
+    ):
+        raise KernelError("RUN_RESUME_CHECKPOINT_UNAVAILABLE")
+    if source.connector_snapshots:
+        from conceptflowai.connectors.catalog import get_operation
+        from conceptflowai.connectors.models import ConnectorEffect
+
+        node = nodes[current]
+        if (
+            node["type"] == "connector.operation"
+            and get_operation(node["config"]["operation_id"]).effect == "write"
+        ):
+            raise KernelError("RUN_RESUME_WRITE_REQUIRES_REVIEW")
+        for node_id, effect_state in session.execute(
+            select(ConnectorEffect.node_id, ConnectorEffect.state).where(
+                ConnectorEffect.run_id == source.id, ConnectorEffect.effect_kind == "write"
+            )
+        ):
+            if effect_state != "SUCCEEDED" or node_id not in completed:
+                raise KernelError("RUN_RESUME_WRITE_REQUIRES_REVIEW")
+    return ResumeCheckpoint(
+        source.id,
+        source.binding_run_id or source.id,
+        current,
+        {
+            node_id: _step(step)
+            for node_id, step in steps.items()
+            if step.state in {"SUCCEEDED", "SKIPPED"}
+        },
+    )
 
 
 class RunRepository:
@@ -506,6 +582,57 @@ class RunRepository:
     def get(self, user_id: UUID, run_id: UUID) -> RunRecord:
         with self._transaction(user_id) as session:
             return _run(self._owned(session, user_id, run_id))
+
+    def resume(
+        self,
+        user_id: UUID,
+        run_id: UUID,
+        expected_version: int,
+        key: str,
+        request_hash: str,
+        prepare: Callable[[RunRecord], tuple[RevisionRecord, PreparedRun]],
+    ) -> RunRecord:
+        with self._transaction(user_id) as session:
+            source = self._owned(session, user_id, run_id)
+            role = _role(session, user_id, source.workspace_id, start=True)
+            if source.revision == 0 and role not in {"owner", "admin", "builder"}:
+                raise RuntimePermissionError
+            if source.state != "FAILED" or source.state_version != expected_version:
+                raise RuntimeConflictError
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:workspace, 0))"),
+                {"workspace": str(source.workspace_id)},
+            )
+            existing = session.scalar(
+                select(Run).where(
+                    Run.workflow_id == source.workflow_id,
+                    Run.initiator_user_id == user_id,
+                    Run.idempotency_key == key,
+                )
+            )
+            if existing is not None:
+                if existing.request_hash != request_hash or existing.resumed_from_run_id != run_id:
+                    raise RuntimeIdempotencyConflict
+                return _run(existing)
+            continuation = session.scalar(
+                select(Run).where(
+                    Run.resumed_from_run_id == run_id, Run.initiator_user_id == user_id
+                )
+            )
+            if continuation is not None:
+                return _run(continuation)
+            require_active_workflow(session, source.workflow_id, source.workspace_id)
+            revision, prepared = prepare(_run(source))
+            return admit_prepared_run(
+                session,
+                user_id,
+                revision,
+                prepared,
+                key,
+                request_hash,
+                preview=source.revision == 0,
+                checkpoint=_resume_checkpoint(session, source),
+            )
 
     def preview(
         self,
@@ -644,7 +771,13 @@ class RunRepository:
                 if output is not None:
                     prior[producer] = output
             return ActionInputContext(
-                run.workflow_id, step.node_id, run.definition, run.inputs, prior, digest
+                run.workflow_id,
+                step.node_id,
+                run.definition,
+                run.inputs,
+                prior,
+                digest,
+                run.binding_run_id or run.id,
             )
 
     def events(

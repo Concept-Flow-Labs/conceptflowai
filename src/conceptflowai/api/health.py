@@ -13,7 +13,7 @@ from conceptflowai.config import Settings
 
 type DependencyName = Literal["database", "redis", "queue", "object_store"]
 type DependencyStatus = Literal["ok", "unavailable"]
-REQUIRED_SCHEMA_REVISION = "0022_conditional_steps"
+REQUIRED_SCHEMA_REVISION = "0023_run_resume"
 
 
 class Readiness(BaseModel):

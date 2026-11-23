@@ -421,6 +421,12 @@ const fallbackMessages: Record<string, string> = {
   DRAFT_CONFLICT:
     "This workflow changed in another session. Reload the saved draft before editing again.",
   RUN_STATE_CONFLICT: "The run changed. Refresh its status and try again.",
+  RUN_RESUME_PROFILE_UNSUPPORTED:
+    "Recovery is available for failed JSON workflows.",
+  RUN_RESUME_CHECKPOINT_UNAVAILABLE:
+    "This run has no complete checkpoint for continuing from a failed step.",
+  RUN_RESUME_WRITE_REQUIRES_REVIEW:
+    "Check the connector write and its recorded outcome in the source run before starting new work.",
   WORKFLOW_NOT_PUBLISHABLE:
     "Resolve the highlighted workflow settings before publishing.",
   ARTIFACT_NOT_READY:

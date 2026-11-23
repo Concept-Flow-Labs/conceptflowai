@@ -360,9 +360,9 @@ def prepare_connector_step(
         )
         if s.output is not None
     }
-    arguments = kernel.resolve_node_inputs(run.definition, step.node_id, run.inputs, prior, run.id)[
-        "value"
-    ]
+    arguments = kernel.resolve_node_inputs(
+        run.definition, step.node_id, run.inputs, prior, run.binding_run_id or run.id
+    )["value"]
     if not isinstance(arguments, dict):
         raise ConnectorRepositoryError("CONNECTOR_INPUT_INVALID")
     validate_arguments(operation.operation_id, arguments, connection)

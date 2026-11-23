@@ -56,6 +56,7 @@ def test_selected_route_is_merged_and_continues(
     if not multi:
         binary_document(document)
     sent: list[tuple[str, str]] = []
+    fail_continuation = False
 
     class Model:
         def generate(self, request: ModelRequest, *, cancelled: CancelCheck | None) -> ModelReply:
@@ -69,6 +70,8 @@ def test_selected_route_is_merged_and_continues(
                 value = f"matched:{value}"
             elif instruction == "Describe the main finding.":
                 value = f"processed:{value}"
+            elif instruction == "Finish the workflow." and fail_continuation:
+                value = 42
             return ModelReply(json.dumps({"value": value}), Usage(), model)
 
     monkeypatch.setattr("conceptflowai.runtime.ai.inference_model", lambda _key: Model())
@@ -144,5 +147,38 @@ def test_selected_route_is_merged_and_continues(
                         == output
                     )
                 assert sent[-1] == ("Finish the workflow.", result)
+
+            fail_continuation = True
+            accepted = client.post(
+                url + "/runs",
+                headers=headers(client, key="merge-failed"),
+                json={"revision": 1, "inputs": {"text": "match"}},
+            )
+            assert accepted.status_code == 202, accepted.text
+            for _ in range(len(document["nodes"]) - 2):
+                assert worker.run_once()
+            assert not worker.run_once()
+            source_url = accepted.headers["location"]
+            failed = client.get(source_url)
+            assert failed.json()["state"] == "FAILED"
+            resumed = client.post(
+                source_url + "/resume",
+                headers=headers(client, failed.headers["etag"], "merge-resume"),
+            )
+            assert resumed.status_code == 202, resumed.text
+            resumed_url = resumed.headers["location"]
+            steps = {step["node_id"]: step for step in client.get(resumed_url + "/steps").json()}
+            for node_id in ("condition", "matched", "merge"):
+                assert steps[node_id]["state"] == "SUCCEEDED"
+                assert steps[node_id]["attempts"] == 0
+            assert {node_id for node_id in steps if steps[node_id]["state"] == "SKIPPED"} == {
+                "unmatched",
+                "followup",
+            }
+            fail_continuation = False
+            sent.clear()
+            assert worker.run_once() and not worker.run_once()
+            assert client.get(resumed_url).json()["outputs"] == {"result": "matched:match"}
+            assert sent == [("Finish the workflow.", "matched:match")]
     finally:
         worker_engine.dispose()

@@ -36,6 +36,7 @@ class RunView(RunSummary):
     inputs: dict[str, Any]
     outputs: dict[str, Any] | None
     presentation: dict[str, Any]
+    resumed_from_run_id: UUID | None = None
 
 
 class StepView(BaseModel):
@@ -117,6 +118,7 @@ def view(record: RunRecord) -> RunView:
         inputs=record.inputs,
         outputs=record.outputs,
         presentation=presentation,
+        resumed_from_run_id=record.resumed_from_run_id,
     )
 
 
@@ -340,6 +342,32 @@ def run_router(service: RunService, security: SessionSecurity) -> APIRouter:
             }
             for event in service.repository.events(user.user_id, run_id, after, limit)
         ]
+
+    @router.post(
+        "/runs/{run_id}/resume",
+        response_model=RunView,
+        status_code=202,
+        openapi_extra={
+            "parameters": mutation_headers
+            + [
+                {"name": name, "in": "header", "required": True, "schema": {"type": "string"}}
+                for name in ("Idempotency-Key", "If-Match")
+            ]
+        },
+    )
+    def resume(
+        request: Request,
+        response: Response,
+        run_id: UUID,
+        user: Annotated[Principal, Depends(principal)],
+    ) -> RunView:
+        security.check_csrf(request, user)
+        record = service.resume(
+            user.user_id, run_id, state_version(request), idempotency_key(request)
+        )
+        response.headers["Location"] = f"/api/v1/runs/{record.id}"
+        response.headers["ETag"] = f'"{record.state_version}"'
+        return view(record)
 
     @router.post(
         "/runs/{run_id}/cancel",

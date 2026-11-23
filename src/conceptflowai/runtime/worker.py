@@ -444,8 +444,9 @@ class RuntimeWorker:
                 run.definition, run.definition_hash, run.execution_hash, run.pinned_dependencies
             )
             inputs = self.kernel.validate_inputs(run.definition, run.inputs)
+            binding_run_id = run.binding_run_id or run.id
             resolved = self.kernel.resolve_node_inputs(
-                run.definition, step.node_id, inputs, claim.prior_outputs, run.id
+                run.definition, step.node_id, inputs, claim.prior_outputs, binding_run_id
             )
             if not self.jobs.mark_started(step.id, claim.lease_token, canonical_hash(resolved)):
                 return True
@@ -479,7 +480,9 @@ class RuntimeWorker:
             if next_node(run.definition, step.node_id, output) is None:
                 outputs = dict(claim.prior_outputs)
                 outputs[step.node_id] = output
-                run_outputs = self.kernel.resolve_outputs(run.definition, inputs, outputs, run.id)
+                run_outputs = self.kernel.resolve_outputs(
+                    run.definition, inputs, outputs, binding_run_id
+                )
             completion_options: dict[str, Any] = {}
             if broker is not None:
                 generated = getattr(broker, "generated_artifact_ids", [])

@@ -360,6 +360,28 @@ run data can reproduce that digest. This applies to successful and failed
 Action attempts that reached input resolution. The test does not resume the
 original run or rerun its connector operations.
 
+## Resume a failed workflow
+
+Open your failed JSON run or draft preview and choose **Resume failed workflow**
+under **Workflow recovery**. This creates a linked continuation with the original
+inputs and saved workflow version. The timeline shows reused results, preserves
+skipped routes, and starts new execution at the first failed step on the selected
+route. **View the original failed run** opens the source timeline and effect
+history. Repeating the request for the same failed run opens its existing
+continuation. If that continuation fails, open it to resume again.
+
+After an external write has succeeded and its step has completed, resume reuses
+the saved result. A write that failed or has an uncertain outcome requires you
+to check the destination and review the original effect before starting new work.
+Any later write still requires its own approval. Resume rechecks permissions,
+account grants, and the original node implementations. When a change to inputs,
+code, or an installed implementation requires a different snapshot, use a new
+validated run. File-report recovery uses new validated input and a new run.
+
+Operators can use `POST /api/v1/runs/{run_id}/resume` with the source run’s exact
+`If-Match` ETag, an `Idempotency-Key`, and the usual session and CSRF headers.
+The response identifies the continuation in `Location`.
+
 ## Calculations and data rules
 
 For a file workflow, **Calculate metrics** accepts the table from **Read CSV**,

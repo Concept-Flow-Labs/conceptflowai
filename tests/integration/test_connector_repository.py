@@ -36,10 +36,11 @@ from conceptflowai.db import create_database_engine, transaction
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.operations.models import WorkspaceDeletionJob
 from conceptflowai.operations.purge import PurgeRepository
-from conceptflowai.runtime.kernel import ExecutionKernel
+from conceptflowai.runtime.kernel import ExecutionKernel, KernelError
 from conceptflowai.runtime.models import Run, RunStep, RuntimeWorkspaceCapacity, StepAttempt
-from conceptflowai.runtime.repository import RunRepository, RuntimeJobs
+from conceptflowai.runtime.repository import PreparedRun, RunRecord, RunRepository, RuntimeJobs
 from conceptflowai.runtime.service import RunAdmissionLimits, prepare_run
+from conceptflowai.sandbox import source_hash
 from conceptflowai.tenancy.models import AuthSession, Membership, User, Workspace
 from conceptflowai.tenancy.repository import TenancyRepository
 from conceptflowai.triggers.models import JsonTrigger, JsonTriggerCommand
@@ -604,7 +605,12 @@ def test_denial_wakes_without_attempt_and_cannot_be_approved_later(
 
 
 def published_connector(
-    engine: Engine, actors: Actors, grant: ConnectionRecord, kernel: ExecutionKernel
+    engine: Engine,
+    actors: Actors,
+    grant: ConnectionRecord,
+    kernel: ExecutionKernel,
+    *,
+    with_followup: bool = False,
 ) -> tuple[UUID, RevisionRecord]:
     workflows = WorkflowRepository(engine)
     operation = get_operation("slack.messages.create")
@@ -634,6 +640,45 @@ def published_connector(
             ],
             outputs={"result": {"source": "node", "node_id": "send", "pointer": "/value"}},
         )
+        if with_followup:
+            value["policy"]["max_external_actions"] = 2
+            source = "def main(inputs):\n    return inputs\n"
+            value["nodes"].append(
+                {
+                    "id": "check",
+                    "type": "python.function",
+                    "type_version": "1.0.0",
+                    "label": "Check result",
+                    "config": {
+                        "source": source,
+                        "approved_source_hash": source_hash(source),
+                        "input_schema": {"type": "string"},
+                        "output_schema": {"type": "string"},
+                    },
+                    "inputs": {
+                        "value": {"source": "node", "node_id": "send", "pointer": "/value/ts"}
+                    },
+                }
+            )
+            followup = copy.deepcopy(value["nodes"][0])
+            followup.update(id="notify", label="Notify after the check")
+            followup["inputs"] = {
+                "value": {
+                    "source": "literal",
+                    "value": {
+                        "channel_id": "C12345",
+                        "text": "New action after the check",
+                    },
+                }
+            }
+            value["nodes"].append(followup)
+            value["edges"] = [
+                {"from": "send", "port": "success", "to": "check"},
+                {"from": "check", "port": "success", "to": "notify"},
+            ]
+            value["outputs"] = {
+                "result": {"source": "node", "node_id": "check", "pointer": "/value"}
+            }
         return value
 
     workflow, draft = workflows.create(
@@ -664,9 +709,14 @@ def published_connector(
 
 
 def accepted_connector(
-    engine: Engine, actors: Actors, grant: ConnectionRecord, kernel: ExecutionKernel
+    engine: Engine,
+    actors: Actors,
+    grant: ConnectionRecord,
+    kernel: ExecutionKernel,
+    *,
+    with_followup: bool = False,
 ) -> UUID:
-    workflow, _ = published_connector(engine, actors, grant, kernel)
+    workflow, _ = published_connector(engine, actors, grant, kernel, with_followup=with_followup)
     return (
         RunRepository(engine)
         .accept(
@@ -702,6 +752,97 @@ class FakeProvider:
                 "ignored_private_field": "drop me",
             }
         )
+
+
+@pytest.mark.parametrize("outcome", ["committed", "unknown", "uncommitted"])
+def test_resume_reuses_committed_connector_write_or_blocks_uncertain_write(
+    runtime_engine: Engine,
+    worker_engine: Engine,
+    broker_engine: Engine,
+    actors: Actors,
+    outcome: str,
+) -> None:
+    repo, runs = repository(runtime_engine, actors), RunRepository(runtime_engine)
+    grant = activate(repo, actors, create(repo, actors))
+    kernel = installed_kernel(
+        include_reports=False,
+        connector_broker_digest=implementation_digest(),
+        python_image_digest="sha256:" + "a" * 64,
+    )
+    jobs = RuntimeJobs(worker_engine)
+    jobs.kernel = kernel
+    run_id = accepted_connector(runtime_engine, actors, grant, kernel, with_followup=True)
+    assert jobs.claim("resume-connector-test") is None
+    effect = repo.list_effects(actors.owner, actors.workspace, run_id)[0]
+    repo.decide_effect(
+        actors.owner,
+        actors.workspace,
+        effect.id,
+        approve=True,
+        expected_version=effect.state_version,
+        request_hash=effect.request_hash,
+        idempotency_key=uuid4().hex,
+    )
+    send = jobs.claim("resume-connector-test")
+    assert send is not None and send.step.node_id == "send"
+    assert jobs.mark_started(send.step.id, send.lease_token, "e" * 64)
+    provider = FakeProvider()
+    authority = ConnectorBrokerRepository(broker_engine)
+    if outcome == "unknown":
+        dispatch = uuid4()
+        authority.mark_dispatch(effect.id, send.attempt_id, send.lease_token, dispatch)
+        authority.settle_effect(
+            effect.id,
+            send.attempt_id,
+            send.lease_token,
+            dispatch,
+            "UNKNOWN",
+            error_code="CONNECTOR_OUTCOME_UNKNOWN",
+        )
+        assert jobs.fail(send.step.id, send.lease_token, "CONNECTOR_OUTCOME_UNKNOWN")
+    else:
+        broker = ConnectorBroker(
+            authority,
+            tuple(repo.policies.values()),
+            credentials={"CONNECTOR_TEST_TOKEN": SecretStr("fake-fixture-token-only")},
+            transport=provider,
+        )
+        result = broker.execute(effect.id, send.attempt_id, send.lease_token)
+        if outcome == "uncommitted":
+            assert jobs.fail(send.step.id, send.lease_token, "WORKER_LEASE_EXPIRED")
+        else:
+            assert jobs.finish(send.step.id, send.lease_token, {"value": result})
+            check = jobs.claim("resume-connector-test")
+            assert check is not None and check.step.node_id == "check"
+            assert jobs.fail(check.step.id, check.lease_token, "PYTHON_EXECUTION_FAILED")
+    source = runs.get(actors.owner, run_id)
+    assert source.state == "FAILED"
+    revision = WorkflowRepository(runtime_engine).get_revision(actors.owner, source.workflow_id, 1)
+
+    def prepare(original: RunRecord) -> tuple[RevisionRecord, PreparedRun]:
+        return revision, prepare_run(revision, original.inputs, kernel, RunAdmissionLimits())
+
+    if outcome != "committed":
+        with pytest.raises(KernelError, match="could not execute safely") as trouble:
+            runs.resume(actors.owner, run_id, source.state_version, "resume", "f" * 64, prepare)
+        assert trouble.value.code == "RUN_RESUME_WRITE_REQUIRES_REVIEW"
+        assert jobs.claim("resume-connector-test") is None
+    else:
+        resumed = runs.resume(
+            actors.owner, run_id, source.state_version, "resume", "f" * 64, prepare
+        )
+        assert resumed.resumed_from_run_id == run_id
+        check = jobs.claim("resume-connector-test")
+        assert check is not None and check.step.node_id == "check"
+        assert check.prior_outputs["send"]["value"]["ts"] == "12345.123456"
+        assert repo.list_effects(actors.owner, actors.workspace, resumed.id) == []
+        assert jobs.mark_started(check.step.id, check.lease_token, "e" * 64)
+        assert jobs.finish(check.step.id, check.lease_token, {"value": "checked"})
+        assert jobs.claim("resume-connector-test") is None
+        new_effects = repo.list_effects(actors.owner, actors.workspace, resumed.id)
+        assert len(new_effects) == 1 and new_effects[0].node_id == "notify"
+        assert new_effects[0].state == "WAITING_APPROVAL"
+        assert provider.calls == 1
 
 
 def test_real_runtime_claim_approval_broker_and_success(

@@ -30,6 +30,20 @@ class Run(Base):
         UniqueConstraint(
             "workflow_id", "initiator_user_id", "idempotency_key", name="uq_runs_acceptance"
         ),
+        UniqueConstraint("resumed_from_run_id", name="uq_runs_resume_source"),
+        ForeignKeyConstraint(
+            ["workspace_id", "resumed_from_run_id"],
+            ["runs.workspace_id", "runs.id"],
+            name="fk_runs_resume_source",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        CheckConstraint(
+            "(resumed_from_run_id IS NULL) = (binding_run_id IS NULL) "
+            "AND (resumed_from_run_id IS NULL OR "
+            "(resumed_from_run_id <> id AND binding_run_id <> id))",
+            name="ck_runs_resume_lineage",
+        ),
         ForeignKeyConstraint(
             ["workspace_id", "workflow_id", "published_revision"],
             [
@@ -100,6 +114,8 @@ class Run(Base):
         Integer, Computed("NULLIF(revision, 0)", persisted=True), deferred=True
     )
     initiator_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    resumed_from_run_id: Mapped[UUID | None] = mapped_column(Uuid)
+    binding_run_id: Mapped[UUID | None] = mapped_column(Uuid)
     definition: Mapped[dict[str, Any]] = mapped_column(JSONB)
     inputs: Mapped[dict[str, Any]] = mapped_column(JSONB)
     pinned_dependencies: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
