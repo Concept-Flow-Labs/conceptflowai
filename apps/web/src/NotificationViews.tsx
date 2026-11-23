@@ -10,7 +10,7 @@ import {
 } from "./notifications";
 import { Status, shortDate } from "./ui";
 
-export function NotificationsNav({
+export function NotificationBell({
   workspaceId,
   actorId,
   enabled,
@@ -36,12 +36,14 @@ export function NotificationsNav({
     <NavLink
       to="/app/notifications"
       aria-label={`Notifications, ${countLabel}`}
-      title="Your latest 100 private notices from the last 30 days"
-      className={({ isActive }) => (isActive ? "nav-item active" : "nav-item")}
+      title="Notifications"
+      className="notification-bell"
     >
-      <span aria-hidden="true">!</span>Notifications
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9M10 21h4" />
+      </svg>
       {count !== undefined && count > 0 && (
-        <span className="status status-neutral" aria-hidden="true">
+        <span className="notification-count" aria-hidden="true">
           {count}
         </span>
       )}

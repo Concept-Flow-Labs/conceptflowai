@@ -12,7 +12,7 @@ import {
   unreadNotifications,
   type Notification,
 } from "./notifications";
-import { NotificationRow, NotificationsNav } from "./NotificationViews";
+import { NotificationBell, NotificationRow } from "./NotificationViews";
 import { failureMessage } from "./api";
 
 const id = "73b545b8-0861-4a48-a9d9-d74365ad815c";
@@ -37,8 +37,10 @@ const read: Notification = {
   event_key: "c".repeat(64),
   read_at: "2026-11-19T12:01:00Z",
 };
-function render(node: ReactNode): string {
-  return renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>);
+function render(node: ReactNode, path = "/"): string {
+  return renderToStaticMarkup(
+    <MemoryRouter initialEntries={[path]}>{node}</MemoryRouter>,
+  );
 }
 afterEach(() => vi.unstubAllGlobals());
 
@@ -217,7 +219,7 @@ describe("private inbox presentation", () => {
     expect(html).toContain("Select notice:");
     expect(failureMessage("NOTIFICATION_NOT_FOUND")).toContain("Refresh");
   });
-  it("counts unread only within the scoped recent inbox and hides stale counts when fenced", () => {
+  it("shows an accessible bell linking to the inbox with the scoped unread count", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
@@ -228,37 +230,53 @@ describe("private inbox presentation", () => {
     ]);
     const html = render(
       <QueryClientProvider client={client}>
-        <NotificationsNav
+        <NotificationBell
           workspaceId="workspace"
           actorId="actor"
           enabled={true}
         />
       </QueryClientProvider>,
     );
-    expect(html).toContain("2 unread among recent notices");
-    expect(html).toContain("last 30 days");
-    const other = render(
-      <QueryClientProvider client={client}>
-        <NotificationsNav
-          workspaceId="workspace"
-          actorId="other"
-          enabled={false}
-        />
-      </QueryClientProvider>,
+    expect(html).toContain(
+      'aria-label="Notifications, 2 unread among recent notices"',
     );
-    expect(other).toContain("unread count unavailable");
-    expect(other).not.toContain("2 unread");
-    const fenced = render(
-      <QueryClientProvider client={client}>
-        <NotificationsNav
-          workspaceId="workspace"
-          actorId="actor"
-          enabled={false}
-        />
-      </QueryClientProvider>,
+    expect(html).toContain('href="/app/notifications"');
+    expect(html).toContain('<svg viewBox="0 0 24 24" aria-hidden="true">');
+    expect(html).toContain(
+      '<span class="notification-count" aria-hidden="true">2</span>',
     );
-    expect(fenced).toContain("unread count unavailable");
-    expect(fenced).not.toContain("2 unread");
+    expect(html).not.toContain("aria-current");
     client.clear();
   });
+
+  it.each([
+    { actorId: "actor", enabled: true, count: "0 unread among recent notices" },
+    { actorId: "other", enabled: true, count: "unread count unavailable" },
+    { actorId: "actor", enabled: false, count: "unread count unavailable" },
+  ])(
+    "omits the badge when the count is zero or unavailable (%j)",
+    ({ actorId, enabled, count }) => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+      });
+      client.setQueryData(
+        notificationsQuery("workspace", "actor").queryKey,
+        enabled ? [read] : [first, read],
+      );
+      const html = render(
+        <QueryClientProvider client={client}>
+          <NotificationBell
+            workspaceId="workspace"
+            actorId={actorId}
+            enabled={enabled}
+          />
+        </QueryClientProvider>,
+        "/app/notifications",
+      );
+      expect(html).toContain(`aria-label="Notifications, ${count}"`);
+      expect(html).toContain('aria-current="page"');
+      expect(html).not.toContain("notification-count");
+      client.clear();
+    },
+  );
 });

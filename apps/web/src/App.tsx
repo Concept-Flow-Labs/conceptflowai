@@ -64,7 +64,7 @@ import { planningAvailable } from "./planning";
 import { canViewUsage } from "./usage";
 import { canManageRepeating } from "./scheduling";
 import { canManageConnections } from "./connections";
-import { NotificationsNav } from "./NotificationViews";
+import { NotificationBell } from "./NotificationViews";
 import {
   canReviewWorkspaceDeletion,
   workspaceIsFenced,
@@ -506,11 +506,6 @@ function Shell() {
               }
             }}
           >
-            <NotificationsNav
-              workspaceId={active.id}
-              actorId={session.data.user_id}
-              enabled={!workspaceIsFenced(active.lifecycle_state)}
-            />
             <NavLink
               to="/app/workflows"
               className={({ isActive }) =>
@@ -619,12 +614,19 @@ function Shell() {
               />
               <span>Work, with a clear flow.</span>
             </div>
-            <span className="private-badge">
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4 7V5a4 4 0 0 1 8 0v2M3 7h10v7H3z" />
-              </svg>
-              Private workspace
-            </span>
+            <div className="topbar-actions">
+              <span className="private-badge">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M4 7V5a4 4 0 0 1 8 0v2M3 7h10v7H3z" />
+                </svg>
+                Private workspace
+              </span>
+              <NotificationBell
+                workspaceId={active.id}
+                actorId={session.data.user_id}
+                enabled={!workspaceIsFenced(active.lifecycle_state)}
+              />
+            </div>
           </header>
           <main id="main" tabIndex={-1} className="main-content">
             <ErrorNotice error={logout.error} />

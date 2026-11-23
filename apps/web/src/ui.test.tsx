@@ -122,6 +122,15 @@ describe("workspace sidebar", () => {
     expect(html).toContain("Hide sidebar</button>");
   });
 
+  it("places the notifications bell in the workspace header only", () => {
+    const html = renderWorkspace();
+    const header = html.match(/<header class="topbar">.*?<\/header>/)?.[0];
+    expect(header).toMatch(
+      /class="notification-bell[^" ]*" href="\/app\/notifications"/,
+    );
+    expect(html.match(/href="\/app\/notifications"/g)).toHaveLength(1);
+  });
+
   it("shows a single workspace as text and multiple workspaces in a labeled picker", () => {
     const single = renderSidebar();
     expect(single).toContain("<strong>Local workspace</strong>");
@@ -142,7 +151,6 @@ describe("workspace sidebar", () => {
       "workflows",
       "templates",
       "runs",
-      "notifications",
       "connectors",
       "inputs",
       "schedules",

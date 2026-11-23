@@ -509,8 +509,9 @@ is admission accounting, not a provider invoice. Daily limits use UTC. Review th
 provider policy and current budget before testing live calls; do not reset the
 ledger to bypass a limit.
 
-**Notifications** shows up to 100 of your failure and attention notices from
-the past 30 days. Mark a notice as read to acknowledge it. Open the related
+Select the **Notifications** bell in the upper-right header to open your inbox.
+The badge counts unread notices among the latest 100 from the past 30 days.
+Mark a notice as read to acknowledge it. Open the related
 operation to investigate or resolve it. Feature controls
 and navigation depend on your permissions and the operator's configuration.
 Open **Workspace tools → Workspace deletion** as the owner to review a deletion request.
