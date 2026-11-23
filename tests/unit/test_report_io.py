@@ -248,7 +248,7 @@ def test_rpc_size_bounds_and_database_retry_are_safe(monkeypatch: pytest.MonkeyP
     assert "private" not in str(response)
 
 
-def test_actual_installed_registry_pins_six_node_types_and_both_aggregate_versions() -> None:
+def test_actual_installed_registry_pins_report_nodes_and_conditional_control() -> None:
     entries = registry.installed_kernel().installed_implementations()
     assert {key[0] for key in entries} == {
         "file.read_csv",
@@ -257,10 +257,11 @@ def test_actual_installed_registry_pins_six_node_types_and_both_aggregate_versio
         "table.filter",
         "report.render_pdf",
         "artifact.output",
+        "logic.if",
     }
     assert {key[1] for key in entries if key[0] == "table.aggregate"} == {"1.0.0", "1.1.0"}
     assert {key[1] for key in entries if key[0] == "table.filter"} == {"1.0.0"}
-    assert len({entry.implementation_digest for entry in entries.values()}) == 7
+    assert len({entry.implementation_digest for entry in entries.values()}) == 8
     for entry in entries.values():
         assert len(entry.implementation_digest) == 64 and int(entry.implementation_digest, 16) >= 0
     pdf = entries["report.render_pdf", "1.0.0"]

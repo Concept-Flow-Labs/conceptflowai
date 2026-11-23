@@ -1,4 +1,4 @@
-"""Private acceptance and fenced, transactional linear execution transitions."""
+"""Private acceptance and fenced, transactional execution transitions."""
 
 import copy
 import random
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, load_only
 from conceptflowai.artifacts.models import Artifact
 from conceptflowai.db import RuntimeRoleError, transaction, verify_runtime_role
 from conceptflowai.operations.lifecycle import workspace_active
+from conceptflowai.runtime.kernel import next_node
 from conceptflowai.runtime.models import (
     ArtifactReference,
     Run,
@@ -287,7 +288,7 @@ def admit_prepared_run(
         or len(ids) != len(set(ids))
         or set(ids) != {node["id"] for node in published.definition["nodes"]}
     ):
-        raise ValueError("A bounded linear execution order is required")
+        raise ValueError("A bounded execution order is required")
     from conceptflowai.connectors.repository import capture_bindings
 
     connector_snapshots = capture_bindings(
@@ -1014,9 +1015,14 @@ class RuntimeJobs:
             if fenced is None:
                 return False
             run, step, now = fenced
-            successor = session.scalar(
-                select(RunStep).where(RunStep.run_id == run.id, RunStep.ordinal == step.ordinal + 1)
-            )
+            successor_id = next_node(run.definition, step.node_id, output)
+            successor = None
+            if successor_id is not None:
+                successor = session.scalar(
+                    select(RunStep).where(RunStep.run_id == run.id, RunStep.node_id == successor_id)
+                )
+                if successor is None or successor.state != "PENDING":
+                    raise RuntimeConflictError
             if successor is None and run_outputs is None:
                 raise ValueError("Final completion requires resolved workflow outputs")
             attempt = _attempt_row(session, step)
@@ -1039,9 +1045,30 @@ class RuntimeJobs:
             _consume_scheduled_input(session, run, step, attempt, now)
             run.state_version += 1
             _event(session, run, "step.succeeded", step)
+            edges = run.definition["edges"]
+            bypassed = [
+                edge["to"]
+                for edge in edges
+                if edge["from"] == step.node_id and edge["to"] != successor_id
+            ]
+            if bypassed:
+                skipped: set[str] = set()
+                while bypassed:
+                    node_id = bypassed.pop()
+                    if node_id not in skipped:
+                        skipped.add(node_id)
+                        bypassed.extend(edge["to"] for edge in edges if edge["from"] == node_id)
+                for other in session.scalars(
+                    select(RunStep)
+                    .where(RunStep.run_id == run.id, RunStep.node_id.in_(skipped))
+                    .order_by(RunStep.ordinal)
+                ):
+                    if other.state != "PENDING":
+                        raise RuntimeConflictError
+                    other.state = "SKIPPED"
+                    other.finished_at = now
+                    _event(session, run, "step.skipped", other)
             if successor is not None:
-                if successor.state != "PENDING":
-                    raise RuntimeConflictError
                 successor.state = "READY"
                 successor.available_at = now
                 _wake(session, run, successor)

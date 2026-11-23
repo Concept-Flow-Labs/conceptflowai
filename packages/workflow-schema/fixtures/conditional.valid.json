@@ -1,0 +1,176 @@
+{
+  "graph_schema_version": "1.0",
+  "workflow_id": "wf_conditional",
+  "revision": 0,
+  "name": "Conditional workflow",
+  "description": "",
+  "entry_node_id": "analyze",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "nodes": [
+    {
+      "id": "analyze",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "AI Node",
+      "inputs": {
+        "value": {
+          "source": "input",
+          "pointer": ""
+        }
+      },
+      "config": {
+        "instructions": "Summarize the input in one sentence.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "condition",
+      "type": "logic.if",
+      "type_version": "1.0.0",
+      "label": "Conditional Node",
+      "inputs": {},
+      "config": {
+        "condition": {
+          "op": "eq",
+          "left": {
+            "source": "node",
+            "node_id": "analyze",
+            "pointer": "/value"
+          },
+          "right": {
+            "source": "literal",
+            "value": "match"
+          }
+        }
+      }
+    },
+    {
+      "id": "matched",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "Matched step",
+      "inputs": {
+        "value": {
+          "source": "node",
+          "node_id": "analyze",
+          "pointer": "/value"
+        }
+      },
+      "config": {
+        "instructions": "Extract the main topic.",
+        "input_schema": {
+          "type": "string"
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "unmatched",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "Unmatched step",
+      "inputs": {
+        "value": {
+          "source": "node",
+          "node_id": "analyze",
+          "pointer": "/value"
+        }
+      },
+      "config": {
+        "instructions": "Describe the main finding.",
+        "input_schema": {
+          "type": "string"
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "followup",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "Follow-up step",
+      "inputs": {
+        "value": {
+          "source": "node",
+          "node_id": "unmatched",
+          "pointer": "/value"
+        }
+      },
+      "config": {
+        "instructions": "Describe the main finding.",
+        "input_schema": {
+          "type": "string"
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "analyze",
+      "port": "success",
+      "to": "condition"
+    },
+    {
+      "from": "condition",
+      "port": "true",
+      "to": "matched"
+    },
+    {
+      "from": "condition",
+      "port": "false",
+      "to": "unmatched"
+    },
+    {
+      "from": "unmatched",
+      "port": "success",
+      "to": "followup"
+    }
+  ],
+  "connection_bindings": {},
+  "outputs": {
+    "result": {
+      "source": "node",
+      "node_id": "condition",
+      "pointer": "/selected_port"
+    }
+  },
+  "policy": {
+    "run_timeout_seconds": 1800,
+    "max_parallel_steps": 1,
+    "max_attempts": 1,
+    "max_ai_tokens": 4096,
+    "max_external_actions": 0
+  }
+}

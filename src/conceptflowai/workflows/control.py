@@ -1,4 +1,4 @@
-"""Structured exclusive-branch analysis for the interchange contract, not execution."""
+"""Structured exclusive-branch analysis for workflow validation."""
 
 from __future__ import annotations
 
@@ -156,6 +156,8 @@ def analyze_control(
         for identifier, value in nodes.items():
             if value["type"] != "logic.if":
                 continue
+            if "merge_node_id" not in value["config"]:
+                continue
             merge_id = value["config"].get("merge_node_id")
             path = f"/nodes/{indexes[identifier]}/config/merge_node_id"
             merge = nodes.get(merge_id) if isinstance(merge_id, str) else None
@@ -213,6 +215,16 @@ def analyze_control(
                 )
         for region in regions:
             for arm_nodes in (region.true_nodes, region.false_nodes):
+                if any(
+                    nodes[identifier]["type"] == "logic.if"
+                    and "merge_node_id" not in nodes[identifier]["config"]
+                    for identifier in arm_nodes
+                ):
+                    problem(
+                        "INVALID_BRANCH_SCOPE",
+                        "/edges",
+                        "A branch inside a paired region must merge within that region.",
+                    )
                 for nested in regions:
                     if nested.branch_id in arm_nodes and (
                         nested.merge_id not in arm_nodes
@@ -224,10 +236,6 @@ def analyze_control(
                             "Nested branch regions must close inside their parent arm.",
                         )
     exits = tuple(identifier for identifier, edges in outgoing.items() if not edges)
-    if not issues and len(exits) != 1:
-        problem(
-            "INVALID_BRANCH_SCOPE", "/edges", "The workflow requires one defined completion path."
-        )
     return ControlGraph(
         nodes,
         outgoing,

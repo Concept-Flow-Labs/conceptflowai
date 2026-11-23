@@ -13,6 +13,7 @@ from conceptflowai.runtime.kernel import ExecutionKernel, KernelError
 from conceptflowai.runtime.repository import PreparedRun, RunRecord, RunRepository
 from conceptflowai.workflows.documents import publication_snapshot
 from conceptflowai.workflows.models import WorkflowDraft
+from conceptflowai.workflows.profiles import CONDITIONAL_NODE
 from conceptflowai.workflows.repository import RevisionRecord
 from conceptflowai.workflows.service import command_hash
 from conceptflowai.workflows.validation import JSON_NODE_TYPES, node_manifests
@@ -165,7 +166,7 @@ class RunService:
 
         def prepare(draft: WorkflowDraft) -> tuple[RevisionRecord, PreparedRun]:
             for node in draft.definition["nodes"]:
-                if node["type"] in {"python.function", "ai.analyze"}:
+                if node["type"] in {"python.function", "ai.analyze", CONDITIONAL_NODE}:
                     continue
                 if (
                     node["type"] != "connector.operation"

@@ -73,6 +73,12 @@ Choose **Open graph editor** in the builder to save the draft and configure
 database operations or outgoing webhooks. Each operation uses an approved
 account grant, and writes require approval in the run.
 
+In the graph editor, select **Conditional Node** to choose between two paths in
+a JSON workflow. Set a condition on a workflow input or earlier step output,
+choose **Save condition**, and connect **True** and **False** to their next
+steps. The run follows the matching route and marks the other route as skipped.
+[Configure a Conditional Node](docs/workflows.md#conditional-nodes)
+
 To edit a saved workflow, choose **Edit** on its library card. Saved graph
 workflows open in the graph editor.
 [Working with workflows](docs/workflows.md)
@@ -166,8 +172,8 @@ draft previews. It returns text, with up to 1,024 output tokens per node.
 | **Generate code** reports `PYTHON_GENERATION_INVALID` | Retry **Generate code** on the same Action. If generation still fails, clarify what the Action should receive from the preceding step and what it should return. |
 | AI generation says the planning worker could not verify the request | Retry from the saved draft. If the contributor stack was running while you updated the code, run `./infra/compose/dev.sh restart planning`. If the update includes a database migration, first run `./infra/compose/dev.sh up-python --no-build` to apply it using existing images. |
 
-This release supports single-user local workflows with steps connected in a
-line. We tested reports and isolated Python steps on macOS with CPython 3.13,
+This release supports single-user local workflows, including conditional
+routing in JSON workflows. We tested reports and isolated Python steps on macOS with CPython 3.13,
 3.14 and 3.15, and reports on Linux ARM64 with CPython 3.15.
 [Platform support and upgrading Python](docs/operations/local-release.md#native-wheel-installation)
 

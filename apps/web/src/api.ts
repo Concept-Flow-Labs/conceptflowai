@@ -482,6 +482,12 @@ const fallbackMessages: Record<string, string> = {
     "The calculation produced more grouped rows than its configured limit.",
   OUTPUT_LIMIT_EXCEEDED:
     "The complete result exceeds the supported output size. Narrow the calculation and try again.",
+  CONDITION_VALUE_MISSING:
+    "The condition could not find a required field. Check the selected field and input.",
+  CONDITION_TYPE_MISMATCH:
+    "The condition received incompatible values. Check the comparison type.",
+  CONDITION_NUMBER_INVALID:
+    "Use finite numbers within the supported range in a condition.",
 };
 
 export function failureMessage(code: string): string {

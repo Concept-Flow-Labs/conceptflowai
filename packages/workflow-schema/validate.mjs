@@ -153,7 +153,7 @@ function graphPlan(document, nodes, issues) {
   }
   const branches = new Map();
   for (const node of nodes.values()) {
-    if (node.type !== 'logic.if') continue;
+    if (node.type !== 'logic.if' || !Object.hasOwn(node.config, 'merge_node_id')) continue;
     const mergeId = node.config.merge_node_id, merge = nodes.get(mergeId);
     if (!merge || merge.type !== 'logic.merge' || merge.config.branch_node_id !== node.id) {
       issues.push(issue('INVALID_MERGE', '/nodes', 'Each exclusive condition requires its own paired merge.'));

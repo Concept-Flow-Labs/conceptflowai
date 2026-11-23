@@ -10,6 +10,7 @@ from conceptflowai.nodes import handlers
 from conceptflowai.nodes.pdf import renderer_assets
 from conceptflowai.runtime.kernel import ExecutableNode, ExecutionKernel, KernelError
 from conceptflowai.workflows.documents import InstalledImplementation, canonical_hash
+from conceptflowai.workflows.profiles import CONDITIONAL_NODE
 from conceptflowai.workflows.validation import _contract_path
 
 _SOURCE_MODULES = (
@@ -94,6 +95,12 @@ def _python_handler(*_args: object) -> dict[str, object]:
     raise KernelError("PYTHON_SANDBOX_REQUIRED")
 
 
+def _conditional_handler(
+    inputs: dict[str, object], _config: object, _context: object
+) -> dict[str, object]:
+    return inputs
+
+
 def _configured_entries(
     python_image_digest: str | None,
     include_reports: bool,
@@ -102,6 +109,27 @@ def _configured_entries(
     ai_node_model: str | None = None,
 ) -> dict[tuple[str, str], ExecutableNode]:
     entries = _installed_entries() if include_reports else {}
+    root = Path(__file__).resolve().parents[1]
+    entries[CONDITIONAL_NODE, "1.0.0"] = ExecutableNode(
+        InstalledImplementation(
+            canonical_hash(
+                {
+                    name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+                    for name in (
+                        "nodes/registry.py",
+                        "runtime/kernel.py",
+                        "runtime/repository.py",
+                        "runtime/worker.py",
+                        "workflows/conditions.py",
+                        "workflows/control.py",
+                        "workflows/profiles.py",
+                        "workflows/validation.py",
+                    )
+                }
+            )
+        ),
+        _conditional_handler,
+    )
     if python_image_digest is not None:
         import re
 

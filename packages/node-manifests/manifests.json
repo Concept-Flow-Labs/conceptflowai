@@ -516,9 +516,9 @@
     {
       "type": "logic.if",
       "type_version": "1.0.0",
-      "label": "Choose a branch",
-      "status": "contract_only",
-      "enabled_for_execution": false,
+      "label": "Conditional Node",
+      "status": "implemented",
+      "enabled_for_execution": true,
       "implementation_digest": null,
       "execution_class": "control",
       "side_effect_class": "none",
@@ -549,8 +549,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "condition",
-          "merge_node_id"
+          "condition"
         ],
         "properties": {
           "condition": {
@@ -784,8 +783,8 @@
       ],
       "required_capabilities": [],
       "retry_class": "safe_compute",
-      "default_timeout_seconds": 1,
-      "test_behavior": "contract_only",
+      "default_timeout_seconds": 30,
+      "test_behavior": "pure_only",
       "implementation_digest_source": "server_registry"
     },
     {

@@ -128,7 +128,7 @@ def test_capabilities_advertise_ai_node_only_when_external_processing_is_enabled
         response = client.get("/api/v1/capabilities")
     assert response.status_code == 200
     assert response.json()["executable_node_types"] == (
-        ["ai.analyze"] if external_processing else []
+        ["ai.analyze", "logic.if"] if external_processing else []
     )
     assert model not in response.text
 

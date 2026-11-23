@@ -2,11 +2,33 @@
 
 from typing import Any
 
+from conceptflowai.workflows.control import analyze_control
 from conceptflowai.workflows.validation import (
     AI_NODE_OUTPUT_TOKENS,
     JSON_NODE_TYPES,
     ValidationIssue,
+    node_manifests,
 )
+
+CONDITIONAL_NODE = "logic.if"
+
+
+def conditional_execution(document: dict[str, Any]) -> bool:
+    return any(node["type"] == CONDITIONAL_NODE for node in document["nodes"]) and all(
+        node["type"] in JSON_NODE_TYPES
+        or (node["type"] == CONDITIONAL_NODE and "merge_node_id" not in node["config"])
+        for node in document["nodes"]
+    )
+
+
+def execution_issues(document: dict[str, Any]) -> tuple[ValidationIssue, ...]:
+    if not conditional_execution(document):
+        return linear_execution_issues(document)
+    graph = analyze_control(document, node_manifests())
+    return (
+        *(ValidationIssue(*issue) for issue in graph.issues),
+        *_policy_and_binding_issues(document),
+    )
 
 
 def linear_execution_issues(document: dict[str, Any]) -> tuple[ValidationIssue, ...]:
@@ -63,6 +85,22 @@ def linear_execution_issues(document: dict[str, Any]) -> tuple[ValidationIssue, 
                     "Use a JSON workflow chain or a separate file report.",
                 )
             )
+    for index, node in enumerate(nodes):
+        if node["type"] in {CONDITIONAL_NODE, "logic.merge"}:
+            issues.append(
+                ValidationIssue(
+                    "EXECUTION_PROFILE_UNSUPPORTED",
+                    f"/nodes/{index}",
+                    "Use Conditional Nodes with separate end paths in a JSON workflow.",
+                )
+            )
+    issues.extend(_policy_and_binding_issues(document))
+    return tuple(issues)
+
+
+def _policy_and_binding_issues(document: dict[str, Any]) -> list[ValidationIssue]:
+    nodes = document.get("nodes", [])
+    issues: list[ValidationIssue] = []
     ai_steps = sum(node["type"] == "ai.analyze" for node in nodes)
     if ai_steps and document["policy"]["max_ai_tokens"] < ai_steps * AI_NODE_OUTPUT_TOKENS:
         issues.append(
@@ -73,21 +111,13 @@ def linear_execution_issues(document: dict[str, Any]) -> tuple[ValidationIssue, 
             )
         )
     for index, node in enumerate(nodes):
-        if node["type"] in {"logic.if", "logic.merge"}:
-            issues.append(
-                ValidationIssue(
-                    "EXECUTION_PROFILE_UNSUPPORTED",
-                    f"/nodes/{index}",
-                    "Conditional control flow requires an installed execution profile.",
-                )
-            )
         for name, binding in node["inputs"].items():
             if _unsupported_binding(binding):
                 issues.append(_binding_issue(f"/nodes/{index}/inputs/{name}"))
     for name, binding in document.get("outputs", {}).items():
         if _unsupported_binding(binding):
             issues.append(_binding_issue(f"/outputs/{name}"))
-    return tuple(issues)
+    return issues
 
 
 def _table_filter_issues(

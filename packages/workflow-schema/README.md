@@ -7,14 +7,13 @@ branch, nested branch and rejection fixtures. Contract validity does not grant
 artifact access, install an implementation, publish a revision or authorize a run.
 
 The installed application executes the manual linear CSV/selected XLSX → optional
-typed row filter → exact aggregation → trusted PDF → private download profile. The additive branch
-contracts below describe supported interchange semantics. `logic.if` and
-`logic.merge` remain contract-only, with execution disabled in their manifests.
-The server's installed registry and execution profile remain authoritative; a
-contract-valid advanced graph must not be advertised as executable by itself.
+typed row filter → exact aggregation → trusted PDF → private download profile.
+The JSON execution profile supports terminal routes with `logic.if`.
+Paired `logic.merge` remains available for interchange. Publication and run
+admission check the server's installed registry and execution profile.
 
-The separate linear JSON profile supports typed `python.function` and
-`connector.operation` steps. Connector configuration pins a versioned catalog
+The JSON profile supports typed `python.function`, `ai.analyze`,
+`connector.operation` and `logic.if` steps. Connector configuration pins a versioned catalog
 operation, an account-binding alias and closed argument/result schemas. Arguments
 must prove compatibility with the operation contract; account ownership, active
 grants, deployment readiness and exact write approvals are server checks.
@@ -84,12 +83,16 @@ fallback, and no value is silently coerced.
 
 ## Exclusive conditions and merges
 
-`logic.if` has `config.condition` and a paired `config.merge_node_id`. Its two
-control ports are `true` and `false`, each with exactly one edge. `logic.merge`
-names that condition in `config.branch_node_id`. Both arms must reach their
-paired merge, remain disjoint until it, and may not enter/escape unrelated arms.
-Nested conditions must merge inside their parent arm. General forks, joins,
-cycles and parallel execution are unavailable.
+`logic.if` requires `config.condition` and one edge on each of its `true` and
+`false` ports. Omit `config.merge_node_id` for routes that end independently.
+Required workflow outputs must be available at both endings. See
+`fixtures/conditional.valid.json`.
+
+For interchange with a paired merge, set `config.merge_node_id` and set
+`config.branch_node_id` on the matching `logic.merge`. Both arms must reach
+their paired merge, remain disjoint until it, and stay within their parent
+arms. Nested conditions must merge inside their parent arm. General forks,
+joins, cycles and parallel execution are unavailable.
 
 The condition AST supports:
 

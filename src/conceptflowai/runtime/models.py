@@ -1,4 +1,4 @@
-"""Authoritative linear run state, attempts, wakeups, history and retention pins."""
+"""Authoritative run state, attempts, wakeups, history and retention pins."""
 
 from datetime import datetime
 from typing import Any
@@ -142,7 +142,7 @@ class RunStep(Base):
         CheckConstraint("timeout_seconds BETWEEN 1 AND 1800", name="ck_run_steps_timeout"),
         CheckConstraint(
             "state IN ('PENDING','READY','RUNNING','RETRY_WAIT','WAITING_APPROVAL',"
-            "'SUCCEEDED','FAILED','CANCELLED')",
+            "'SUCCEEDED','FAILED','CANCELLED','SKIPPED')",
             name="ck_run_steps_state",
         ),
         CheckConstraint(

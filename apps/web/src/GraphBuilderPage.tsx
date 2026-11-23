@@ -47,6 +47,10 @@ import {
 import {
   hasFileSteps,
   connectionOperations,
+  commonResultStep,
+  conditionalNodeType,
+  jsonWorkflowNode,
+  previousJsonStep,
   diffGraph,
   editorProjection,
   orderedNodes,
@@ -86,6 +90,7 @@ import {
 } from "./WorkflowCanvasStep";
 import { useCanvasFullscreen } from "./useCanvasFullscreen";
 import { GraphFullscreenTools, type GraphTool } from "./GraphFullscreenTools";
+import { ConditionalNodeEditor } from "./ConditionalNodeEditor";
 
 interface EditableDraft {
   base: WorkflowDefinition;
@@ -100,6 +105,11 @@ const palette: Record<
     name: "AI Node",
     detail: "Analyze input using instructions",
     icon: "AI",
+  },
+  "logic.if": {
+    name: "Conditional Node",
+    detail: "Choose the next step from a condition",
+    icon: "IF",
   },
   "connector.operation": {
     name: "Connection Node",
@@ -146,6 +156,7 @@ const canvasStepTypes = [
   "python.function",
   "connector.operation",
   "ai.analyze",
+  conditionalNodeType,
 ] as const;
 type CanvasStepType = (typeof canvasStepTypes)[number];
 const adapterRequirements =
@@ -249,6 +260,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     );
   }, []);
   const [sourceId, setSourceId] = useState("");
+  const [sourcePort, setSourcePort] = useState("true");
   const [targetId, setTargetId] = useState("");
   const [panel, setPanel] = useState<"canvas" | "steps" | "settings">("canvas");
   const {
@@ -449,14 +461,30 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
       ...node.data,
       icon: palette[node.data.type as InstalledNodeType]?.icon ?? "STEP",
       onRemove: graphLocked ? undefined : () => removeStep(node.id),
-      controls: jsonNode(node.data.type) && editing && (
+      controls: jsonWorkflowNode(node.data.type) && editing && (
         <div
           id={`canvas-controls-${node.id}`}
           className={`graph-node-controls nodrag nopan nowheel${node.data.type === "python.function" ? " graph-python-controls" : ""}`}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
         >
-          {node.data.type === "python.function" ? (
+          {node.data.type === conditionalNodeType ? (
+            <ConditionalNodeEditor
+              key={`${node.id}:${resetVersion}`}
+              node={editing.value.nodes.find((item) => item.id === node.id)!}
+              definition={editing.value}
+              disabled={graphLocked}
+              onSave={(condition) =>
+                commit([
+                  {
+                    op: "update_node_config",
+                    node_id: node.id,
+                    changes: { condition },
+                  },
+                ])
+              }
+            />
+          ) : node.data.type === "python.function" ? (
             <FunctionGeneration
               key={`${node.id}:${resetVersion}`}
               node={editing.value.nodes.find((item) => item.id === node.id)!}
@@ -540,6 +568,12 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   }));
   const canvasEdges: Edge[] = projection.edges.map((edge) => ({
     ...edge,
+    label:
+      edge.port === "true"
+        ? "True"
+        : edge.port === "false"
+          ? "False"
+          : undefined,
     selected: edge.id === selectedEdge,
     markerEnd: { type: MarkerType.ArrowClosed },
     ariaLabel: `Connection from ${editing?.value.nodes.find((node) => node.id === edge.source)?.label ?? edge.source} to ${editing?.value.nodes.find((node) => node.id === edge.target)?.label ?? edge.target}`,
@@ -605,7 +639,11 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     )) {
       const from = next.nodes.find((node) => node.id === edge.from)!;
       const to = next.nodes.find((node) => node.id === edge.to)!;
-      if (schemasCompatible(from.config.output_schema, to.config.input_schema))
+      if (
+        from.type === conditionalNodeType ||
+        to.type === conditionalNodeType ||
+        schemasCompatible(from.config.output_schema, to.config.input_schema)
+      )
         continue;
       if (
         [from, to].some(
@@ -708,7 +746,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     commit([{ op: "set_layout", ui: { ...editing.value.ui, positions } }]);
   }
   function available(type: CanvasStepType) {
-    if (type === "ai.analyze")
+    if (type === conditionalNodeType || type === "ai.analyze")
       return !!capabilities.executable_node_types?.includes(type);
     return (
       !ai.blocker &&
@@ -720,7 +758,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
       !editing ||
       graphLocked ||
       !available(type) ||
-      editing.value.nodes.some((node) => !jsonNode(node.type)) ||
+      editing.value.nodes.some((node) => !jsonWorkflowNode(node.type)) ||
       editing.value.nodes.length >= capabilities.limits.graph_max_nodes
     )
       return;
@@ -735,7 +773,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         ? "Added an Action. Enter its requirements to generate and check its schemas."
         : type === "ai.analyze"
           ? "Added an AI Node. Enter its instructions."
-          : "Added a Connection. Choose the connector to check how it fits.",
+          : type === conditionalNodeType
+            ? "Added a Conditional Node. Save its condition and connect both routes."
+            : "Added a Connection. Choose the connector to check how it fits.",
     );
     focusCanvasControls(id);
   }
@@ -770,7 +810,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         {
           op: "disconnect_control",
           from_node_id: edge.source,
-          port: "success",
+          port: edge.port,
           to_node_id: edge.target,
         },
       ]);
@@ -861,8 +901,22 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     );
   if (!editing || !metadata.data)
     return <Loading label="Opening workflow builder…" />;
-  if (editing.value.ui?.guided_builder === true && canEdit)
+  if (
+    editing.value.ui?.guided_builder === true &&
+    canEdit &&
+    !editing.value.nodes.some((node) => node.type === conditionalNodeType)
+  )
     return <Navigate to={`/app/builder/${workflowId}`} replace />;
+  const conditionalSource = editing.value.nodes.some(
+    (node) => node.id === sourceId && node.type === conditionalNodeType,
+  );
+  const branchEdge = editing.value.edges.find(
+    (edge) =>
+      edge.to === selectedId && (edge.port === "true" || edge.port === "false"),
+  );
+  const branchInput = branchEdge
+    ? previousJsonStep(editing.value, branchEdge.from)
+    : undefined;
   const resultBinding = editing.value.outputs.report;
   const resultId =
     resultBinding?.source === "node" ? resultBinding.node_id : "";
@@ -1022,7 +1076,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         <div className="graph-palette-heading">
           <h2 id="palette-heading">Available steps</h2>
           <p className="field-help">Select a node to add it to the workflow.</p>
-          {editing.value.nodes.some((node) => !jsonNode(node.type)) && (
+          {editing.value.nodes.some((node) => !jsonWorkflowNode(node.type)) && (
             <p className="field-help">
               Use a new workflow to add Action and Connection Nodes.
             </p>
@@ -1037,14 +1091,18 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
               disabled={
                 graphLocked ||
                 !available(type) ||
-                editing.value.nodes.some((node) => !jsonNode(node.type)) ||
+                editing.value.nodes.some(
+                  (node) => !jsonWorkflowNode(node.type),
+                ) ||
                 editing.value.nodes.length >=
                   capabilities.limits.graph_max_nodes
               }
               draggable={
                 !graphLocked &&
                 available(type) &&
-                !editing.value.nodes.some((node) => !jsonNode(node.type))
+                !editing.value.nodes.some(
+                  (node) => !jsonWorkflowNode(node.type),
+                )
               }
               onDragStart={(event) => {
                 event.dataTransfer.setData(
@@ -1265,6 +1323,19 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                       </option>
                     ))}
                   </select>
+                  {conditionalSource && (
+                    <label>
+                      Route
+                      <select
+                        value={sourcePort}
+                        disabled={graphLocked}
+                        onChange={(event) => setSourcePort(event.target.value)}
+                      >
+                        <option value="true">True</option>
+                        <option value="false">False</option>
+                      </select>
+                    </label>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="connect-target">To step</label>
@@ -1288,7 +1359,12 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                   onClick={() =>
                     act(() =>
                       commit(
-                        connectionOperations(editing.value, sourceId, targetId),
+                        connectionOperations(
+                          editing.value,
+                          sourceId,
+                          targetId,
+                          conditionalSource ? sourcePort : undefined,
+                        ),
                       ),
                     )
                   }
@@ -1306,7 +1382,11 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                             (node) => node.id === edge.source,
                           )?.label
                         }{" "}
-                        →{" "}
+                        {edge.port === "true"
+                          ? "→ True →"
+                          : edge.port === "false"
+                            ? "→ False →"
+                            : "→"}{" "}
                         {
                           editing.value.nodes.find(
                             (node) => node.id === edge.target,
@@ -1326,9 +1406,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 </ul>
               )}
               <p className="field-help">
-                Connections set both the control order and the matching data
-                binding. One incoming and outgoing connection per step; no
-                branches or loops.
+                Connect both routes from a Conditional Node. Each route starts
+                with its own step.
               </p>
             </div>
           </section>
@@ -1346,57 +1425,80 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
             <>
               <h2>{selected.label}</h2>
               <p className="graph-node-reference">{selected.type}</p>
-              {jsonNode(selected.type) ? (
+              {jsonWorkflowNode(selected.type) ? (
                 <>
-                  {selected.id === editing.value.entry_node_id && (
-                    <label>
-                      JSON input binding
-                      <select
-                        disabled={graphLocked}
-                        value={
-                          selected.inputs.value?.source === "input"
-                            ? selected.inputs.value.pointer
-                            : ""
-                        }
-                        onChange={(event) =>
-                          act(() =>
-                            commit([
-                              {
-                                op: "set_binding",
-                                node_id: selected.id,
-                                input_name: "value",
-                                binding: {
-                                  source: "input",
-                                  pointer: event.target.value,
+                  {jsonNode(selected.type) &&
+                    (selected.id === editing.value.entry_node_id ||
+                      branchEdge) && (
+                      <label>
+                        JSON input binding
+                        <select
+                          disabled={graphLocked}
+                          value={
+                            selected.inputs.value?.source === "input"
+                              ? selected.inputs.value.pointer
+                              : selected.inputs.value?.source === "node" &&
+                                  selected.inputs.value.node_id ===
+                                    branchInput?.id &&
+                                  selected.inputs.value.pointer === "/value"
+                                ? "previous"
+                                : "current"
+                          }
+                          onChange={(event) =>
+                            act(() =>
+                              commit([
+                                {
+                                  op: "set_binding",
+                                  node_id: selected.id,
+                                  input_name: "value",
+                                  binding:
+                                    event.target.value === "previous" &&
+                                    branchInput
+                                      ? {
+                                          source: "node",
+                                          node_id: branchInput.id,
+                                          pointer: "/value",
+                                        }
+                                      : {
+                                          source: "input",
+                                          pointer: event.target.value,
+                                        },
                                 },
-                              },
-                            ]),
-                          )
-                        }
-                      >
-                        <option value="">Whole workflow input object</option>
-                        {isObject(editing.value.input_schema.properties) &&
-                          Object.keys(editing.value.input_schema.properties)
-                            .filter(
-                              (name) =>
-                                Array.isArray(
-                                  editing.value.input_schema.required,
-                                ) &&
-                                editing.value.input_schema.required.includes(
-                                  name,
-                                ),
+                              ]),
                             )
-                            .map((name) => (
-                              <option
-                                key={name}
-                                value={`/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`}
-                              >
-                                {name}
-                              </option>
-                            ))}
-                      </select>
-                    </label>
-                  )}
+                          }
+                        >
+                          <option value="current" disabled>
+                            Current binding
+                          </option>
+                          {branchInput && (
+                            <option value="previous">
+                              Output from {branchInput.label}
+                            </option>
+                          )}
+                          <option value="">Whole workflow input object</option>
+                          {isObject(editing.value.input_schema.properties) &&
+                            Object.keys(editing.value.input_schema.properties)
+                              .filter(
+                                (name) =>
+                                  Array.isArray(
+                                    editing.value.input_schema.required,
+                                  ) &&
+                                  editing.value.input_schema.required.includes(
+                                    name,
+                                  ),
+                              )
+                              .map((name) => (
+                                <option
+                                  key={name}
+                                  value={`/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`}
+                                >
+                                  {name}
+                                </option>
+                              ))}
+                        </select>
+                      </label>
+                    )}
                   {selected.type !== "python.function" ? (
                     <button
                       type="button"
@@ -1408,7 +1510,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                     >
                       {selected.type === "ai.analyze"
                         ? "Open AI Node on canvas"
-                        : "Open connector on canvas"}
+                        : selected.type === conditionalNodeType
+                          ? "Open Conditional Node on canvas"
+                          : "Open connector on canvas"}
                     </button>
                   ) : (
                     <PythonFunctionEditor
@@ -1611,7 +1715,13 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                               result: {
                                 source: "node",
                                 node_id: event.target.value,
-                                pointer: "/value",
+                                pointer: editing.value.nodes.some(
+                                  (node) =>
+                                    node.id === event.target.value &&
+                                    node.type === conditionalNodeType,
+                                )
+                                  ? "/selected_port"
+                                  : "/value",
                               },
                             }
                           : {},
@@ -1621,11 +1731,13 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 }
               >
                 <option value="">Choose result step</option>
-                {orderedNodes(editing.value).map((node) => (
-                  <option key={node.id} value={node.id}>
-                    {node.label} · {node.id}
-                  </option>
-                ))}
+                {orderedNodes(editing.value)
+                  .filter((node) => commonResultStep(editing.value, node.id))
+                  .map((node) => (
+                    <option key={node.id} value={node.id}>
+                      {node.label} · {node.id}
+                    </option>
+                  ))}
               </select>
               <label htmlFor="result-download-format">Download format</label>
               <select

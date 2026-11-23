@@ -172,7 +172,9 @@ function RunDetails({ runId }: { runId: string }) {
       )
     : [];
   const progress =
-    steps.data?.filter((step) => step.state === "SUCCEEDED").length ?? 0;
+    steps.data?.filter(
+      (step) => step.state === "SUCCEEDED" || step.state === "SKIPPED",
+    ).length ?? 0;
   return (
     <>
       <Link
@@ -355,18 +357,28 @@ function RunDetails({ runId }: { runId: string }) {
                     <p>
                       {step.error_code
                         ? filterFailureMessage(step.error_code, selectedCounts)
-                        : step.id === filterStep?.id && selectedCounts
-                          ? `${selectedCounts.matched} of ${selectedCounts.input} rows kept; ${selectedCounts.excluded} excluded`
-                          : step.attempts
-                            ? `${step.attempts} ${step.attempts === 1 ? "attempt" : "attempts"}`
-                            : "Waiting for the previous step"}
+                        : step.state === "SKIPPED"
+                          ? "The condition selected another route."
+                          : step.id === filterStep?.id && selectedCounts
+                            ? `${selectedCounts.matched} of ${selectedCounts.input} rows kept; ${selectedCounts.excluded} excluded`
+                            : step.attempts
+                              ? `${step.attempts} ${step.attempts === 1 ? "attempt" : "attempts"}`
+                              : "Waiting for the previous step"}
                     </p>
                     {step.error_details && (
                       <p className="danger-text">
                         {errorLocation(step.error_details)}
                       </p>
                     )}
-                    <AttemptHistory runId={runId} step={step} />
+                    {step.state !== "SKIPPED" && (
+                      <AttemptHistory
+                        runId={runId}
+                        step={step}
+                        showOutput={definition?.nodes.some(
+                          (node) => node.type === "logic.if",
+                        )}
+                      />
+                    )}
                   </div>
                   <Status state={step.state} />
                 </li>
@@ -495,7 +507,15 @@ export function FilterResults({
   );
 }
 
-function AttemptHistory({ runId, step }: { runId: string; step: Step }) {
+function AttemptHistory({
+  runId,
+  step,
+  showOutput,
+}: {
+  runId: string;
+  step: Step;
+  showOutput?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const history = useQuery({
     queryKey: ["step-detail", runId, step.id, step.attempts, step.state],
@@ -524,7 +544,16 @@ function AttemptHistory({ runId, step }: { runId: string; step: Step }) {
           {history.isPending ? (
             <Loading label="Loading attempts…" />
           ) : history.data ? (
-            <AttemptHistoryContent value={history.data} />
+            <>
+              <AttemptHistoryContent value={history.data} />
+              {showOutput && history.data.output && (
+                <pre
+                  style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                >
+                  {JSON.stringify(history.data.output, null, 2)}
+                </pre>
+              )}
+            </>
           ) : null}
         </>
       )}

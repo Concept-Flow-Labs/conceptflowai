@@ -470,6 +470,8 @@ export function functionWorkflow(
 ): boolean {
   return (
     !!definition?.nodes.length &&
-    definition.nodes.every((node) => jsonNode(node.type))
+    definition.nodes.every(
+      (node) => jsonNode(node.type) || node.type === "logic.if",
+    )
   );
 }

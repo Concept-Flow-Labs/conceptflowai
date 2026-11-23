@@ -11,6 +11,7 @@ import {
   fileInputName,
   fileInputSchema,
   createNode,
+  conditionalNodeType,
   editorProjection,
   filterConfigValid,
   GraphError,
@@ -19,6 +20,7 @@ import {
   type GraphOperation,
   type InstalledNodeType,
   jsonNode,
+  jsonWorkflowNode,
 } from "./graph";
 
 function exactTableBinding(
@@ -140,15 +142,16 @@ export function removeNodeOperations(
         ui: { ...definition.ui, action_requirements: next },
       });
     }
-    const previous = definition.nodes.find((node) =>
-      definition.edges.some((edge) => edge.from === node.id && edge.to === id),
+    const incoming = definition.edges.find((edge) => edge.to === id);
+    const previous = definition.nodes.find(
+      (node) => node.id === incoming?.from,
     );
     const next = definition.nodes.find((node) =>
       definition.edges.some((edge) => edge.from === id && edge.to === node.id),
     );
     if (next && definition.entry_node_id === id) {
       removal.push({ op: "set_entry_node", node_id: next.id });
-      if (selected.inputs.value?.source === "input")
+      if (jsonNode(next.type) && selected.inputs.value?.source === "input")
         removal.push({
           op: "set_binding",
           node_id: next.id,
@@ -159,6 +162,8 @@ export function removeNodeOperations(
     if (
       previous &&
       next &&
+      jsonNode(previous.type) &&
+      jsonNode(next.type) &&
       schemasCompatible(previous.config.output_schema, next.config.input_schema)
     ) {
       removal.push(
@@ -206,6 +211,14 @@ export function removeNodeOperations(
         alias: selected.config.connection_alias,
       });
     return removal;
+  }
+  if (selected?.type === conditionalNodeType) {
+    const outputs = Object.fromEntries(
+      Object.entries(definition.outputs).filter(
+        ([, binding]) => binding.source !== "node" || binding.node_id !== id,
+      ),
+    );
+    removal.push({ op: "set_outputs", outputs });
   }
   if (selected?.type !== "table.filter") return removal;
   const incoming = definition.edges.filter((edge) => edge.to === id);
@@ -340,8 +353,9 @@ export function addNodeOperations(
   if (type === "table.filter")
     return insertFilterOperations(definition, id, position);
   if (
-    (jsonNode(type) && definition.nodes.some((node) => !jsonNode(node.type))) ||
-    (!jsonNode(type) && definition.nodes.some((node) => jsonNode(node.type)))
+    definition.nodes.some(
+      (node) => jsonWorkflowNode(type) !== jsonWorkflowNode(node.type),
+    )
   )
     throw new GraphError(
       "PYTHON_PROFILE_UNSUPPORTED",
@@ -349,11 +363,33 @@ export function addNodeOperations(
     );
   const step = createNode(type, id);
   const operations: GraphOperation[] = [{ op: "add_node", node: step }];
+  const branching = definition.nodes.some(
+    (node) => node.type === conditionalNodeType,
+  );
+  const previous =
+    !branching && jsonWorkflowNode(type)
+      ? orderedNodes(definition).at(-1)
+      : undefined;
+  if (type === conditionalNodeType) {
+    if (previous)
+      operations.push({
+        op: "connect_control",
+        from_node_id: previous.id,
+        to_node_id: id,
+        port: "success",
+      });
+    if (!Object.keys(definition.outputs).length)
+      operations.push({
+        op: "set_outputs",
+        outputs: {
+          result: { source: "node", node_id: id, pointer: "/selected_port" },
+        },
+      });
+  }
   if (jsonNode(type)) {
     const added = operations[0];
     if (added.op === "add_node") {
       const addedNode = added.node as WorkflowDefinition["nodes"][number];
-      const previous = orderedNodes(definition).at(-1);
       addedNode.inputs = {
         value: previous
           ? { source: "node", node_id: previous.id, pointer: "/value" }
@@ -417,10 +453,13 @@ export function addNodeOperations(
           to_node_id: id,
           port: "success",
         });
-      operations.push({
-        op: "set_outputs",
-        outputs: { result: { source: "node", node_id: id, pointer: "/value" } },
-      });
+      if (!branching)
+        operations.push({
+          op: "set_outputs",
+          outputs: {
+            result: { source: "node", node_id: id, pointer: "/value" },
+          },
+        });
     }
   }
   if (type === "file.read_csv" || type === "file.read_xlsx") {
@@ -459,7 +498,6 @@ export function addNodeOperations(
   const positions = Object.fromEntries(
     editorProjection(definition).nodes.map((node) => [node.id, node.position]),
   );
-  const previous = jsonNode(type) ? orderedNodes(definition).at(-1) : undefined;
   positions[id] =
     position ??
     (previous

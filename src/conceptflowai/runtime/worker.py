@@ -37,7 +37,7 @@ from conceptflowai.runtime.artifact_io import (
     handle_artifact_request,
 )
 from conceptflowai.runtime.context import ArtifactIO
-from conceptflowai.runtime.kernel import ExecutionKernel, KernelError, NodeContext
+from conceptflowai.runtime.kernel import ExecutionKernel, KernelError, NodeContext, next_node
 from conceptflowai.runtime.repository import Claim, RuntimeJobs
 from conceptflowai.runtime.transport import RedisWakeups, TransportError, Wakeup, WakeupTransport
 from conceptflowai.workflows.documents import canonical_hash, canonical_json
@@ -440,7 +440,7 @@ class RuntimeWorker:
         step, run = claim.step, claim.run
         phase = "snapshot"
         try:
-            ordered = self.kernel.verify_snapshot(
+            self.kernel.verify_snapshot(
                 run.definition, run.definition_hash, run.execution_hash, run.pinned_dependencies
             )
             inputs = self.kernel.validate_inputs(run.definition, run.inputs)
@@ -476,7 +476,7 @@ class RuntimeWorker:
                 **execution_options,
             )
             run_outputs = None
-            if step.node_id == ordered[-1]:
+            if next_node(run.definition, step.node_id, output) is None:
                 outputs = dict(claim.prior_outputs)
                 outputs[step.node_id] = output
                 run_outputs = self.kernel.resolve_outputs(run.definition, inputs, outputs, run.id)

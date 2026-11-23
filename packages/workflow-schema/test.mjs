@@ -81,6 +81,14 @@ for (const [label, mutate] of [
 }
 
 const advancedCases = JSON.parse(await readFile(new URL('./fixtures/advanced-cases.json', import.meta.url), 'utf8'));
+test('terminal conditional routes require both ports and an output available on both paths', async () => {
+  const document = JSON.parse(await readFile(new URL('./fixtures/conditional.valid.json', import.meta.url), 'utf8'));
+  assert.deepEqual(validateWorkflow(document), {valid: true, issues: []});
+  document.outputs.result = {source: 'node', node_id: 'matched', pointer: '/value'};
+  assert.ok(validateWorkflow(document).issues.some(issue => issue.code === 'BINDING_NOT_AVAILABLE'));
+  document.edges[2].port = 'true';
+  assert.ok(validateWorkflow(document).issues.some(issue => issue.code === 'INVALID_BRANCH'));
+});
 for (const {name, document, valid, codes} of advancedCases) {
   test(`shared advanced contract: ${name}`, () => {
     const result = validateWorkflow(document);

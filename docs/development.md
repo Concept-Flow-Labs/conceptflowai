@@ -668,8 +668,9 @@ require the session, trusted Origin and CSRF token; independent webhook admissio
 require their bearer token instead; drafts/publication use exact
 ETags and idempotency keys. Published revisions pin installed implementation and
 asset hashes. Exports are unresolved portable definitions and grant no authority.
-The installed runtime is linear, with durable SQL state, bounded retries,
-cancellation and separate private run access. Custom Python is admitted only
+The installed runtime executes one step at a time. A Conditional Node can
+select one continuing route in a JSON workflow. SQL stores the decision and
+skipped steps with the existing run state, retries and cancellation. Custom Python is admitted only
 through the separately configured isolated profile, with one attempt per step.
 For supported bindings, filters and contract fixtures, see the
 [shared workflow schema](../packages/workflow-schema/README.md).
@@ -711,7 +712,7 @@ workspace and logout. It never uses a password grant or fake provider success.
 
 The authoritative JSON Schema, shared fixture and generated TypeScript type are
 in [packages/workflow-schema](../packages/workflow-schema/README.md). Python adds
-linear graph and static binding checks to structural validation. These are
+control graph and static binding checks to structural validation. These are
 definition checks; installed execution availability is reported separately by
 capabilities. To regenerate declarations after a schema change:
 

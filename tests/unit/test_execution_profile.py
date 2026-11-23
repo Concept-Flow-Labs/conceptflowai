@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 
@@ -116,3 +117,23 @@ def test_valid_optional_contract_cannot_bypass_installed_binding_support(
     with pytest.raises(KernelError) as error:
         ExecutionKernel().validate_inputs(definition, {"sales_file": "fixture"})
     assert error.value.code == "NODE_PROFILE_UNSUPPORTED"
+
+
+def test_terminal_branch_checks_workflow_input_and_requires_both_routes() -> None:
+    from conceptflowai.nodes.registry import installed_kernel
+    from conceptflowai.workflows.validation import validate_workflow
+
+    conditional = json.loads(FIXTURE.with_name("conditional.valid.json").read_text())
+    conditional["nodes"][1]["config"]["condition"]["left"] = {"source": "input", "pointer": "/text"}
+    kernel = installed_kernel(include_reports=False, ai_node_model="gpt-test-2026-01-15")
+    assert publication_issues(conditional, kernel.installed_implementations()).valid
+    assert kernel.resolve_node_inputs(conditional, "condition", {"text": "match"}, {}, uuid4()) == {
+        "selected_port": "true"
+    }
+    conditional["outputs"]["result"]["node_id"] = "matched"
+    conditional["outputs"]["result"]["pointer"] = "/value"
+    assert "BINDING_NOT_AVAILABLE" in {
+        issue.code for issue in validate_workflow(conditional).issues
+    }
+    conditional["edges"][2]["port"] = "true"
+    assert "INVALID_BRANCH" in {issue.code for issue in validate_workflow(conditional).issues}

@@ -1,6 +1,7 @@
 """Guided drafts, private preview admission and publication on PostgreSQL."""
 
 import json
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -169,7 +170,8 @@ def test_ai_node_runs_in_draft_preview_and_after_publication(
         with api(runtime_engine, runtime_database_url, runtime_kernel=kernel) as client:
             sign_in(client)
             assert client.get("/api/v1/capabilities").json()["executable_node_types"] == [
-                "ai.analyze"
+                "ai.analyze",
+                "logic.if",
             ]
             destination = workspace(client)
             created = client.post(
@@ -210,3 +212,101 @@ def test_ai_node_runs_in_draft_preview_and_after_publication(
         {"text": "Read this text."},
         "Summary",
     ]
+
+
+def test_conditional_node_runs_only_the_selected_path(
+    runtime_engine: Engine,
+    runtime_database_url: str,
+    admin_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = "gpt-test-2026-01-15"
+    kernel = installed_kernel(include_reports=False, ai_node_model=model)
+    fixture = Path(__file__).parents[2] / "packages/workflow-schema/fixtures/conditional.valid.json"
+    document = json.loads(fixture.read_text())
+    sent: list[str] = []
+
+    class Model:
+        def generate(self, request: ModelRequest, *, cancelled: CancelCheck | None) -> ModelReply:
+            assert cancelled is not None and not cancelled()
+            sent.append(request.instructions.split("\n\n", 1)[-1])
+            value = json.loads(request.messages[0].content)
+            return ModelReply(
+                json.dumps({"value": value.get("text") if isinstance(value, dict) else value}),
+                Usage(),
+                model,
+            )
+
+    monkeypatch.setattr("conceptflowai.runtime.ai.inference_model", lambda _key: Model())
+    worker_engine = create_database_engine(
+        admin_engine.url.set(
+            username="conceptflowai_runtime_worker", password="conceptflowai-runtime-worker-local"
+        ).render_as_string(hide_password=False)
+    )
+    try:
+        worker = RuntimeWorker(
+            RuntimeWorkerSettings.model_validate(
+                {
+                    "runtime_database_url": worker_engine.url.render_as_string(hide_password=False),
+                    "redis_url": "redis://localhost/0",
+                    "ai_node_model": model,
+                    "ai_node_api_key": "synthetic-credential",
+                }
+            ),
+            RuntimeJobs(worker_engine),
+            kernel,
+        )
+        with api(runtime_engine, runtime_database_url, runtime_kernel=kernel) as client:
+            sign_in(client)
+            destination = workspace(client)
+            created = client.post(
+                f"/api/v1/workspaces/{destination}/workflows",
+                headers=headers(client, key="condition-create"),
+                json={"definition": document},
+            )
+            assert created.status_code == 201, created.text
+            url = f"/api/v1/workflows/{created.json()['workflow']['id']}"
+            token = created.headers["etag"]
+            preview = client.post(
+                url + "/preview-run",
+                headers=headers(client, token, "condition-preview"),
+                json={"inputs": {"text": "match"}},
+            )
+            assert preview.status_code == 202, preview.text
+            assert worker.run_once() and worker.run_once() and worker.run_once()
+            assert not worker.run_once()
+            preview_url = preview.headers["location"]
+            assert client.get(preview_url).json()["outputs"] == {"result": "true"}
+            steps = {step["node_id"]: step for step in client.get(preview_url + "/steps").json()}
+            assert steps["matched"]["state"] == "SUCCEEDED"
+            for identifier in ("unmatched", "followup"):
+                assert steps[identifier]["state"] == "SKIPPED"
+                assert steps[identifier]["attempts"] == 0
+            assert sent == ["Summarize the input in one sentence.", "Extract the main topic."]
+            sent.clear()
+            published = client.post(
+                url + "/publish", headers=headers(client, token, "condition-publish")
+            )
+            assert published.status_code == 201, published.text
+            accepted = client.post(
+                url + "/runs",
+                headers=headers(client, key="condition-run"),
+                json={"revision": 1, "inputs": {"text": "other"}},
+            )
+            assert accepted.status_code == 202, accepted.text
+            assert (
+                worker.run_once() and worker.run_once() and worker.run_once() and worker.run_once()
+            )
+            assert not worker.run_once()
+            run_url = accepted.headers["location"]
+            assert client.get(run_url).json()["outputs"] == {"result": "false"}
+            steps = {step["node_id"]: step for step in client.get(run_url + "/steps").json()}
+            assert steps["matched"]["state"] == "SKIPPED" and steps["matched"]["attempts"] == 0
+            assert steps["unmatched"]["state"] == steps["followup"]["state"] == "SUCCEEDED"
+            assert sent == [
+                "Summarize the input in one sentence.",
+                "Describe the main finding.",
+                "Describe the main finding.",
+            ]
+    finally:
+        worker_engine.dispose()

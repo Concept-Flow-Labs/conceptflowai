@@ -1,4 +1,4 @@
-"""Bounded linear node execution independent of queues and database state.
+"""Bounded node execution independent of queues and database state.
 
 Only trusted server code supplies handlers. The default registry is empty; a
 published contract or a request can never install a Python implementation.
@@ -16,6 +16,8 @@ from uuid import UUID
 from jsonschema import Draft202012Validator
 
 from conceptflowai.runtime.context import ArtifactIO
+from conceptflowai.workflows.conditions import MISSING, ConditionError, evaluate_condition
+from conceptflowai.workflows.control import analyze_control
 from conceptflowai.workflows.documents import (
     InstalledImplementation,
     WorkflowDocumentError,
@@ -24,7 +26,7 @@ from conceptflowai.workflows.documents import (
     canonical_hash,
     publication_snapshot,
 )
-from conceptflowai.workflows.profiles import linear_execution_issues
+from conceptflowai.workflows.profiles import CONDITIONAL_NODE, execution_issues
 from conceptflowai.workflows.validation import (
     JSON_NODE_TYPES,
     effective_node_schemas,
@@ -36,6 +38,17 @@ JsonObject = dict[str, Any]
 MAX_INLINE_BYTES = 262_144
 _POINTER = re.compile(r"^(?:/(?:[^~/]|~[01])*)*$")
 _CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+
+
+def next_node(definition: JsonObject, node_id: str, output: JsonObject) -> str | None:
+    edges = [edge for edge in definition["edges"] if edge["from"] == node_id]
+    if not edges:
+        return None
+    port = output.get("selected_port") if len(edges) == 2 else "success"
+    for edge in edges:
+        if edge["port"] == port:
+            return edge["to"]  # type: ignore[no-any-return]
+    raise KernelError("NODE_OUTPUT_INVALID")
 
 
 class KernelError(RuntimeError):
@@ -167,17 +180,9 @@ class ExecutionKernel:
     def _order(definition: JsonObject) -> tuple[str, ...]:
         if not validate_workflow(definition).valid:
             raise KernelError("WORKFLOW_SNAPSHOT_INVALID")
-        if linear_execution_issues(definition):
+        if execution_issues(definition):
             raise KernelError("NODE_PROFILE_UNSUPPORTED")
-        next_nodes = {edge["from"]: edge["to"] for edge in definition["edges"]}
-        current: str | None = definition["entry_node_id"]
-        order: list[str] = []
-        while current is not None:
-            if current in order:
-                raise KernelError("NODE_PROFILE_UNSUPPORTED")
-            order.append(current)
-            current = next_nodes.get(current)
-        return tuple(order)
+        return tuple(analyze_control(definition, node_manifests()).order)
 
     def verify_snapshot(
         self,
@@ -265,6 +270,26 @@ class ExecutionKernel:
         checked = self.validate_inputs(definition, inputs)
         node = self._node(definition, node_id)
         available = set(order[: order.index(node_id)])
+        if node["type"] == CONDITIONAL_NODE:
+
+            def operand(binding: JsonObject) -> Any:
+                reference = {
+                    key: value
+                    for key, value in binding.items()
+                    if key not in {"optional", "default"}
+                }
+                try:
+                    return self._binding(reference, checked, node_outputs, available, run_id)
+                except KernelError as error:
+                    if error.code == "BINDING_UNRESOLVED":
+                        return MISSING
+                    raise
+
+            try:
+                matched = evaluate_condition(node["config"]["condition"], operand)
+            except ConditionError as error:
+                raise KernelError(error.code) from None
+            return {"selected_port": "true" if matched else "false"}
         resolved = {
             name: self._binding(binding, checked, node_outputs, available, run_id)
             for name, binding in node["inputs"].items()
@@ -289,6 +314,9 @@ class ExecutionKernel:
             raise KernelError("NODE_IMPLEMENTATION_UNAVAILABLE")
         manifest = self._manifests[key]
         input_schema, output_schema = effective_node_schemas(node, manifest)
+        if node["type"] == CONDITIONAL_NODE:
+            # The condition is resolved against the run's data before invoking the node.
+            input_schema = output_schema
         if manifest.get("side_effect_class") != "none" or not manifest.get("deterministic"):
             raise KernelError("NODE_PROFILE_UNSUPPORTED")
         checked = self._object(resolved_inputs, "NODE_INPUT_INVALID", input_schema)
@@ -317,12 +345,16 @@ class ExecutionKernel:
         node_outputs: Mapping[str, JsonObject],
         run_id: UUID,
     ) -> JsonObject:
-        order = self._order(definition)
         checked = self.validate_inputs(definition, inputs)
-        if any(node_id not in node_outputs for node_id in order):
-            raise KernelError("BINDING_UNRESOLVED")
+        path: set[str] = set()
+        current: str | None = definition["entry_node_id"]
+        while current is not None:
+            if current not in node_outputs:
+                raise KernelError("BINDING_UNRESOLVED")
+            path.add(current)
+            current = next_node(definition, current, node_outputs[current])
         resolved = {
-            name: self._binding(binding, checked, node_outputs, set(order), run_id)
+            name: self._binding(binding, checked, node_outputs, path, run_id)
             for name, binding in definition["outputs"].items()
         }
         return self._object(resolved, "WORKFLOW_OUTPUT_INVALID")

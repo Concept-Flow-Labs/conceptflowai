@@ -21,7 +21,7 @@ from uuid import UUID
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from conceptflowai.workflows.profiles import linear_execution_issues
+from conceptflowai.workflows.profiles import execution_issues, linear_execution_issues
 from conceptflowai.workflows.validation import (
     MAX_DOCUMENT_BYTES,
     MAX_DOCUMENT_DEPTH,
@@ -505,7 +505,7 @@ def publication_issues(
     if not structural.valid:
         return structural
     installed = implementations or {}
-    issues: list[ValidationIssue] = list(linear_execution_issues(document))
+    issues: list[ValidationIssue] = list(execution_issues(document))
     from conceptflowai.connectors.catalog import get_operation
     from conceptflowai.connectors.contracts import ConnectorError
 

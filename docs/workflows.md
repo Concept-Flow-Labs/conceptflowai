@@ -52,7 +52,7 @@ Workflows** lists unpublished drafts and newer edits to published workflows.
 Node**. In a blank workflow the builder creates a required `text` input. When
 you add the node after another step, it uses that step’s declared JSON output.
 The result is a string available to later nodes or as the workflow’s
-`result`. AI Nodes can share a linear JSON workflow with Actions and
+`result`. AI Nodes can share a JSON workflow with Actions and
 connectors. File-report workflows use a separate execution profile.
 
 Enter up to 4,000 characters of instructions. Each run sends the bound JSON
@@ -74,8 +74,8 @@ worker. These settings govern model processing for AI Nodes.
 
 Open the graph editor from the builder or by choosing **Edit** on a saved graph workflow.
 
-The editor appends new nodes in a single sequence. To change connections
-manually, drag between compatible handles or select **From step** and **To
+The editor appends new nodes in sequence until you add a Conditional Node.
+To change connections manually, drag between compatible handles or select **From step** and **To
 step**, then choose **Connect**. To build a file-based report, describe your
 input and desired result in [AI planning](#use-ai-assistance) or
 [import a compatible workflow](#reuse-a-workflow). You can edit saved report
@@ -100,6 +100,27 @@ visible above the canvas. Choose **Exit full screen** or press **Esc**
 to return to the standard editor. Draft edits and the canvas zoom carry across
 both views. If the browser blocks native full screen, the editor fills the
 browser viewport.
+
+### Conditional Nodes
+
+Select **Conditional Node** from **Available steps** in the graph editor.
+Under **Check a value from**, choose the workflow input or an earlier step.
+Select a **Field** and **Condition**. For comparisons, choose **Text** or
+**JSON** and enter a value of the matching type. For example, `5` under JSON is
+a number, and `5` under Text is a string. **Exists** checks whether the field
+is present, including when its value is `null`. Choose **Save condition**.
+
+Add the steps for each route. Drag from **True** and **False** to their first
+steps, or use **Connect steps** in the step list and select a **Route**.
+Each route ends independently, and it can contain another Conditional Node.
+Routes support Action, Connection, and AI Nodes. If a branch follows a JSON
+step, the first branch step receives data from the preceding JSON step by
+default. Use **JSON input binding** in **Step settings** to select the
+workflow input or the preceding output for that step.
+
+Choose a **Result step** that runs on both routes, or choose the Conditional
+Node to return `"true"` or `"false"`. Run history marks bypassed steps
+**Skipped**. Open **Attempt history** on a completed step to see its output.
 
 ## Edit an existing graph workflow
 
@@ -518,8 +539,8 @@ Choose an operation in **Connector**, select the
 **Approved account** and choose **Apply connection**. The editor checks the
 schemas and can generate an Action to adapt mismatched data. Use **Connector
 schemas and options** to inspect or edit the declared arguments and result.
-Connection Nodes, Action Nodes and AI Nodes work together in linear JSON
-workflows. Validate, save, publish and run as usual.
+Connection Nodes, Action Nodes, AI Nodes and Conditional Nodes work together
+in JSON workflows. Validate, save, publish and run as usual.
 
 Reads use the active account grant. Writes pause for review of the exact
 resolved account, destination and arguments; choose **Approve external action**

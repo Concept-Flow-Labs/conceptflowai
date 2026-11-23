@@ -104,7 +104,10 @@ export function GuidedWorkflowPage() {
       return <Loading label="Opening draft…" />;
     if (!workflowPermissions(workspace.role, metadata.data).canEdit)
       return <p role="alert">This workflow is read-only.</p>;
-    if (definitionOf(draft.data).ui?.guided_builder === false)
+    if (
+      definitionOf(draft.data).ui?.guided_builder === false ||
+      definitionOf(draft.data).nodes.some((node) => node.type === "logic.if")
+    )
       return <Navigate to={`/app/workflows/${workflowId}/build`} replace />;
   } else if (!["owner", "admin", "builder"].includes(workspace.role)) {
     return <p role="alert">Your role cannot create workflows.</p>;

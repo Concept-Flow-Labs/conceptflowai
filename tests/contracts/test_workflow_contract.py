@@ -42,7 +42,7 @@ def test_golden_workflow_and_registered_schemas_are_valid(document: dict[str, An
     for manifest in node_manifests().values():
         for field in ("input_schema", "output_schema", "config_schema"):
             Draft202012Validator.check_schema(manifest[field])
-        executable = manifest["type"] not in {"logic.if", "logic.merge"}
+        executable = manifest["type"] != "logic.merge"
         assert manifest["enabled_for_execution"] is executable
         assert manifest["status"] == ("implemented" if executable else "contract_only")
         assert manifest["implementation_digest_source"] == "server_registry"
