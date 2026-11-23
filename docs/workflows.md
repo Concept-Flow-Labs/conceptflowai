@@ -340,6 +340,26 @@ review before replacing local changes. Downloads are private, links are issued
 on demand, and artifacts expire (seven days by default). Keep the terminal running
 `conceptflowai start` open while using the app.
 
+## Debug an Action from a run
+
+Open a run you started and expand **Attempt history** on a Python Action. From
+the guided builder, choose **Open draft run details** after starting a preview.
+Choose **Action input** to see the JSON passed to the function. This can differ
+from the initial workflow input when the Action consumes an earlier step’s
+output. For a successful step, **Step output** shows its recorded result.
+
+If you can edit the workflow, choose **Use input in Action test** to open that
+Action in the current draft with the recorded input filled in. Review or edit
+the input, update the Action as needed, save the draft, and choose **Test
+function** in **Step settings**. The sandbox executes only this Action. Source
+approval and publishing remain separate steps. Return to the original history
+with **Back to source run**.
+
+An input is available after the worker records its digest and while the stored
+run data can reproduce that digest. This applies to successful and failed
+Action attempts that reached input resolution. The test does not resume the
+original run or rerun its connector operations.
+
 ## Calculations and data rules
 
 For a file workflow, **Calculate metrics** accepts the table from **Read CSV**,

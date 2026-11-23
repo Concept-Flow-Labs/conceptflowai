@@ -27,6 +27,8 @@ import { controlNode, functionWorkflow } from "./functionSchemas";
 import { downloadRunResult, resultDownloadFormat } from "./resultDownloads";
 import { RunDelivery } from "./RunDelivery";
 import { RunConnectorEffects } from "./RunConnectorEffects";
+import { actionInputQuery, actionTestPath } from "./actionRunInput";
+import { workflowPermissions } from "./workflowLifecycle";
 
 export function RunPage() {
   const { runId = "" } = useParams();
@@ -34,7 +36,7 @@ export function RunPage() {
 }
 
 function RunDetails({ runId }: { runId: string }) {
-  const { session, setWorkspace } = useWorkspace();
+  const { session, workspace, setWorkspace } = useWorkspace();
   const client = useQueryClient();
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [downloading, setDownloading] = useState(false);
@@ -162,6 +164,9 @@ function RunDetails({ runId }: { runId: string }) {
   if (run.error || !run.data)
     return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
   const record = run.data.value;
+  const canTestAction =
+    workspace.id === record.workspace_id &&
+    workflowPermissions(workspace.role, workflow.data).canEdit;
   const workflowUnavailable =
     workflow.error instanceof ApiError && workflow.error.status === 404;
   const metricValues = detail.data?.output?.metrics;
@@ -188,12 +193,17 @@ function RunDetails({ runId }: { runId: string }) {
         {workflowUnavailable ? "Back to workflow library" : "Back to workflow"}
       </Link>
       <PageHeading
-        eyebrow={`RUN · VERSION ${record.revision}`}
+        eyebrow={
+          record.revision ? `RUN · VERSION ${record.revision}` : "DRAFT PREVIEW"
+        }
         title={definition?.name ?? workflow.data?.name ?? "Workflow run"}
         action={<Status state={record.state} />}
       >
-        Started {shortDate(record.created_at)} using published version{" "}
-        {record.revision}.
+        Started {shortDate(record.created_at)} using{" "}
+        {record.revision
+          ? `published version ${record.revision}`
+          : "a saved draft"}
+        .
       </PageHeading>
       {definition?.nodes.some(
         (node) => node.type === "connector.operation",
@@ -374,8 +384,21 @@ function RunDetails({ runId }: { runId: string }) {
                       <AttemptHistory
                         runId={runId}
                         step={step}
-                        showOutput={definition?.nodes.some((node) =>
-                          controlNode(node.type),
+                        actionWorkflowId={
+                          definition?.nodes.some(
+                            (node) =>
+                              node.id === step.node_id &&
+                              node.type === "python.function",
+                          )
+                            ? record.workflow_id
+                            : undefined
+                        }
+                        canTestAction={canTestAction}
+                        showOutput={definition?.nodes.some(
+                          (node) =>
+                            controlNode(node.type) ||
+                            (node.id === step.node_id &&
+                              node.type === "python.function"),
                         )}
                       />
                     )}
@@ -401,7 +424,7 @@ function RunDetails({ runId }: { runId: string }) {
             <dl className="detail-list">
               <div>
                 <dt>Workflow version</dt>
-                <dd>{record.revision}</dd>
+                <dd>{record.revision || "Draft preview"}</dd>
               </div>
               <div>
                 <dt>Accepted</dt>
@@ -511,10 +534,14 @@ function AttemptHistory({
   runId,
   step,
   showOutput,
+  actionWorkflowId,
+  canTestAction,
 }: {
   runId: string;
   step: Step;
   showOutput?: boolean;
+  actionWorkflowId?: string;
+  canTestAction: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const history = useQuery({
@@ -546,15 +573,81 @@ function AttemptHistory({
           ) : history.data ? (
             <>
               <AttemptHistoryContent value={history.data} />
+              {actionWorkflowId &&
+                history.data.history.at(-1)?.input_digest && (
+                  <ActionAttemptInput
+                    workflowId={actionWorkflowId}
+                    runId={runId}
+                    step={step}
+                    canTestAction={canTestAction}
+                  />
+                )}
               {showOutput && history.data.output && (
-                <pre
-                  style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
-                >
-                  {JSON.stringify(history.data.output, null, 2)}
-                </pre>
+                <>
+                  <strong>Step output</strong>
+                  <pre
+                    style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                  >
+                    {JSON.stringify(history.data.output, null, 2)}
+                  </pre>
+                </>
               )}
             </>
           ) : null}
+        </>
+      )}
+    </details>
+  );
+}
+
+function ActionAttemptInput({
+  workflowId,
+  runId,
+  step,
+  canTestAction,
+}: {
+  workflowId: string;
+  runId: string;
+  step: Step;
+  canTestAction: boolean;
+}) {
+  const { session } = useWorkspace();
+  const [open, setOpen] = useState(false);
+  const source = { runId, stepId: step.id, nodeId: step.node_id };
+  const captured = useQuery({
+    ...actionInputQuery(session.user_id, workflowId, source),
+    enabled: open,
+  });
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Action input</summary>
+      {open && (
+        <>
+          <ErrorNotice
+            error={captured.error}
+            onRetry={() => void captured.refetch()}
+          />
+          {captured.isPending ? (
+            <Loading label="Loading Action input…" />
+          ) : (
+            captured.data !== undefined && (
+              <>
+                <pre
+                  style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                >
+                  {captured.data}
+                </pre>
+                {canTestAction && (
+                  <Link
+                    className="text-link"
+                    to={actionTestPath(workflowId, source)}
+                  >
+                    Use input in Action test
+                  </Link>
+                )}
+              </>
+            )
+          )}
         </>
       )}
     </details>

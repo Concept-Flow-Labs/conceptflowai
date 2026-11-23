@@ -14,7 +14,7 @@ from conceptflowai.api.workflows import command_body, edit_token, idempotency_ke
 from conceptflowai.auth.models import Principal
 from conceptflowai.runtime.repository import RunRecord
 from conceptflowai.runtime.result_files import DownloadFormat, ResultFileError, result_file
-from conceptflowai.runtime.service import PreviewRequest, RunRequest, RunService
+from conceptflowai.runtime.service import ActionInputView, PreviewRequest, RunRequest, RunService
 
 
 class RunSummary(BaseModel):
@@ -309,6 +309,17 @@ def run_router(service: RunService, security: SessionSecurity) -> APIRouter:
                 for attempt in attempts
             ],
         }
+
+    @router.get("/runs/{run_id}/steps/{step_id}/action-input", response_model=ActionInputView)
+    def action_input(
+        run_id: UUID, step_id: UUID, user: Annotated[Principal, Depends(principal)]
+    ) -> ActionInputView:
+        captured = service.action_input(user.user_id, run_id, step_id)
+        if captured is None:
+            raise APIError(
+                404, "ACTION_INPUT_UNAVAILABLE", "This attempt has no verifiable Action input."
+            )
+        return captured
 
     @router.get("/runs/{run_id}/events", response_model=list[RunEventView])
     def events(

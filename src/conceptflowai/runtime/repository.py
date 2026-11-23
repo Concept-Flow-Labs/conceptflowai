@@ -147,6 +147,16 @@ class AttemptRecord:
 
 
 @dataclass(frozen=True)
+class ActionInputContext:
+    workflow_id: UUID
+    node_id: str
+    definition: JsonObject = field(repr=False)
+    inputs: JsonObject = field(repr=False)
+    prior_outputs: dict[str, JsonObject] = field(repr=False)
+    input_digest: str
+
+
+@dataclass(frozen=True)
 class RunEventRecord:
     sequence: int
     event_type: str
@@ -582,11 +592,7 @@ class RunRepository:
     ) -> tuple[StepRecord, list[AttemptRecord]]:
         with self._transaction(user_id) as session:
             self._owned(session, user_id, run_id)
-            row = session.scalar(
-                select(RunStep).where(RunStep.id == step_id, RunStep.run_id == run_id)
-            )
-            if row is None:
-                raise RuntimeNotFoundError
+            row = self._step_for_run(session, run_id, step_id)
             attempts = [
                 _attempt(attempt)
                 for attempt in session.scalars(
@@ -596,6 +602,50 @@ class RunRepository:
                 )
             ]
             return _step(row), attempts
+
+    @staticmethod
+    def _step_for_run(session: Session, run_id: UUID, step_id: UUID) -> RunStep:
+        row = session.scalar(select(RunStep).where(RunStep.id == step_id, RunStep.run_id == run_id))
+        if row is None:
+            raise RuntimeNotFoundError
+        return row
+
+    def action_input_context(
+        self, user_id: UUID, run_id: UUID, step_id: UUID
+    ) -> ActionInputContext | None:
+        with self._transaction(user_id) as session:
+            run = self._owned(session, user_id, run_id)
+            step = self._step_for_run(session, run_id, step_id)
+            node = next(
+                (item for item in run.definition["nodes"] if item["id"] == step.node_id), None
+            )
+            if node is None or node["type"] != "python.function":
+                return None
+            digest = session.scalar(
+                select(StepAttempt.input_digest).where(
+                    StepAttempt.step_id == step_id,
+                    StepAttempt.attempt_number == step.attempts,
+                )
+            )
+            if digest is None:
+                return None
+            prior = {}
+            binding = node["inputs"]["value"]
+            if binding["source"] == "node":
+                producer = binding["node_id"]
+                output = session.scalar(
+                    select(RunStep.output).where(
+                        RunStep.run_id == run_id,
+                        RunStep.node_id == producer,
+                        RunStep.ordinal < step.ordinal,
+                        RunStep.state == "SUCCEEDED",
+                    )
+                )
+                if output is not None:
+                    prior[producer] = output
+            return ActionInputContext(
+                run.workflow_id, step.node_id, run.definition, run.inputs, prior, digest
+            )
 
     def events(
         self, user_id: UUID, run_id: UUID, after: int = 0, limit: int = 100

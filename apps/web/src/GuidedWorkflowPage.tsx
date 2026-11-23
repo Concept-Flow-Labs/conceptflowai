@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import type { Connection, Edge, XYPosition } from "@xyflow/react";
 import { useWorkspace } from "./App";
@@ -795,13 +795,18 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
             </ol>
           )}
           {runStatus.data && (
-            <p role="status">
-              Draft run {runStatus.data.state.toLowerCase()}
-              {runStatus.data.error_code
-                ? ` (${runStatus.data.error_code})`
-                : ""}
-              .
-            </p>
+            <>
+              <p role="status">
+                Draft run {runStatus.data.state.toLowerCase()}
+                {runStatus.data.error_code
+                  ? ` (${runStatus.data.error_code})`
+                  : ""}
+                .
+              </p>
+              <Link className="text-link" to={`/app/runs/${runStatus.data.id}`}>
+                Open draft run details
+              </Link>
+            </>
           )}
           {runSteps.data?.length ? (
             <ol className="guided-activity" aria-label="Run steps">

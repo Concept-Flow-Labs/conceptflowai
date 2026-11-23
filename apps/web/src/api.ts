@@ -150,6 +150,8 @@ const fallbackMessages: Record<string, string> = {
 
   WORKFLOW_ARCHIVED:
     "This workflow is archived. Restore it before changing it or starting new work. Existing runs can continue.",
+  ACTION_INPUT_UNAVAILABLE:
+    "The original input could not be verified for this Action attempt.",
   WORKFLOW_LIFECYCLE_CONFLICT:
     "This workflow's archive state changed. Refresh it and review the current state before trying again.",
   WORKFLOW_LIFECYCLE_VERSION_REQUIRED:

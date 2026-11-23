@@ -8,7 +8,7 @@ import {
   type DragEvent,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import {
   Background,
@@ -100,6 +100,7 @@ import { GraphFullscreenTools, type GraphTool } from "./GraphFullscreenTools";
 import { ConditionalNodeEditor } from "./ConditionalNodeEditor";
 import { MultiConditionsEditor } from "./MultiConditionsEditor";
 import { MergeNodeEditor } from "./MergeNodeEditor";
+import { actionTestSource, type ActionTestSource } from "./actionRunInput";
 
 interface EditableDraft {
   base: WorkflowDefinition;
@@ -223,10 +224,24 @@ function editable(result: Versioned<Draft>): EditableDraft {
 }
 export function GraphBuilderPage() {
   const { workflowId = "" } = useParams();
-  return <GraphBuilder key={workflowId} workflowId={workflowId} />;
+  const [query] = useSearchParams();
+  const testSource = actionTestSource(query);
+  return (
+    <GraphBuilder
+      key={JSON.stringify([workflowId, testSource])}
+      workflowId={workflowId}
+      testSource={testSource}
+    />
+  );
 }
 
-function GraphBuilder({ workflowId }: { workflowId: string }) {
+function GraphBuilder({
+  workflowId,
+  testSource,
+}: {
+  workflowId: string;
+  testSource?: ActionTestSource;
+}) {
   const { session, workspace, setWorkspace, capabilities } = useWorkspace();
   const ai = useAiSettings();
   const client = useQueryClient();
@@ -236,7 +251,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     editingRef.current = value;
     setEditing(value);
   }, []);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    testSource?.nodeId ?? null,
+  );
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [resetVersion, setResetVersion] = useState(0);
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -283,7 +300,9 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   const [sourceId, setSourceId] = useState("");
   const [sourcePort, setSourcePort] = useState("true");
   const [targetId, setTargetId] = useState("");
-  const [panel, setPanel] = useState<"canvas" | "steps" | "settings">("canvas");
+  const [panel, setPanel] = useState<"canvas" | "steps" | "settings">(
+    testSource ? "settings" : "canvas",
+  );
   const {
     fullscreen,
     container: builderRef,
@@ -963,6 +982,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   if (!editing || !metadata.data)
     return <Loading label="Opening workflow builder…" />;
   if (
+    !testSource &&
     editing.value.ui?.guided_builder === true &&
     canEdit &&
     !editing.value.nodes.some((node) => controlNode(node.type))
@@ -1017,10 +1037,21 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     >
       <Link
         className="text-link breadcrumb"
-        to={`/app/workflows/${workflowId}`}
+        to={
+          testSource
+            ? `/app/runs/${encodeURIComponent(testSource.runId)}`
+            : `/app/workflows/${workflowId}`
+        }
       >
-        Back to workflow and runs
+        {testSource ? "Back to source run" : "Back to workflow and runs"}
       </Link>
+      {testSource &&
+        !editing.value.nodes.some(
+          (node) =>
+            node.id === testSource.nodeId && node.type === "python.function",
+        ) && (
+          <p role="status">This Action is unavailable in the current draft.</p>
+        )}
       <PageHeading
         eyebrow="WORKFLOW BUILDER"
         title={metadata.data.name}
@@ -1581,6 +1612,11 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                       key={`${selected.id}:${draft.data?.value.draft_edit_token}`}
                       node={selected}
                       workflowId={workflowId}
+                      testSource={
+                        canEdit && selected.id === testSource?.nodeId
+                          ? testSource
+                          : undefined
+                      }
                       saved={
                         !dirty &&
                         !!(

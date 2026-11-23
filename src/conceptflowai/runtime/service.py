@@ -1,5 +1,6 @@
 """Authenticated acceptance of pinned manual runs; no execution in HTTP handlers."""
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -12,7 +13,7 @@ from conceptflowai.config import Settings
 from conceptflowai.runtime.kernel import ExecutionKernel, KernelError
 from conceptflowai.runtime.repository import PreparedRun, RunRecord, RunRepository
 from conceptflowai.workflows.control import CONTROL_TYPES
-from conceptflowai.workflows.documents import publication_snapshot
+from conceptflowai.workflows.documents import canonical_hash, publication_snapshot
 from conceptflowai.workflows.models import WorkflowDraft
 from conceptflowai.workflows.repository import RevisionRecord
 from conceptflowai.workflows.service import command_hash
@@ -28,6 +29,12 @@ class RunRequest(BaseModel):
 class PreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     inputs: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActionInputView(BaseModel):
+    workflow_id: UUID
+    node_id: str
+    input_json: str
 
 
 @dataclass(frozen=True)
@@ -123,6 +130,25 @@ class RunService:
         self, settings: Settings, repository: RunRepository, kernel: ExecutionKernel
     ) -> None:
         self.settings, self.repository, self.kernel = settings, repository, kernel
+
+    def action_input(self, user_id: UUID, run_id: UUID, step_id: UUID) -> ActionInputView | None:
+        context = self.repository.action_input_context(user_id, run_id, step_id)
+        if context is None:
+            return None
+        try:
+            resolved = self.kernel.resolve_node_inputs(
+                context.definition, context.node_id, context.inputs, context.prior_outputs, run_id
+            )
+        except KernelError:
+            return None
+        # Return data only when it matches what the worker recorded before dispatch.
+        if canonical_hash(resolved) != context.input_digest:
+            return None
+        return ActionInputView(
+            workflow_id=context.workflow_id,
+            node_id=context.node_id,
+            input_json=json.dumps(resolved["value"], ensure_ascii=False, separators=(",", ":")),
+        )
 
     def accept(self, user_id: UUID, workflow_id: UUID, request: RunRequest, key: str) -> RunRecord:
         def prepare(_session: Session, revision: RevisionRecord) -> PreparedRun:

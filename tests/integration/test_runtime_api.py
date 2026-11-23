@@ -23,11 +23,14 @@ from conceptflowai.artifacts.models import Artifact
 from conceptflowai.artifacts.repository import ArtifactRepository
 from conceptflowai.config import RuntimeWorkerSettings, Settings
 from conceptflowai.db import create_database_engine
-from conceptflowai.runtime.kernel import ExecutionKernel
+from conceptflowai.nodes.registry import installed_kernel
+from conceptflowai.runtime.kernel import ExecutionKernel, KernelError, NodeContext
 from conceptflowai.runtime.models import ArtifactReference, Run, RunStep, StepAttempt
 from conceptflowai.runtime.repository import RuntimeJobs
 from conceptflowai.runtime.worker import RuntimeWorker
+from conceptflowai.sandbox import source_hash
 from conceptflowai.tenancy.models import Membership, User
+from conceptflowai.workflows.documents import empty_definition
 from tests.integration.runtime_fixture import kernel
 from tests.integration.test_identity_api import Limiter, Provider, sign_in
 from tests.integration.test_workflow_api import create, headers, workspace
@@ -37,7 +40,14 @@ ROOT = Path(__file__).resolve().parents[2]
 ORIGIN = "https://localhost:8000"
 
 
-def api(engine: Engine, url: str, *, installed: bool = True, capacity: int = 10) -> TestClient:
+def api(
+    engine: Engine,
+    url: str,
+    *,
+    installed: bool = True,
+    capacity: int = 10,
+    runtime_kernel: ExecutionKernel | None = None,
+) -> TestClient:
     settings = Settings(
         _env_file=None,
         app_env="test",
@@ -53,7 +63,7 @@ def api(engine: Engine, url: str, *, installed: bool = True, capacity: int = 10)
             database_engine=engine,
             identity_provider=Provider(),
             login_limiter=Limiter(),
-            runtime_kernel=kernel() if installed else ExecutionKernel(),
+            runtime_kernel=runtime_kernel or (kernel() if installed else ExecutionKernel()),
         ),
         base_url=ORIGIN,
     )
@@ -160,6 +170,122 @@ def harness(
             # cases rather than leaving accepted fixture runs eligible to claim.
             with admin_engine.begin() as connection:
                 connection.execute(delete(Run).where(Run.initiator_user_id == user_id))
+
+
+def test_failed_action_input_uses_the_original_upstream_output_and_requires_ownership(
+    runtime_engine: Engine,
+    runtime_database_url: str,
+    worker_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "conceptflowai.runtime.python_policy.require_python_runner", lambda _settings: None
+    )
+    kernel = installed_kernel(python_image_digest="sha256:" + "a" * 64)
+    source = "def main(inputs):\n    return inputs\n"
+    value_schema = {"type": "number"}
+
+    def action(node_id: str, binding: dict[str, str]) -> dict[str, Any]:
+        return {
+            "id": node_id,
+            "type": "python.function",
+            "type_version": "1.0.0",
+            "label": node_id,
+            "inputs": {"value": binding},
+            "config": {
+                "source": source,
+                "approved_source_hash": source_hash(source),
+                "input_schema": value_schema,
+                "output_schema": value_schema,
+            },
+        }
+
+    graph = empty_definition(uuid4(), "Debuggable Actions")
+    graph["policy"]["max_attempts"] = 1
+    graph.update(
+        input_schema={
+            "type": "object",
+            "properties": {"quantity": value_schema},
+            "required": ["quantity"],
+            "additionalProperties": False,
+        },
+        entry_node_id="first",
+        nodes=[
+            action("first", {"source": "input", "pointer": "/quantity"}),
+            action("failed", {"source": "node", "node_id": "first", "pointer": "/value"}),
+        ],
+        edges=[{"from": "first", "to": "failed", "port": "success"}],
+        outputs={"result": {"source": "node", "node_id": "failed", "pointer": "/value"}},
+    )
+    called = []
+
+    def execute(
+        _kernel: ExecutionKernel,
+        _definition: dict[str, Any],
+        node_id: str,
+        inputs: dict[str, Any],
+        _context: NodeContext,
+        **_options: Any,
+    ) -> dict[str, Any]:
+        called.append(node_id)
+        if node_id == "failed":
+            raise KernelError("PYTHON_EXECUTION_FAILED")
+        return {"value": inputs["value"] + 10}
+
+    worker = RuntimeWorker(
+        RuntimeWorkerSettings.model_validate(
+            {
+                "runtime_database_url": worker_engine.url.render_as_string(hide_password=False),
+                "redis_url": "redis://localhost/0",
+            }
+        ),
+        RuntimeJobs(worker_engine),
+        kernel,
+    )
+    monkeypatch.setattr(worker.executor, "run", execute)
+    with api(runtime_engine, runtime_database_url, runtime_kernel=kernel) as client:
+        sign_in(client)
+        created = client.post(
+            f"/api/v1/workspaces/{workspace(client)}/workflows",
+            headers=headers(client, key="debug-create"),
+            json={"definition": graph},
+        )
+        assert created.status_code == 201, created.text
+        workflow_id = created.json()["workflow"]["id"]
+        preview = client.post(
+            f"/api/v1/workflows/{workflow_id}/preview-run",
+            headers=headers(client, created.headers["etag"], "debug-preview"),
+            json={"inputs": {"quantity": 7.0}},
+        )
+        assert preview.status_code == 202, preview.text
+        run_path = preview.headers["location"]
+        first, failed = client.get(run_path + "/steps").json()
+        action_path = f"{run_path}/steps/{failed['id']}/action-input"
+        assert client.get(action_path).status_code == 404
+        assert worker.run_once() and worker.run_once()
+        assert client.get(run_path).json()["state"] == "FAILED"
+        captured = client.get(action_path)
+        assert captured.status_code == 200, captured.text
+        assert captured.headers["cache-control"] == "no-store"
+        assert captured.json() == {
+            "workflow_id": workflow_id,
+            "node_id": "failed",
+            "input_json": "17.0",
+        }
+        assert (
+            client.get(f"{run_path}/steps/{first['id']}/action-input").json()["input_json"] == "7.0"
+        )
+        with api(runtime_engine, runtime_database_url, runtime_kernel=kernel) as outsider:
+            sign_in(outsider)
+            denied = outsider.get(action_path)
+            assert denied.status_code == 404
+            assert denied.json()["error"]["code"] == "RUN_NOT_FOUND"
+        with monkeypatch.context() as changed_resolver:
+            changed_resolver.setattr(kernel, "resolve_node_inputs", lambda *_: {"value": 18.0})
+            unavailable = client.get(action_path)
+        assert unavailable.status_code == 404
+        assert unavailable.json()["error"]["code"] == "ACTION_INPUT_UNAVAILABLE"
+        assert called == ["first", "failed"]
 
 
 def test_atomic_acceptance_pins_idempotency_private_inspection_and_completion(

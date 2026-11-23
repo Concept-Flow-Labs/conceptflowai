@@ -1,12 +1,13 @@
 import { useRef, useState, type FormEvent } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { useWorkspace } from "./App";
-import { mutate, sha256 } from "./api";
+import { mutationHeaders, request, sha256 } from "./api";
 import type { WorkflowNode } from "./graph";
 import { SchemaEditor, ValidationIssues } from "./FunctionFields";
 import { parseJson, schemaValid, type FunctionCheck } from "./functionSchemas";
 import { reviewedSourceHash } from "./functionRuns";
 import { ErrorNotice } from "./ui";
+import { actionInputQuery, type ActionTestSource } from "./actionRunInput";
 
 export function PythonFunctionEditor({
   node,
@@ -16,6 +17,7 @@ export function PythonFunctionEditor({
   onApply,
   onDirty,
   onShowCode,
+  testSource,
 }: {
   node: WorkflowNode;
   workflowId: string;
@@ -24,6 +26,7 @@ export function PythonFunctionEditor({
   onApply: (changes: Record<string, unknown>) => void;
   onDirty: (dirty: boolean) => void;
   onShowCode: () => void;
+  testSource?: ActionTestSource;
 }) {
   const { session } = useWorkspace();
   const source = String(node.config.source ?? "");
@@ -41,7 +44,15 @@ export function PythonFunctionEditor({
   const [dirty, setDirty] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [testInputs, setTestInputs] = useState("{}");
+  const [editedTestInputs, setTestInputs] = useState<string>();
+  const captured = useQuery(
+    testSource
+      ? actionInputQuery(session.user_id, workflowId, testSource)
+      : { queryKey: ["action-run-input", "disabled"], queryFn: skipToken },
+  );
+  const loadingCaptured =
+    !!testSource && captured.isPending && editedTestInputs === undefined;
+  const testInputs = editedTestInputs ?? captured.data ?? "{}";
   function config() {
     const inputSchema = parseJson(input),
       outputSchema = parseJson(output);
@@ -70,12 +81,16 @@ export function PythonFunctionEditor({
   const test = useMutation({
     mutationFn: async () => {
       const value = config();
-      const inputs = parseJson(testInputs);
+      parseJson(testInputs);
       return (
-        await mutate<FunctionCheck>(
+        await request<FunctionCheck>(
           `/api/v1/workflows/${workflowId}/functions/${node.id}/test`,
-          session.csrf_token,
-          { config: value, inputs },
+          {
+            method: "POST",
+            headers: mutationHeaders(session.csrf_token),
+            // Keep JSON numbers such as 1.0 intact for the Python function.
+            body: `{"config":${JSON.stringify(value)},"inputs":${testInputs}}`,
+          },
         )
       ).value;
     },
@@ -173,6 +188,21 @@ export function PythonFunctionEditor({
       </form>
       <ErrorNotice error={error} />
       <section aria-label="Test function">
+        {testSource && (
+          <>
+            <p className="field-help" role="status">
+              {loadingCaptured
+                ? "Loading input from the source run…"
+                : captured.data !== undefined
+                  ? "The test input started with data from the source run. The test executes only this Action in isolation."
+                  : "Enter a test input to test this Action in isolation."}
+            </p>
+            <ErrorNotice
+              error={captured.error}
+              onRetry={() => void captured.refetch()}
+            />
+          </>
+        )}
         <label htmlFor={`function-test-${node.id}`}>
           Test input (JSON value)
         </label>
@@ -190,7 +220,7 @@ export function PythonFunctionEditor({
         <button
           type="button"
           className="button button-secondary"
-          disabled={disabled || !saved || test.isPending}
+          disabled={disabled || !saved || test.isPending || loadingCaptured}
           onClick={() => test.mutate()}
         >
           {test.isPending ? "Testing in isolation…" : "Test function"}
