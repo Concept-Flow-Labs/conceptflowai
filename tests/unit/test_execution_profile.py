@@ -137,3 +137,29 @@ def test_terminal_branch_checks_workflow_input_and_requires_both_routes() -> Non
     }
     conditional["edges"][2]["port"] = "true"
     assert "INVALID_BRANCH" in {issue.code for issue in validate_workflow(conditional).issues}
+
+
+def test_multi_conditions_and_merge_validate_types_and_resolve_only_the_chosen_binding() -> None:
+    from conceptflowai.nodes.registry import installed_kernel
+    from conceptflowai.workflows.validation import validate_workflow
+
+    document = json.loads(FIXTURE.with_name("multi-merge.valid.json").read_text())
+    kernel = installed_kernel(include_reports=False, ai_node_model="gpt-test-2026-01-15")
+    assert publication_issues(document, kernel.installed_implementations()).valid
+    inputs, run_id = {"text": "match"}, uuid4()
+    assert kernel.resolve_node_inputs(
+        document, "condition", inputs, {"analyze": {"value": "match"}}, run_id
+    ) == {"selected_port": "case_1"}
+    assert kernel.resolve_node_inputs(
+        document,
+        "merge",
+        inputs,
+        {"condition": {"selected_port": "case_1"}, "matched": {"value": "chosen"}},
+        run_id,
+    ) == {"value": "chosen"}
+    document["nodes"][5]["inputs"]["case_1_value"]["node_id"] = "followup"
+    assert "BINDING_SCOPE_MISMATCH" in {issue.code for issue in validate_workflow(document).issues}
+    document["nodes"][1]["config"]["cases"][1]["value"] = "match"
+    assert "DUPLICATE_MATCH_CASE" in {issue.code for issue in validate_workflow(document).issues}
+    document["nodes"][1]["config"]["cases"][1]["value"] = 5
+    assert "CONDITION_TYPE_MISMATCH" in {issue.code for issue in validate_workflow(document).issues}

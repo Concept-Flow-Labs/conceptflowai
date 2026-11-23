@@ -1,5 +1,11 @@
-import type { ReactNode } from "react";
-import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
+import { useEffect, type ReactNode } from "react";
+import {
+  Handle,
+  Position,
+  useUpdateNodeInternals,
+  type Node,
+  type NodeProps,
+} from "@xyflow/react";
 import type { GraphNodeData } from "./graph";
 
 export type WorkflowCanvasNode = Node<
@@ -8,9 +14,15 @@ export type WorkflowCanvasNode = Node<
 >;
 
 function WorkflowCanvasStep({
+  id,
   data,
   isConnectable,
 }: NodeProps<WorkflowCanvasNode>) {
+  const updateInternals = useUpdateNodeInternals();
+  const ports = data.outputs.map((port) => port.id).join(",");
+  useEffect(() => {
+    updateInternals(id);
+  }, [id, ports, updateInternals]);
   return (
     <div className="graph-step">
       <button
@@ -46,7 +58,9 @@ function WorkflowCanvasStep({
                 style={{ top: "50%" }}
               />
               <span>
-                {port.name.replaceAll("_", " ")}
+                {port.kind === "control"
+                  ? port.name
+                  : port.name.replaceAll("_", " ")}
                 {port.schema ? ` · ${String(port.schema.type)}` : ""}
               </span>
             </div>
@@ -55,8 +69,15 @@ function WorkflowCanvasStep({
         <div>
           {data.outputs.map((port) => (
             <div className="graph-port" key={port.id}>
-              <span>
-                {port.name.replaceAll("_", " ")}
+              <span
+                className={
+                  port.kind === "control" ? "graph-route-label" : undefined
+                }
+                title={port.kind === "control" ? port.name : undefined}
+              >
+                {port.kind === "control"
+                  ? port.name
+                  : port.name.replaceAll("_", " ")}
                 {port.schema ? ` · ${String(port.schema.type)}` : ""}
               </span>
               <Handle

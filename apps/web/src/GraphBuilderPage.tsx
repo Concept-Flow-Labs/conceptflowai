@@ -48,7 +48,13 @@ import {
   hasFileSteps,
   connectionOperations,
   commonResultStep,
+  branchNode,
+  branchRoutes,
   conditionalNodeType,
+  controlNode,
+  matchCases,
+  matchNodeType,
+  mergeNodeType,
   jsonWorkflowNode,
   previousJsonStep,
   diffGraph,
@@ -75,6 +81,7 @@ import {
 } from "./functionSchemas";
 import {
   addNodeOperations,
+  disconnectEdgeOperations,
   applyCanvasOperations,
   connectionAdapterOperations,
   filterInsertionAvailable,
@@ -91,6 +98,8 @@ import {
 import { useCanvasFullscreen } from "./useCanvasFullscreen";
 import { GraphFullscreenTools, type GraphTool } from "./GraphFullscreenTools";
 import { ConditionalNodeEditor } from "./ConditionalNodeEditor";
+import { MultiConditionsEditor } from "./MultiConditionsEditor";
+import { MergeNodeEditor } from "./MergeNodeEditor";
 
 interface EditableDraft {
   base: WorkflowDefinition;
@@ -110,6 +119,16 @@ const palette: Record<
     name: "Conditional Node",
     detail: "Choose the next step from a condition",
     icon: "IF",
+  },
+  "logic.match": {
+    name: "Multi-Conditions Node",
+    detail: "Choose a route by matching a value",
+    icon: "CASE",
+  },
+  "logic.merge": {
+    name: "Merge Node",
+    detail: "Continue with the selected route’s output",
+    icon: "MERGE",
   },
   "connector.operation": {
     name: "Connection Node",
@@ -157,6 +176,8 @@ const canvasStepTypes = [
   "connector.operation",
   "ai.analyze",
   conditionalNodeType,
+  matchNodeType,
+  mergeNodeType,
 ] as const;
 type CanvasStepType = (typeof canvasStepTypes)[number];
 const adapterRequirements =
@@ -484,6 +505,22 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 ])
               }
             />
+          ) : node.data.type === matchNodeType ? (
+            <MultiConditionsEditor
+              key={`${node.id}:${resetVersion}`}
+              node={editing.value.nodes.find((item) => item.id === node.id)!}
+              definition={editing.value}
+              disabled={graphLocked}
+              onSave={(changes) => saveCases(node.id, changes)}
+            />
+          ) : node.data.type === mergeNodeType ? (
+            <MergeNodeEditor
+              key={`${node.id}:${resetVersion}:${JSON.stringify(editing.value.nodes.find((item) => item.id === node.id)?.config.value_schema)}`}
+              node={editing.value.nodes.find((item) => item.id === node.id)!}
+              definition={editing.value}
+              disabled={graphLocked}
+              onSave={commit}
+            />
           ) : node.data.type === "python.function" ? (
             <FunctionGeneration
               key={`${node.id}:${resetVersion}`}
@@ -568,12 +605,6 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   }));
   const canvasEdges: Edge[] = projection.edges.map((edge) => ({
     ...edge,
-    label:
-      edge.port === "true"
-        ? "True"
-        : edge.port === "false"
-          ? "False"
-          : undefined,
     selected: edge.id === selectedEdge,
     markerEnd: { type: MarkerType.ArrowClosed },
     ariaLabel: `Connection from ${editing?.value.nodes.find((node) => node.id === edge.source)?.label ?? edge.source} to ${editing?.value.nodes.find((node) => node.id === edge.target)?.label ?? edge.target}`,
@@ -585,6 +616,32 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     const value = applyCanvasOperations(current.value, operations);
     replaceEditing({ ...current, value });
     setLocalError(null);
+  }
+  function saveCases(id: string, changes: Record<string, unknown>) {
+    const definition = editingRef.current?.value;
+    const step = definition?.nodes.find((node) => node.id === id);
+    if (!definition || !step) return;
+    const updated = matchCases({ ...step, config: changes });
+    const removed = matchCases(step).filter(
+      ({ port }) => !updated.some((item) => item.port === port),
+    );
+    const merge = definition.nodes.find(
+      (node) => node.id === step.config.merge_node_id,
+    );
+    commit([
+      { op: "update_node_config", node_id: id, changes },
+      ...removed.flatMap(({ port }): GraphOperation[] =>
+        merge
+          ? [
+              {
+                op: "remove_binding",
+                node_id: merge.id,
+                input_name: port + "_value",
+              },
+            ]
+          : [],
+      ),
+    ]);
   }
   async function saveActionRequirements(id: string, requirements: string) {
     const current = editingRef.current;
@@ -640,8 +697,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
       const from = next.nodes.find((node) => node.id === edge.from)!;
       const to = next.nodes.find((node) => node.id === edge.to)!;
       if (
-        from.type === conditionalNodeType ||
-        to.type === conditionalNodeType ||
+        controlNode(from.type) ||
+        controlNode(to.type) ||
         schemasCompatible(from.config.output_schema, to.config.input_schema)
       )
         continue;
@@ -746,7 +803,12 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     commit([{ op: "set_layout", ui: { ...editing.value.ui, positions } }]);
   }
   function available(type: CanvasStepType) {
-    if (type === conditionalNodeType || type === "ai.analyze")
+    if (
+      type === mergeNodeType &&
+      !editing?.value.nodes.some((node) => branchNode(node.type))
+    )
+      return false;
+    if (controlNode(type) || type === "ai.analyze")
       return !!capabilities.executable_node_types?.includes(type);
     return (
       !ai.blocker &&
@@ -773,8 +835,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
         ? "Added an Action. Enter its requirements to generate and check its schemas."
         : type === "ai.analyze"
           ? "Added an AI Node. Enter its instructions."
-          : type === conditionalNodeType
-            ? "Added a Conditional Node. Save its condition and connect both routes."
+          : controlNode(type)
+            ? `Added a ${palette[type].name}.`
             : "Added a Connection. Choose the connector to check how it fits.",
     );
     focusCanvasControls(id);
@@ -806,14 +868,13 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
     if (!editing || graphLocked) return;
     const edge = projection.edges.find((item) => item.id === id);
     if (edge)
-      commit([
-        {
-          op: "disconnect_control",
-          from_node_id: edge.source,
+      commit(
+        disconnectEdgeOperations(editing.value, {
+          from: edge.source,
+          to: edge.target,
           port: edge.port,
-          to_node_id: edge.target,
-        },
-      ]);
+        }),
+      );
     setSelectedEdge(null);
   }
   const onNodesChange: OnNodesChange<CanvasNode> = (changes) => {
@@ -904,15 +965,17 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
   if (
     editing.value.ui?.guided_builder === true &&
     canEdit &&
-    !editing.value.nodes.some((node) => node.type === conditionalNodeType)
+    !editing.value.nodes.some((node) => controlNode(node.type))
   )
     return <Navigate to={`/app/builder/${workflowId}`} replace />;
-  const conditionalSource = editing.value.nodes.some(
-    (node) => node.id === sourceId && node.type === conditionalNodeType,
+  const branchSource = editing.value.nodes.find(
+    (node) => node.id === sourceId && branchNode(node.type),
   );
+  const routes = branchSource ? branchRoutes(branchSource) : [];
+  const chosenRoute =
+    routes.find((route) => route.id === sourcePort)?.id ?? routes[0]?.id;
   const branchEdge = editing.value.edges.find(
-    (edge) =>
-      edge.to === selectedId && (edge.port === "true" || edge.port === "false"),
+    (edge) => edge.to === selectedId && edge.port !== "success",
   );
   const branchInput = branchEdge
     ? previousJsonStep(editing.value, branchEdge.from)
@@ -1323,16 +1386,19 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                       </option>
                     ))}
                   </select>
-                  {conditionalSource && (
+                  {branchSource && (
                     <label>
                       Route
                       <select
-                        value={sourcePort}
+                        value={chosenRoute}
                         disabled={graphLocked}
                         onChange={(event) => setSourcePort(event.target.value)}
                       >
-                        <option value="true">True</option>
-                        <option value="false">False</option>
+                        {routes.map((route) => (
+                          <option key={route.id} value={route.id}>
+                            {route.name}
+                          </option>
+                        ))}
                       </select>
                     </label>
                   )}
@@ -1363,7 +1429,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                           editing.value,
                           sourceId,
                           targetId,
-                          conditionalSource ? sourcePort : undefined,
+                          chosenRoute,
                         ),
                       ),
                     )
@@ -1382,11 +1448,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                             (node) => node.id === edge.source,
                           )?.label
                         }{" "}
-                        {edge.port === "true"
-                          ? "→ True →"
-                          : edge.port === "false"
-                            ? "→ False →"
-                            : "→"}{" "}
+                        {edge.label ? `→ ${edge.label} →` : "→"}{" "}
                         {
                           editing.value.nodes.find(
                             (node) => node.id === edge.target,
@@ -1406,8 +1468,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                 </ul>
               )}
               <p className="field-help">
-                Connect both routes from a Conditional Node. Each route starts
-                with its own step.
+                Connect every branch route. To continue after the routes rejoin,
+                connect their ends to a Merge Node.
               </p>
             </div>
           </section>
@@ -1510,8 +1572,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                     >
                       {selected.type === "ai.analyze"
                         ? "Open AI Node on canvas"
-                        : selected.type === conditionalNodeType
-                          ? "Open Conditional Node on canvas"
+                        : controlNode(selected.type)
+                          ? `Open ${selected.label} on canvas`
                           : "Open connector on canvas"}
                     </button>
                   ) : (
@@ -1613,7 +1675,8 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                   disabled={
                     graphLocked ||
                     editing.value.entry_node_id === selected.id ||
-                    selected.type === "table.filter"
+                    selected.type === "table.filter" ||
+                    selected.type === mergeNodeType
                   }
                   onClick={() =>
                     act(() =>
@@ -1718,7 +1781,7 @@ function GraphBuilder({ workflowId }: { workflowId: string }) {
                                 pointer: editing.value.nodes.some(
                                   (node) =>
                                     node.id === event.target.value &&
-                                    node.type === conditionalNodeType,
+                                    branchNode(node.type),
                                 )
                                   ? "/selected_port"
                                   : "/value",

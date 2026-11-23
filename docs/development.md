@@ -668,9 +668,11 @@ require the session, trusted Origin and CSRF token; independent webhook admissio
 require their bearer token instead; drafts/publication use exact
 ETags and idempotency keys. Published revisions pin installed implementation and
 asset hashes. Exports are unresolved portable definitions and grant no authority.
-The installed runtime executes one step at a time. A Conditional Node can
-select one continuing route in a JSON workflow. SQL stores the decision and
-skipped steps with the existing run state, retries and cancellation. Custom Python is admitted only
+The installed runtime executes one step at a time. Conditional and
+Multi-Conditions Nodes select one route in JSON workflows. SQL stores the
+decision and skipped steps with the existing run state. A paired Merge Node
+reads the selected route’s value and can continue to a shared successor.
+Custom Python is admitted only
 through the separately configured isolated profile, with one attempt per step.
 For supported bindings, filters and contract fixtures, see the
 [shared workflow schema](../packages/workflow-schema/README.md).

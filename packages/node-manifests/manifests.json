@@ -556,7 +556,10 @@
             "$ref": "#/$defs/condition"
           },
           "merge_node_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$"
           }
         },
@@ -788,11 +791,220 @@
       "implementation_digest_source": "server_registry"
     },
     {
+      "type": "logic.match",
+      "type_version": "1.0.0",
+      "label": "Multi-Conditions Node",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "control",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "selected_port": {
+            "type": "string",
+            "pattern": "^(?:default|case_[A-Za-z0-9_-]{1,32})$"
+          }
+        },
+        "required": [
+          "selected_port"
+        ],
+        "additionalProperties": false
+      },
+      "config_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "selector",
+          "cases"
+        ],
+        "properties": {
+          "selector": {
+            "$ref": "#/$defs/binding"
+          },
+          "cases": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "port",
+                "value"
+              ],
+              "properties": {
+                "port": {
+                  "type": "string",
+                  "pattern": "^case_[A-Za-z0-9_-]{1,32}$"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "merge_node_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$"
+          }
+        },
+        "$defs": {
+          "identifier": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$"
+          },
+          "pointer": {
+            "type": "string",
+            "maxLength": 1000,
+            "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+          },
+          "binding": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "value"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "literal"
+                  },
+                  "value": {}
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "pointer"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "input"
+                  },
+                  "pointer": {
+                    "$ref": "#/$defs/pointer"
+                  },
+                  "optional": {
+                    "const": true
+                  },
+                  "default": {}
+                },
+                "dependentRequired": {
+                  "optional": [
+                    "default"
+                  ],
+                  "default": [
+                    "optional"
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "node_id",
+                  "pointer"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "node"
+                  },
+                  "node_id": {
+                    "$ref": "#/$defs/identifier"
+                  },
+                  "pointer": {
+                    "$ref": "#/$defs/pointer"
+                  },
+                  "optional": {
+                    "const": true
+                  },
+                  "default": {}
+                },
+                "dependentRequired": {
+                  "optional": [
+                    "default"
+                  ],
+                  "default": [
+                    "optional"
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "key"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "system"
+                  },
+                  "key": {
+                    "enum": [
+                      "run_id",
+                      "scheduled_occurrence_time"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "pointer"
+                ],
+                "properties": {
+                  "source": {
+                    "const": "iteration"
+                  },
+                  "pointer": {
+                    "$ref": "#/$defs/pointer"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "control_ports": [
+        "default"
+      ],
+      "required_capabilities": [],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 30,
+      "test_behavior": "pure_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
       "type": "logic.merge",
       "type_version": "1.0.0",
-      "label": "Merge the selected branch",
-      "status": "contract_only",
-      "enabled_for_execution": false,
+      "label": "Merge Node",
+      "status": "implemented",
+      "enabled_for_execution": true,
       "implementation_digest": null,
       "execution_class": "control",
       "side_effect_class": "none",
@@ -841,8 +1053,8 @@
       ],
       "required_capabilities": [],
       "retry_class": "safe_compute",
-      "default_timeout_seconds": 1,
-      "test_behavior": "contract_only",
+      "default_timeout_seconds": 30,
+      "test_behavior": "pure_only",
       "implementation_digest_source": "server_registry"
     },
     {

@@ -1,0 +1,251 @@
+{
+  "graph_schema_version": "1.0",
+  "workflow_id": "wf_multi_merge",
+  "revision": 0,
+  "name": "Multi-Conditions and Merge workflow",
+  "description": "",
+  "entry_node_id": "analyze",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "nodes": [
+    {
+      "id": "analyze",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "AI Node",
+      "inputs": {
+        "value": {
+          "source": "input",
+          "pointer": ""
+        }
+      },
+      "config": {
+        "instructions": "Summarize the input in one sentence.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "condition",
+      "type": "logic.match",
+      "type_version": "1.0.0",
+      "label": "Multi-Conditions Node",
+      "inputs": {},
+      "config": {
+        "selector": {
+          "source": "node",
+          "node_id": "analyze",
+          "pointer": "/value"
+        },
+        "cases": [
+          {
+            "port": "case_1",
+            "value": "match"
+          },
+          {
+            "port": "case_2",
+            "value": "other"
+          }
+        ],
+        "merge_node_id": "merge"
+      }
+    },
+    {
+      "id": "matched",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "Matched step",
+      "inputs": {
+        "value": {
+          "source": "node",
+          "node_id": "analyze",
+          "pointer": "/value"
+        }
+      },
+      "config": {
+        "instructions": "Extract the main topic.",
+        "input_schema": {
+          "type": "string"
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "unmatched",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "Unmatched step",
+      "inputs": {
+        "value": {
+          "source": "node",
+          "node_id": "analyze",
+          "pointer": "/value"
+        }
+      },
+      "config": {
+        "instructions": "Describe the main finding.",
+        "input_schema": {
+          "type": "string"
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "followup",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "Follow-up step",
+      "inputs": {
+        "value": {
+          "source": "node",
+          "node_id": "unmatched",
+          "pointer": "/value"
+        }
+      },
+      "config": {
+        "instructions": "Describe the main finding.",
+        "input_schema": {
+          "type": "string"
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "merge",
+      "type": "logic.merge",
+      "type_version": "1.0.0",
+      "label": "Merge Node",
+      "inputs": {
+        "case_1_value": {
+          "source": "node",
+          "node_id": "matched",
+          "pointer": "/value"
+        },
+        "case_2_value": {
+          "source": "node",
+          "node_id": "followup",
+          "pointer": "/value"
+        },
+        "default_value": {
+          "source": "node",
+          "node_id": "analyze",
+          "pointer": "/value"
+        }
+      },
+      "config": {
+        "branch_node_id": "condition",
+        "value_schema": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "id": "finish",
+      "type": "ai.analyze",
+      "type_version": "1.0.0",
+      "label": "Finish",
+      "inputs": {
+        "value": {
+          "source": "node",
+          "node_id": "merge",
+          "pointer": "/value"
+        }
+      },
+      "config": {
+        "instructions": "Finish the workflow.",
+        "input_schema": {
+          "type": "string"
+        },
+        "output_schema": {
+          "type": "string"
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "analyze",
+      "port": "success",
+      "to": "condition"
+    },
+    {
+      "from": "condition",
+      "port": "case_1",
+      "to": "matched"
+    },
+    {
+      "from": "condition",
+      "port": "case_2",
+      "to": "unmatched"
+    },
+    {
+      "from": "unmatched",
+      "port": "success",
+      "to": "followup"
+    },
+    {
+      "from": "condition",
+      "port": "default",
+      "to": "merge"
+    },
+    {
+      "from": "matched",
+      "port": "success",
+      "to": "merge"
+    },
+    {
+      "from": "followup",
+      "port": "success",
+      "to": "merge"
+    },
+    {
+      "from": "merge",
+      "port": "success",
+      "to": "finish"
+    }
+  ],
+  "connection_bindings": {},
+  "outputs": {
+    "result": {
+      "source": "node",
+      "node_id": "finish",
+      "pointer": "/value"
+    }
+  },
+  "policy": {
+    "run_timeout_seconds": 1800,
+    "max_parallel_steps": 1,
+    "max_attempts": 1,
+    "max_ai_tokens": 5120,
+    "max_external_actions": 0
+  }
+}

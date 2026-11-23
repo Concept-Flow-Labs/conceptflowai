@@ -77,7 +77,9 @@ In the graph editor, select **Conditional Node** to choose between two paths in
 a JSON workflow. Set a condition on a workflow input or earlier step output,
 choose **Save condition**, and connect **True** and **False** to their next
 steps. The run follows the matching route and marks the other route as skipped.
-[Configure a Conditional Node](docs/workflows.md#conditional-nodes)
+Use **Multi-Conditions Node** for several exact values and a **Default** route.
+Use **Merge Node** to rejoin the routes and pass the selected branch’s output
+to the next step. [Configure branching and merges](docs/workflows.md#conditional-nodes)
 
 To edit a saved workflow, choose **Edit** on its library card. Saved graph
 workflows open in the graph editor.

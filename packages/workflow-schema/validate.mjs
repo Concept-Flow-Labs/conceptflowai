@@ -69,8 +69,11 @@ function pointerSchema(value, pointer) {
 
 
 const compatible = isSchemaAssignable;
+const isBranch = node => ['logic.if', 'logic.match'].includes(node?.type);
+const branchPorts = node => node.type === 'logic.if' ? ['true', 'false']
+  : [...(Array.isArray(node.config.cases) ? node.config.cases.flatMap(item => typeof item?.port === 'string' ? [item.port] : []) : []), 'default'];
 
-function effectiveManifest(node) {
+function effectiveManifest(node, branch) {
   const manifest = manifests.get(`${node.type}@${node.type_version}`);
   if (manifest && ['python.function', 'connector.operation', 'ai.analyze'].includes(node.type)) {
     if (inputSchemaIssues(node.config.input_schema).length || inputSchemaIssues(node.config.output_schema).length) return manifest;
@@ -80,9 +83,10 @@ function effectiveManifest(node) {
     };
   }
   if (!manifest || node.type !== 'logic.merge' || inputSchemaIssues(node.config.value_schema, '/config/value_schema').length) return manifest;
+  const required = (branch ? branchPorts(branch) : ['true', 'false']).map(port => port + '_value');
   return {...manifest,
-    input_schema: {type: 'object', required: ['true_value', 'false_value'], additionalProperties: false,
-      properties: {true_value: node.config.value_schema, false_value: node.config.value_schema}},
+    input_schema: {type: 'object', required, additionalProperties: false,
+      properties: Object.fromEntries(required.map(port => [port, node.config.value_schema]))},
     output_schema: {type: 'object', required: ['value'], additionalProperties: false,
       properties: {value: node.config.value_schema}},
   };
@@ -98,19 +102,22 @@ function graphPlan(document, nodes, issues) {
     }
     outgoing.get(edge.from).push(edge);
     incoming.get(edge.to).push(edge);
-    const allowed = nodes.get(edge.from).type === 'logic.if' ? ['true', 'false'] : ['success'];
+    const source = nodes.get(edge.from);
+    const allowed = isBranch(source) ? branchPorts(source) : ['success'];
     if (!allowed.includes(edge.port)) issues.push(issue('UNKNOWN_PORT', `/edges/${index}/port`, 'Use a declared control port.'));
   });
   if (!nodes.has(document.entry_node_id)) issues.push(issue('UNKNOWN_ENTRY', '/entry_node_id', 'The entry node must exist.'));
   for (const node of nodes.values()) {
     const next = outgoing.get(node.id), previous = incoming.get(node.id);
-    if (node.type === 'logic.if') {
-      if (next.length !== 2 || new Set(next.map(edge => edge.port)).size !== 2 || !next.some(edge => edge.port === 'true') || !next.some(edge => edge.port === 'false')) {
-        issues.push(issue('INVALID_BRANCH', '/edges', 'Exclusive branches require exactly one true and one false edge.'));
+    if (isBranch(node)) {
+      const ports = branchPorts(node);
+      const connected = new Set(next.map(edge => edge.port));
+      if (next.length !== ports.length || connected.size !== ports.length || ports.some(port => !connected.has(port))) {
+        issues.push(issue('INVALID_BRANCH', '/edges', 'Connect exactly one path per branch route.'));
       }
     } else if (next.length > 1 && node.type !== 'logic.merge') issues.push(issue('UNSUPPORTED_CONTROL_FLOW', '/edges', 'Only exclusive condition nodes may fork.'));
     if (node.type === 'logic.merge') {
-      if (previous.length !== 2 || next.length > 1) issues.push(issue('INVALID_MERGE', '/edges', 'An exclusive merge requires both branch arms and one continuation.'));
+      if (previous.length < 2 || next.length > 1) issues.push(issue('INVALID_MERGE', '/edges', 'A merge requires one incoming path per branch route.'));
     } else if (previous.length > 1) issues.push(issue('UNSUPPORTED_CONTROL_FLOW', '/edges', 'Only a paired exclusive merge may join branches.'));
   }
   if (incoming.get(document.entry_node_id)?.length) issues.push(issue('CYCLIC_GRAPH', '/edges', 'The invocation entry cannot have incoming edges.'));
@@ -153,14 +160,16 @@ function graphPlan(document, nodes, issues) {
   }
   const branches = new Map();
   for (const node of nodes.values()) {
-    if (node.type !== 'logic.if' || !Object.hasOwn(node.config, 'merge_node_id')) continue;
+    if (!isBranch(node) || node.config.merge_node_id == null) continue;
     const mergeId = node.config.merge_node_id, merge = nodes.get(mergeId);
     if (!merge || merge.type !== 'logic.merge' || merge.config.branch_node_id !== node.id) {
       issues.push(issue('INVALID_MERGE', '/nodes', 'Each exclusive condition requires its own paired merge.'));
       continue;
     }
-    const arms = {};
-    for (const port of ['true', 'false']) {
+    if (incoming.get(mergeId).length !== outgoing.get(node.id).length) issues.push(issue('INVALID_BRANCH_SCOPE', '/edges', 'Connect one end per route to the paired merge.'));
+    const arms = new Map();
+    const assigned = new Set();
+    for (const port of branchPorts(node)) {
       const start = outgoing.get(node.id).find(edge => edge.port === port)?.to;
       const pending = start ? [start] : [], members = new Set();
       while (pending.length) {
@@ -169,29 +178,31 @@ function graphPlan(document, nodes, issues) {
         members.add(id);
         for (const edge of outgoing.get(id)) pending.push(edge.to);
       }
-      arms[port] = members;
-      if (!start || !reaches(start, mergeId) || [...members].some(id => !outgoing.get(id).length)) {
+      arms.set(port, members);
+      const touches = start === mergeId ? 1 : [...members].flatMap(id => outgoing.get(id)).filter(edge => edge.to === mergeId).length;
+      if (!start || touches !== 1 || [...members].some(id => !outgoing.get(id).length)) {
         issues.push(issue('INVALID_BRANCH_SCOPE', '/edges', 'Every exclusive arm must reach its paired merge.'));
       }
       for (const id of members) {
+        if (assigned.has(id)) issues.push(issue('INVALID_BRANCH_SCOPE', '/edges', 'Exclusive arms must stay disjoint until the paired merge.'));
+        assigned.add(id);
         if (incoming.get(id).some(edge => edge.from !== node.id && !members.has(edge.from))
           || outgoing.get(id).some(edge => edge.to !== mergeId && !members.has(edge.to))) {
           issues.push(issue('INVALID_BRANCH_SCOPE', '/edges', 'Branch arms cannot be entered or exited through unrelated paths.'));
         }
       }
     }
-    if ([...arms.true].some(id => arms.false.has(id))) issues.push(issue('INVALID_BRANCH_SCOPE', '/edges', 'Exclusive arms must stay disjoint until the paired merge.'));
-    branches.set(mergeId, {branch: node.id, ...arms});
+    branches.set(mergeId, arms);
   }
   for (const node of nodes.values()) {
     if (node.type === 'logic.merge') {
       const branch = nodes.get(node.config.branch_node_id);
-      if (!branch || branch.type !== 'logic.if' || branch.config.merge_node_id !== node.id) issues.push(issue('INVALID_MERGE', '/nodes', 'Each merge must be paired to exactly one exclusive condition.'));
+      if (!isBranch(branch) || branch.config.merge_node_id !== node.id) issues.push(issue('INVALID_MERGE', '/nodes', 'Each merge must be paired to exactly one exclusive condition.'));
     }
-    if (node.type === 'logic.if') {
+    if (isBranch(node)) {
       for (const pair of branches.values()) {
-        for (const arm of ['true', 'false']) {
-          if (pair[arm].has(node.id) && !pair[arm].has(node.config.merge_node_id)) issues.push(issue('INVALID_BRANCH_SCOPE', '/nodes', 'Nested branches must merge within their parent arm.'));
+        for (const members of pair.values()) {
+          if (members.has(node.id) && !members.has(node.config.merge_node_id)) issues.push(issue('INVALID_BRANCH_SCOPE', '/nodes', 'Nested branches must merge within their parent arm.'));
         }
       }
     }
@@ -237,10 +248,12 @@ function bindingInfo(binding, expected, document, nodes, plan, consumer, path, {
   } else if (binding.source === 'node') {
     const producer = nodes.get(binding.node_id);
     if (!producer) return {issue: issue('UNKNOWN_BINDING_NODE', path, 'The referenced producer does not exist.')};
-    const consumerNode = nodes.get(consumer), pair = plan.branches.get(consumer);
-    const arm = inputName === 'true_value' ? 'true' : inputName === 'false_value' ? 'false' : null;
-    const ownedArm = consumerNode?.type === 'logic.merge' && arm && pair?.[arm].has(binding.node_id);
-    if (consumerNode?.type === 'logic.merge' && arm && pair?.[arm === 'true' ? 'false' : 'true'].has(binding.node_id)) return {issue: issue('BINDING_SCOPE_MISMATCH', path, 'Merge inputs may only reference their matching branch arm or a common producer.')};
+    const pair = plan.branches.get(consumer);
+    const port = inputName?.endsWith('_value') ? inputName.slice(0, -6) : null;
+    const arm = pair?.get(port);
+    const ownedArm = arm?.has(binding.node_id) && plan.incoming.get(consumer).some(edge =>
+      arm.has(edge.from) && plan.dominators.get(edge.from)?.has(binding.node_id));
+    if (arm && [...pair].some(([other, members]) => other !== port && members.has(binding.node_id))) return {issue: issue('BINDING_SCOPE_MISMATCH', path, 'Merge inputs may only reference their matching branch arm or a common producer.')};
     const dominates = consumer ? binding.node_id !== consumer && plan.dominators.get(consumer)?.has(binding.node_id)
       : plan.terminals.every(id => plan.dominators.get(id)?.has(binding.node_id));
     const precedes = consumer ? binding.node_id !== consumer && plan.reaches(binding.node_id, consumer) : plan.terminals.some(id => plan.reaches(binding.node_id, id));
@@ -333,7 +346,7 @@ export function validateWorkflow(document) {
   const plan = graphPlan(document, nodes, issues);
   const graphInvalid = issues.some(item => ['DUPLICATE_NODE', 'UNKNOWN_ENTRY', 'UNKNOWN_EDGE_NODE', 'UNSUPPORTED_CONTROL_FLOW', 'CYCLIC_GRAPH', 'UNREACHABLE_NODE', 'INVALID_BRANCH', 'INVALID_MERGE', 'INVALID_BRANCH_SCOPE', 'UNKNOWN_PORT'].includes(item.code));
   document.nodes.forEach((node, index) => {
-    const path = `/nodes/${index}`, manifest = effectiveManifest(node);
+    const path = `/nodes/${index}`, manifest = effectiveManifest(node, nodes.get(node.config.branch_node_id));
     if (!manifest) { issues.push(issue('UNSUPPORTED_NODE', path, 'The pinned node is absent from the contract registry.')); return; }
     const validConfig = manifest.validateConfig(node.config);
     if (!validConfig) issues.push(issue('INVALID_NODE_CONFIG', `${path}/config`, 'The configuration does not satisfy the node contract.'));
@@ -358,6 +371,19 @@ export function validateWorkflow(document) {
         if (result.issue) issues.push(result.issue);
       }
       if (node.type === 'logic.if' && validConfig) issues.push(...conditionIssues(node.config.condition, document, nodes, plan, node.id, `${path}/config/condition`));
+    }
+    if (node.type === 'logic.match' && validConfig) {
+      const ports = new Set(), values = new Set();
+      const selected = graphInvalid ? {} : bindingInfo(node.config.selector, null, document, nodes, plan, node.id, `${path}/config/selector`);
+      if (selected.issue) issues.push(selected.issue);
+      const kind = selected.schema?.type === 'integer' ? 'number' : selected.schema?.type;
+      node.config.cases.forEach(({port, value}, index) => {
+        const at = `${path}/config/cases/${index}`;
+        if (ports.has(port) || values.has(value)) issues.push(issue('DUPLICATE_MATCH_CASE', at, 'Case values and route identifiers must be unique.'));
+        ports.add(port); values.add(value);
+        if (typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER) issues.push(issue('CONDITION_NUMBER_INVALID', at, 'Case numbers must be within the safe numeric range.'));
+        if (selected.schema && kind !== (value === null ? 'null' : typeof value)) issues.push(issue('CONDITION_TYPE_MISMATCH', at, "Each case must match the selected field's type."));
+      });
     }
   });
   if (!graphInvalid) {

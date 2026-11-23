@@ -7,6 +7,12 @@ import {
   schemaValid,
   schemaAtPointer,
   schemasCompatible,
+  branchNode,
+  conditionalNodeType,
+  controlNode,
+  jsonWorkflowNode,
+  mergeNodeType,
+  valueNode,
   type JsonSchema,
 } from "./functionSchemas";
 
@@ -34,11 +40,19 @@ export const AUTHORABLE_NODE_TYPES = [
   "connector.operation",
   "ai.analyze",
   "logic.if",
+  "logic.match",
+  "logic.merge",
 ] as const;
-export { jsonNode } from "./functionSchemas";
-export const conditionalNodeType = "logic.if";
-export const jsonWorkflowNode = (type: string) =>
-  jsonNode(type) || type === conditionalNodeType;
+export {
+  branchNode,
+  conditionalNodeType,
+  controlNode,
+  jsonNode,
+  jsonWorkflowNode,
+  matchNodeType,
+  mergeNodeType,
+  valueNode,
+} from "./functionSchemas";
 export const aiNodeOutputTokens = 1024;
 export type InstalledNodeType = (typeof AUTHORABLE_NODE_TYPES)[number];
 export interface FilterPredicate {
@@ -56,6 +70,43 @@ export interface GraphPort {
   name: string;
   kind: "artifact" | "table" | "metrics" | "json" | "control";
   schema?: JsonSchema;
+}
+
+export function matchCases(
+  node: WorkflowNode,
+): { port: string; value: unknown }[] {
+  return Array.isArray(node.config.cases)
+    ? node.config.cases.flatMap((item) =>
+        object(item) &&
+        typeof item.port === "string" &&
+        /^case_[A-Za-z0-9_-]{1,32}$/.test(item.port)
+          ? [{ port: item.port, value: item.value }]
+          : [],
+      )
+    : [];
+}
+
+export function branchRoutes(
+  node: WorkflowNode,
+): { id: string; name: string }[] {
+  if (node.type === conditionalNodeType)
+    return [
+      { id: "true", name: "True" },
+      { id: "false", name: "False" },
+    ];
+  return [
+    ...matchCases(node).map(({ port, value }) => ({
+      id: port,
+      name: JSON.stringify(value) ?? port,
+    })),
+    { id: "default", name: "Default" },
+  ];
+}
+
+export function valueSchema(node: WorkflowNode): unknown {
+  return node.type === mergeNodeType
+    ? node.config.value_schema
+    : node.config.output_schema;
 }
 export interface GraphIssue {
   code: string;
@@ -80,6 +131,7 @@ export interface GraphProjection {
     source: string;
     target: string;
     port: string;
+    label?: string;
     sourceHandle?: string;
     targetHandle?: string;
   }[];
@@ -365,11 +417,13 @@ function reaches(
   definition: WorkflowDefinition,
   source: string,
   target: string,
+  stop?: string,
 ): boolean {
   const pending = [source];
   const visited = new Set<string>();
   while (pending.length) {
     const current = pending.pop()!;
+    if (current === stop) continue;
     if (current === target) return true;
     if (visited.has(current)) continue;
     visited.add(current);
@@ -423,10 +477,10 @@ function checkConnection(
   port = "success",
 ): void {
   const sourceNode = node(definition, source);
-  node(definition, target);
+  const targetNode = node(definition, target);
   if (
-    sourceNode.type === conditionalNodeType
-      ? port !== "true" && port !== "false"
+    branchNode(sourceNode.type)
+      ? !branchRoutes(sourceNode).some((route) => route.id === port)
       : port !== "success"
   )
     fail("INVALID_PORT", "Choose a valid route from this step.");
@@ -446,7 +500,10 @@ function checkConnection(
       "MULTIPLE_OUTPUTS",
       "Disconnect the step's existing outgoing connection first.",
     );
-  if (definition.edges.some((edge) => edge.to === target))
+  if (
+    targetNode.type !== mergeNodeType &&
+    definition.edges.some((edge) => edge.to === target)
+  )
     fail(
       "MULTIPLE_INPUTS",
       "Disconnect the step's existing incoming connection first.",
@@ -555,6 +612,8 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
     "report.render_pdf": { template_id: "sales_digest_v1" },
     "artifact.output": {},
     "logic.if": {},
+    "logic.match": {},
+    "logic.merge": {},
     "python.function": {
       source: "",
       input_schema: structuredClone(emptyObjectSchema),
@@ -635,12 +694,26 @@ export function nodePorts(value: WorkflowNode): {
   inputs: GraphPort[];
   outputs: GraphPort[];
 } {
-  if (value.type === conditionalNodeType)
+  if (branchNode(value.type))
     return {
       inputs: [{ id: "control", name: "Previous step", kind: "control" }],
+      outputs: branchRoutes(value).map((route) => ({
+        ...route,
+        kind: "control",
+      })),
+    };
+  if (value.type === mergeNodeType)
+    return {
+      inputs: [{ id: "control", name: "Branch ends", kind: "control" }],
       outputs: [
-        { id: "true", name: "True", kind: "control" },
-        { id: "false", name: "False", kind: "control" },
+        {
+          id: "value",
+          name: "value",
+          kind: "json",
+          schema: schemaValid(value.config.value_schema)
+            ? value.config.value_schema
+            : undefined,
+        },
       ],
     };
   if (jsonNode(value.type))
@@ -703,14 +776,13 @@ export function connectionOperations(
 ): GraphOperation[] {
   const from = node(definition, source);
   const to = node(definition, target);
-  if (from.type === conditionalNodeType || to.type === conditionalNodeType) {
-    const port =
-      from.type === conditionalNodeType ? (sourceHandle ?? "") : "success";
+  if (controlNode(from.type) || controlNode(to.type)) {
+    const port = branchNode(from.type) ? (sourceHandle ?? "") : "success";
     checkConnection(definition, source, target, port);
     if (!jsonWorkflowNode(from.type) || !jsonWorkflowNode(to.type))
       fail(
         "INCOMPATIBLE_PORTS",
-        "Conditional Nodes connect to JSON workflow steps.",
+        "Branch and merge nodes connect to JSON workflow steps.",
       );
     const operations: GraphOperation[] = [
       {
@@ -720,15 +792,52 @@ export function connectionOperations(
         to_node_id: target,
       },
     ];
-    if (jsonNode(to.type)) {
-      const previous = previousJsonStep(definition, source);
-      if (previous)
-        operations.push({
-          op: "set_binding",
-          node_id: target,
-          input_name: "value",
-          binding: { source: "node", node_id: previous.id, pointer: "/value" },
-        });
+    const previous = previousJsonStep(definition, source);
+    const binding = previous
+      ? { source: "node", node_id: previous.id, pointer: "/value" }
+      : { source: "input", pointer: "" };
+    if (to.type === mergeNodeType) {
+      const route = mergeRoute(definition, to, source, port);
+      if (!route)
+        fail(
+          "INVALID_MERGE",
+          "Choose a branch for the Merge Node and connect one of its route ends.",
+        );
+      if (
+        definition.edges.some(
+          (edge) =>
+            edge.to === target &&
+            mergeRoute(definition, to, edge.from, edge.port) === route,
+        )
+      )
+        fail(
+          "INVALID_MERGE",
+          "Disconnect the existing end of this route first.",
+        );
+      if (!Object.hasOwn(to.config, "value_schema")) {
+        const schema = previous
+          ? valueSchema(previous)
+          : definition.input_schema;
+        if (schemaValid(schema))
+          operations.push({
+            op: "update_node_config",
+            node_id: target,
+            changes: { value_schema: schema },
+          });
+      }
+      operations.push({
+        op: "set_binding",
+        node_id: target,
+        input_name: route + "_value",
+        binding,
+      });
+    } else if (jsonNode(to.type) && previous) {
+      operations.push({
+        op: "set_binding",
+        node_id: target,
+        input_name: "value",
+        binding,
+      });
     }
     return operations;
   }
@@ -758,6 +867,29 @@ export function connectionOperations(
   ];
 }
 
+export function mergeRoute(
+  definition: WorkflowDefinition,
+  merge: WorkflowNode,
+  source: string,
+  sourcePort: string,
+): string | undefined {
+  const branch = definition.nodes.find(
+    (step) => step.id === merge.config.branch_node_id,
+  );
+  if (
+    !branch ||
+    !branchNode(branch.type) ||
+    branch.config.merge_node_id !== merge.id
+  )
+    return;
+  if (source === branch.id) return sourcePort;
+  const routes = definition.edges.filter(
+    (edge) =>
+      edge.from === branch.id && reaches(definition, edge.to, source, merge.id),
+  );
+  return routes.length === 1 ? routes[0].port : undefined;
+}
+
 export function previousJsonStep(
   definition: WorkflowDefinition,
   id: string,
@@ -767,7 +899,7 @@ export function previousJsonStep(
   while (current && !visited.has(current)) {
     visited.add(current);
     const step = definition.nodes.find((item) => item.id === current);
-    if (step && jsonNode(step.type)) return step;
+    if (step && valueNode(step.type)) return step;
     current = definition.edges.find((edge) => edge.to === current)?.from;
   }
   return undefined;
@@ -812,12 +944,19 @@ export function applyGraphOperation(
     }
     case "set_binding": {
       const target = node(result, op.node_id);
-      if (
-        !nodePorts(target).inputs.some(
-          (input) => input.name === op.input_name,
-        ) ||
-        !validBinding(op.binding)
-      )
+      const branch = result.nodes.find(
+        (item) => item.id === target.config.branch_node_id,
+      );
+      const allowed =
+        target.type === mergeNodeType
+          ? !!branch &&
+            branchRoutes(branch).some(
+              (route) => route.id + "_value" === op.input_name,
+            )
+          : nodePorts(target).inputs.some(
+              (input) => input.name === op.input_name,
+            );
+      if (!allowed || !validBinding(op.binding))
         fail(
           "INVALID_BINDING",
           "Choose a declared input and a canonical data binding.",
@@ -825,6 +964,9 @@ export function applyGraphOperation(
       target.inputs[op.input_name] = op.binding;
       break;
     }
+    case "remove_binding":
+      delete node(result, op.node_id).inputs[op.input_name];
+      break;
     case "connect_control":
       checkConnection(result, op.from_node_id, op.to_node_id, op.port);
       if (
@@ -952,8 +1094,7 @@ export function diffGraph(
     const before = original.nodes[found];
     if (
       before.type !== desired.type ||
-      Object.keys(before.config).some((key) => !(key in desired.config)) ||
-      Object.keys(before.inputs).some((key) => !(key in desired.inputs))
+      Object.keys(before.config).some((key) => !(key in desired.config))
     )
       break;
     retained.add(desired.id);
@@ -1027,6 +1168,13 @@ export function diffGraph(
             node_id: desired.id,
             input_name: name,
             binding,
+          });
+      for (const name of Object.keys(before.inputs))
+        if (!(name in desired.inputs))
+          operations.push({
+            op: "remove_binding",
+            node_id: desired.id,
+            input_name: name,
           });
     }
   }
@@ -1156,9 +1304,9 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
                   (node) => node.id === binding.node_id,
                 );
                 return producer &&
-                  jsonNode(producer.type) &&
+                  valueNode(producer.type) &&
                   binding.pointer === "/value"
-                  ? producer.config.output_schema
+                  ? valueSchema(producer)
                   : null;
               })()
             : null;
@@ -1266,32 +1414,52 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
         });
     for (const binding of Object.values(item.inputs)) check(binding, item.id);
     const outgoing = definition.edges.filter((edge) => edge.from === item.id);
-    if (item.type === conditionalNodeType) {
-      if (!item.config.condition)
+    if (branchNode(item.type)) {
+      if (
+        item.type === conditionalNodeType
+          ? !item.config.condition
+          : !item.config.selector || !matchCases(item).length
+      )
         issues.push({
           code: "CONDITION_REQUIRED",
-          message: "Set a condition for this step.",
+          message: "Save the condition or cases for this step.",
           nodeId: item.id,
         });
+      const routes = branchRoutes(item);
       if (
-        outgoing.length !== 2 ||
-        !outgoing.some((edge) => edge.port === "true") ||
-        !outgoing.some((edge) => edge.port === "false")
+        outgoing.length !== routes.length ||
+        routes.some((route) => !outgoing.some((edge) => edge.port === route.id))
       )
         issues.push({
           code: "INVALID_BRANCH",
-          message: "Connect both the True and False routes.",
+          message: "Connect every route from this step.",
           nodeId: item.id,
         });
     }
+    if (item.type === mergeNodeType) {
+      const branch = definition.nodes.find(
+        (step) => step.id === item.config.branch_node_id,
+      );
+      if (
+        !branch ||
+        branch.config.merge_node_id !== item.id ||
+        branchRoutes(branch).some((route) => !item.inputs[route.id + "_value"])
+      )
+        issues.push({
+          code: "INVALID_MERGE",
+          nodeId: item.id,
+          message:
+            "Pair this merge with its branch and connect the end of every route.",
+        });
+    }
     if (
-      (item.type !== conditionalNodeType && outgoing.length > 1) ||
-      definition.edges.filter((edge) => edge.to === item.id).length > 1
+      (!branchNode(item.type) && outgoing.length > 1) ||
+      (item.type !== mergeNodeType &&
+        definition.edges.filter((edge) => edge.to === item.id).length > 1)
     )
       issues.push({
         code: "NONLINEAR_GRAPH",
-        message:
-          "Only Conditional Nodes can have two outgoing routes. Each step has one incoming route.",
+        message: "Use branches to split routes and a Merge Node to join them.",
         nodeId: item.id,
       });
   }
@@ -1346,6 +1514,11 @@ export function orderedNodes(definition: WorkflowDefinition): WorkflowNode[] {
   const visit = (id: string) => {
     const current = definition.nodes.find((item) => item.id === id);
     if (!current || visited.has(current.id)) return;
+    if (
+      current.type === mergeNodeType &&
+      definition.edges.some((edge) => edge.to === id && !visited.has(edge.from))
+    )
+      return;
     result.push(current);
     visited.add(current.id);
     for (const edge of definition.edges) if (edge.from === id) visit(edge.to);
@@ -1363,22 +1536,27 @@ export function commonResultStep(
   definition: WorkflowDefinition,
   id: string,
 ): boolean {
+  if (!reaches(definition, definition.entry_node_id, id)) return false;
+  const pending = [definition.entry_node_id];
   const visited = new Set<string>();
-  let current = definition.entry_node_id;
-  while (current && !visited.has(current)) {
+  while (pending.length) {
+    const current = pending.pop()!;
+    if (current === id || visited.has(current)) continue;
     visited.add(current);
-    if (current === id) return true;
     const successors = definition.edges.filter((edge) => edge.from === current);
+    const step = definition.nodes.find((node) => node.id === current);
     if (
-      successors.length !== 1 ||
-      definition.nodes.some(
-        (node) => node.id === current && node.type === conditionalNodeType,
-      )
+      !successors.length ||
+      (step &&
+        branchNode(step.type) &&
+        branchRoutes(step).some(
+          (route) => !successors.some((edge) => edge.port === route.id),
+        ))
     )
       return false;
-    current = successors[0].to;
+    pending.push(...successors.map((edge) => edge.to));
   }
-  return false;
+  return true;
 }
 
 export function editorProjection(
@@ -1414,7 +1592,7 @@ export function editorProjection(
       const from = definition.nodes.find((item) => item.id === edge.from);
       const to = definition.nodes.find((item) => item.id === edge.to);
       const control =
-        from?.type === conditionalNodeType || to?.type === conditionalNodeType;
+        (!!from && controlNode(from.type)) || (!!to && controlNode(to.type));
       const pair = connections.find(
         (item) => item.source === from?.type && item.target === to?.type,
       );
@@ -1424,12 +1602,14 @@ export function editorProjection(
         source: edge.from,
         target: edge.to,
         port: edge.port,
+        label:
+          from && branchNode(from.type)
+            ? branchRoutes(from).find((route) => route.id === edge.port)?.name
+            : undefined,
         ...(control
           ? {
-              sourceHandle:
-                from?.type === conditionalNodeType ? edge.port : "value",
-              targetHandle:
-                to?.type === conditionalNodeType ? "control" : "value",
+              sourceHandle: from && branchNode(from.type) ? edge.port : "value",
+              targetHandle: to && controlNode(to.type) ? "control" : "value",
             }
           : from && to && jsonNode(from.type) && jsonNode(to.type)
             ? { sourceHandle: "value", targetHandle: "value" }

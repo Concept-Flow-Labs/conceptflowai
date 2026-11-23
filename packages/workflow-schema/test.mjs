@@ -89,6 +89,22 @@ test('terminal conditional routes require both ports and an output available on 
   document.edges[2].port = 'true';
   assert.ok(validateWorkflow(document).issues.some(issue => issue.code === 'INVALID_BRANCH'));
 });
+test('Multi-Conditions routes can merge and continue with a common typed output', async () => {
+  const document = JSON.parse(await readFile(new URL('./fixtures/multi-merge.valid.json', import.meta.url), 'utf8'));
+  assert.deepEqual(validateWorkflow(document), {valid: true, issues: []});
+  const wrongArm = structuredClone(document);
+  wrongArm.nodes[5].inputs.case_1_value.node_id = 'followup';
+  assert.ok(validateWorkflow(wrongArm).issues.some(issue => issue.code === 'BINDING_SCOPE_MISMATCH'));
+  const duplicate = structuredClone(document);
+  duplicate.nodes[1].config.cases[1].value = 'match';
+  assert.ok(validateWorkflow(duplicate).issues.some(issue => issue.code === 'DUPLICATE_MATCH_CASE'));
+  const wrongType = structuredClone(document);
+  wrongType.nodes[1].config.cases[1].value = 5;
+  assert.ok(validateWorkflow(wrongType).issues.some(issue => issue.code === 'CONDITION_TYPE_MISMATCH'));
+  const missing = structuredClone(document);
+  delete missing.nodes[5].inputs.default_value;
+  assert.ok(validateWorkflow(missing).issues.some(issue => issue.code === 'INVALID_NODE_INPUTS'));
+});
 for (const {name, document, valid, codes} of advancedCases) {
   test(`shared advanced contract: ${name}`, () => {
     const result = validateWorkflow(document);

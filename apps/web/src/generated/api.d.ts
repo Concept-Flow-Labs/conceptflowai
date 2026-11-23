@@ -6720,6 +6720,16 @@ export interface operations {
                          */
                         op: "set_binding";
                     } | {
+                        /** Input Name */
+                        input_name: string;
+                        /** Node Id */
+                        node_id: string;
+                        /**
+                         * Op
+                         * @constant
+                         */
+                        op: "remove_binding";
+                    } | {
                         /** Alias */
                         alias: string;
                         /**

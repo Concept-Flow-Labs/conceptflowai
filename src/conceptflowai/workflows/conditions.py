@@ -234,6 +234,20 @@ def _equal(left: Any, right: Any) -> bool:
     return bool(left == right)
 
 
+def select_case(value: Any, cases: list[JsonObject]) -> str:
+    """Match an exact JSON scalar and keep booleans distinct from numbers."""
+    if value is MISSING:
+        raise ConditionError("CONDITION_VALUE_MISSING")
+    if not _safe_numbers(value):
+        raise ConditionError("CONDITION_NUMBER_INVALID")
+    if _kind(value) not in {"string", "number", "boolean", "null"}:
+        raise ConditionError("CONDITION_TYPE_MISMATCH")
+    for case in cases:
+        if _equal(value, case["value"]):
+            return str(case["port"])
+    return "default"
+
+
 def evaluate_condition(condition: Any, resolve: Callable[[JsonObject], Any]) -> bool:
     """Interpret a validated AST; callers supply data only, never executable expressions.
 

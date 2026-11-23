@@ -11,7 +11,9 @@ import {
   fileInputName,
   fileInputSchema,
   createNode,
-  conditionalNodeType,
+  branchNode,
+  mergeNodeType,
+  mergeRoute,
   editorProjection,
   filterConfigValid,
   GraphError,
@@ -131,7 +133,10 @@ export function removeNodeOperations(
   id: string,
 ): GraphOperation[] {
   const selected = definition.nodes.find((node) => node.id === id);
-  const removal: GraphOperation[] = [{ op: "remove_node", node_id: id }];
+  const removal: GraphOperation[] = definition.edges
+    .filter((edge) => edge.from === id)
+    .flatMap((edge) => mergeBindingRemoval(definition, edge));
+  removal.push({ op: "remove_node", node_id: id });
   if (selected && jsonNode(selected.type)) {
     const requirements = definition.ui?.action_requirements;
     if (isObject(requirements) && Object.hasOwn(requirements, id)) {
@@ -212,13 +217,27 @@ export function removeNodeOperations(
       });
     return removal;
   }
-  if (selected?.type === conditionalNodeType) {
+  if (
+    selected &&
+    (branchNode(selected.type) || selected.type === mergeNodeType)
+  ) {
     const outputs = Object.fromEntries(
       Object.entries(definition.outputs).filter(
         ([, binding]) => binding.source !== "node" || binding.node_id !== id,
       ),
     );
     removal.push({ op: "set_outputs", outputs });
+  }
+  if (selected?.type === mergeNodeType) {
+    const branch = definition.nodes.find(
+      (step) => step.id === selected.config.branch_node_id,
+    );
+    if (branch?.config.merge_node_id === id)
+      removal.push({
+        op: "update_node_config",
+        node_id: branch.id,
+        changes: { merge_node_id: null },
+      });
   }
   if (selected?.type !== "table.filter") return removal;
   const incoming = definition.edges.filter((edge) => edge.to === id);
@@ -269,6 +288,99 @@ export function removeNodeOperations(
     },
     { op: "set_layout", ui: { ...definition.ui, positions } },
   ];
+}
+
+function mergeBindingRemoval(
+  definition: WorkflowDefinition,
+  edge: WorkflowDefinition["edges"][number],
+): GraphOperation[] {
+  const target = definition.nodes.find((step) => step.id === edge.to);
+  if (target?.type !== mergeNodeType) return [];
+  const port = mergeRoute(definition, target, edge.from, edge.port);
+  return port
+    ? [
+        {
+          op: "remove_binding",
+          node_id: target.id,
+          input_name: port + "_value",
+        },
+      ]
+    : [];
+}
+
+export function disconnectEdgeOperations(
+  definition: WorkflowDefinition,
+  edge: WorkflowDefinition["edges"][number],
+): GraphOperation[] {
+  return [
+    ...mergeBindingRemoval(definition, edge),
+    {
+      op: "disconnect_control",
+      from_node_id: edge.from,
+      to_node_id: edge.to,
+      port: edge.port,
+    },
+  ];
+}
+
+export function mergeConfigurationOperations(
+  definition: WorkflowDefinition,
+  mergeId: string,
+  branchId: string,
+  schema?: Record<string, unknown>,
+): GraphOperation[] {
+  const merge = definition.nodes.find((step) => step.id === mergeId);
+  const branch = definition.nodes.find((step) => step.id === branchId);
+  if (
+    merge?.type !== mergeNodeType ||
+    !branch ||
+    !branchNode(branch.type) ||
+    (branch.config.merge_node_id && branch.config.merge_node_id !== mergeId)
+  )
+    throw new GraphError(
+      "INVALID_MERGE",
+      "Choose an unpaired Conditional or Multi-Conditions Node.",
+    );
+  const previous = definition.nodes.find(
+    (step) => step.id === merge.config.branch_node_id,
+  );
+  const operations: GraphOperation[] = [];
+  if (previous?.id !== branchId) {
+    if (definition.edges.some((edge) => edge.to === mergeId))
+      throw new GraphError(
+        "INVALID_MERGE",
+        "Disconnect the incoming routes before changing the paired branch.",
+      );
+    if (previous?.config.merge_node_id === mergeId)
+      operations.push({
+        op: "update_node_config",
+        node_id: previous.id,
+        changes: { merge_node_id: null },
+      });
+    operations.push(
+      ...Object.keys(merge.inputs).map((name): GraphOperation => ({
+        op: "remove_binding",
+        node_id: mergeId,
+        input_name: name,
+      })),
+    );
+  }
+  operations.push(
+    {
+      op: "update_node_config",
+      node_id: branchId,
+      changes: { merge_node_id: mergeId },
+    },
+    {
+      op: "update_node_config",
+      node_id: mergeId,
+      changes: {
+        branch_node_id: branchId,
+        ...(schema && { value_schema: schema }),
+      },
+    },
+  );
+  return operations;
 }
 export function filterConfigOperations(
   definition: WorkflowDefinition,
@@ -363,14 +475,12 @@ export function addNodeOperations(
     );
   const step = createNode(type, id);
   const operations: GraphOperation[] = [{ op: "add_node", node: step }];
-  const branching = definition.nodes.some(
-    (node) => node.type === conditionalNodeType,
-  );
+  const branching = definition.nodes.some((node) => branchNode(node.type));
   const previous =
     !branching && jsonWorkflowNode(type)
       ? orderedNodes(definition).at(-1)
       : undefined;
-  if (type === conditionalNodeType) {
+  if (branchNode(type)) {
     if (previous)
       operations.push({
         op: "connect_control",
@@ -485,7 +595,7 @@ export function addNodeOperations(
       });
     }
   }
-  if (!definition.nodes.length)
+  if (!definition.nodes.length && type !== mergeNodeType)
     operations.push({ op: "set_entry_node", node_id: id });
   if (type === "artifact.output" && !definition.outputs.report)
     operations.push({
@@ -505,10 +615,19 @@ export function addNodeOperations(
           x: positions[previous.id].x + 390,
           y: positions[previous.id].y,
         }
-      : {
-          x: 60 + (definition.nodes.length % 3) * 280,
-          y: 60 + Math.floor(definition.nodes.length / 3) * 200,
-        });
+      : branching
+        ? {
+            x:
+              Math.max(
+                60,
+                ...Object.values(positions).map((point) => point.x),
+              ) + 390,
+            y: 60,
+          }
+        : {
+            x: 60 + (definition.nodes.length % 3) * 280,
+            y: 60 + Math.floor(definition.nodes.length / 3) * 200,
+          });
   operations.push({ op: "set_layout", ui: { ...definition.ui, positions } });
   return operations;
 }

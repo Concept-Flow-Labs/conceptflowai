@@ -8,12 +8,13 @@ artifact access, install an implementation, publish a revision or authorize a ru
 
 The installed application executes the manual linear CSV/selected XLSX → optional
 typed row filter → exact aggregation → trusted PDF → private download profile.
-The JSON execution profile supports terminal routes with `logic.if`.
-Paired `logic.merge` remains available for interchange. Publication and run
-admission check the server's installed registry and execution profile.
+The JSON execution profile supports exclusive routes with `logic.if` and
+`logic.match`. Either node can pair with `logic.merge` and continue along
+a shared path. Publication and run admission check the server's installed
+registry and execution profile.
 
 The JSON profile supports typed `python.function`, `ai.analyze`,
-`connector.operation` and `logic.if` steps. Connector configuration pins a versioned catalog
+`connector.operation` steps alongside the control nodes. Connector configuration pins a versioned catalog
 operation, an account-binding alias and closed argument/result schemas. Arguments
 must prove compatibility with the operation contract; account ownership, active
 grants, deployment readiness and exact write approvals are server checks.
@@ -85,14 +86,22 @@ fallback, and no value is silently coerced.
 
 `logic.if` requires `config.condition` and one edge on each of its `true` and
 `false` ports. Omit `config.merge_node_id` for routes that end independently.
-Required workflow outputs must be available at both endings. See
+Required workflow outputs must be available at all endings. See
 `fixtures/conditional.valid.json`.
 
-For interchange with a paired merge, set `config.merge_node_id` and set
-`config.branch_node_id` on the matching `logic.merge`. Both arms must reach
-their paired merge, remain disjoint until it, and stay within their parent
-arms. Nested conditions must merge inside their parent arm. General forks,
-joins, cycles and parallel execution are unavailable.
+`logic.match` takes a typed binding in `config.selector` and one to ten
+`config.cases`, each with a distinct scalar `value` and a stable `case_…`
+`port`. Each port has one edge, including the separate `default` port.
+Strings compare exactly, including case. Case values use the selector field’s
+type and integers compare in the same numeric range as other numbers.
+`fixtures/multi-merge.valid.json` shows a case split with a common continuation.
+
+To join routes, set `config.merge_node_id` on the branching node and
+`config.branch_node_id` on the matching `logic.merge`. Every route must stay
+disjoint until its paired merge and reach it through one incoming edge.
+Nested branches must merge within their parent route. Each merge input uses
+the route's port as a prefix, such as `true_value`, `case_1_value`, or
+`default_value`. The merge emits the selected input as `value`.
 
 The condition AST supports:
 
@@ -111,9 +120,9 @@ including nested literal values, stay within the shared safe numeric range
 execution, unrestricted operators or remote references are allowed.
 
 A merge's `config.value_schema` uses the same bounded explicit schema dialect as
-workflow inputs. It types required inputs `true_value`/`false_value` and output
-`value`. Each input may reference a common dominating producer or its matching
-arm; the opposite arm is invalid even with a fallback. A matching arm value may
+workflow inputs. It types each route input and the output. Each input may
+reference a common dominating producer or a producer available at the end of
+its route. A producer from another route is invalid even with a fallback. A matching route value may
 be required because the merge selects only its active input. Ordinary consumers
 after the merge must reference the merge's typed `value`, or explicitly mark a
 reachable arm producer optional with a default. See

@@ -464,14 +464,23 @@ const jsonNodeTypes = [
 ] as const;
 export const jsonNode = (type: string): boolean =>
   jsonNodeTypes.some((kind) => kind === type);
+export const conditionalNodeType = "logic.if";
+export const matchNodeType = "logic.match";
+export const mergeNodeType = "logic.merge";
+export const branchNode = (type: string) =>
+  type === conditionalNodeType || type === matchNodeType;
+export const controlNode = (type: string) =>
+  branchNode(type) || type === mergeNodeType;
+export const jsonWorkflowNode = (type: string) =>
+  jsonNode(type) || controlNode(type);
+export const valueNode = (type: string) =>
+  jsonNode(type) || type === mergeNodeType;
 
 export function functionWorkflow(
   definition: { nodes: { type: string }[] } | undefined,
 ): boolean {
   return (
     !!definition?.nodes.length &&
-    definition.nodes.every(
-      (node) => jsonNode(node.type) || node.type === "logic.if",
-    )
+    definition.nodes.every((node) => jsonWorkflowNode(node.type))
   );
 }

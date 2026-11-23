@@ -23,7 +23,7 @@ import {
 import { useWorkspace } from "./App";
 import { ErrorNotice, Loading, PageHeading, shortDate, Status } from "./ui";
 import { stepPollingInterval } from "./queryPolicy";
-import { functionWorkflow } from "./functionSchemas";
+import { controlNode, functionWorkflow } from "./functionSchemas";
 import { downloadRunResult, resultDownloadFormat } from "./resultDownloads";
 import { RunDelivery } from "./RunDelivery";
 import { RunConnectorEffects } from "./RunConnectorEffects";
@@ -374,8 +374,8 @@ function RunDetails({ runId }: { runId: string }) {
                       <AttemptHistory
                         runId={runId}
                         step={step}
-                        showOutput={definition?.nodes.some(
-                          (node) => node.type === "logic.if",
+                        showOutput={definition?.nodes.some((node) =>
+                          controlNode(node.type),
                         )}
                       />
                     )}

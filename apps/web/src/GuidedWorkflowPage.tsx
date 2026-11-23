@@ -18,7 +18,12 @@ import {
   type Versioned,
 } from "./api";
 import { JsonInputForm, ValidationIssues } from "./FunctionFields";
-import { emptyObjectSchema, isObject, valueIssues } from "./functionSchemas";
+import {
+  controlNode,
+  emptyObjectSchema,
+  isObject,
+  valueIssues,
+} from "./functionSchemas";
 import {
   blankWorkflow,
   diffGraph,
@@ -106,7 +111,7 @@ export function GuidedWorkflowPage() {
       return <p role="alert">This workflow is read-only.</p>;
     if (
       definitionOf(draft.data).ui?.guided_builder === false ||
-      definitionOf(draft.data).nodes.some((node) => node.type === "logic.if")
+      definitionOf(draft.data).nodes.some((node) => controlNode(node.type))
     )
       return <Navigate to={`/app/workflows/${workflowId}/build`} replace />;
   } else if (!["owner", "admin", "builder"].includes(workspace.role)) {

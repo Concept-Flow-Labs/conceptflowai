@@ -417,7 +417,19 @@ def function_connections(
         manifest = manifests.get((consumer["type"], consumer["type_version"]))
         if manifest is None:
             continue
-        inputs, _ = effective_node_schemas(consumer, manifest)
+        branch = (
+            next(
+                (
+                    item
+                    for item in definition["nodes"]
+                    if item["id"] == consumer["config"].get("branch_node_id")
+                ),
+                None,
+            )
+            if consumer["type"] == "logic.merge"
+            else None
+        )
+        inputs, _ = effective_node_schemas(consumer, manifest, branch)
         for name, link in consumer["inputs"].items():
             if link.get("source") != "node" or link.get("node_id") != node["id"]:
                 continue

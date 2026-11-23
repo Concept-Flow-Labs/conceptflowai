@@ -1052,10 +1052,14 @@ class RuntimeJobs:
                 if edge["from"] == step.node_id and edge["to"] != successor_id
             ]
             if bypassed:
+                branch = next(
+                    node for node in run.definition["nodes"] if node["id"] == step.node_id
+                )
+                merge_id = branch["config"].get("merge_node_id")
                 skipped: set[str] = set()
                 while bypassed:
                     node_id = bypassed.pop()
-                    if node_id not in skipped:
+                    if node_id != merge_id and node_id not in skipped:
                         skipped.add(node_id)
                         bypassed.extend(edge["to"] for edge in edges if edge["from"] == node_id)
                 for other in session.scalars(

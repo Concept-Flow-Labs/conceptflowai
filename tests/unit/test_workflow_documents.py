@@ -102,6 +102,27 @@ def test_patch_batch_is_bounded() -> None:
             PatchRequest.model_validate({"operations": operations})
 
 
+def test_merge_route_binding_can_be_removed_and_restored_in_the_draft(identity: UUID) -> None:
+    document = admit_draft(
+        json.loads(FIXTURE.with_name("multi-merge.valid.json").read_text()), identity
+    )
+    removed = patch(
+        document, {"op": "remove_binding", "node_id": "merge", "input_name": "default_value"}
+    )
+    assert "default_value" not in removed["nodes"][5]["inputs"]
+    assert "INVALID_NODE_INPUTS" in {issue.code for issue in validate_workflow(removed).issues}
+    restored = patch(
+        removed,
+        {
+            "op": "set_binding",
+            "node_id": "merge",
+            "input_name": "default_value",
+            "binding": document["nodes"][5]["inputs"]["default_value"],
+        },
+    )
+    assert restored == document
+
+
 def test_patch_is_atomic_and_uses_shallow_config_changes(document: dict[str, Any]) -> None:
     original = copy.deepcopy(document)
     request = PatchRequest.model_validate(

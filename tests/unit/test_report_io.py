@@ -258,10 +258,12 @@ def test_actual_installed_registry_pins_report_nodes_and_conditional_control() -
         "report.render_pdf",
         "artifact.output",
         "logic.if",
+        "logic.match",
+        "logic.merge",
     }
     assert {key[1] for key in entries if key[0] == "table.aggregate"} == {"1.0.0", "1.1.0"}
     assert {key[1] for key in entries if key[0] == "table.filter"} == {"1.0.0"}
-    assert len({entry.implementation_digest for entry in entries.values()}) == 8
+    assert len({entry.implementation_digest for entry in entries.values()}) == 10
     for entry in entries.values():
         assert len(entry.implementation_digest) == 64 and int(entry.implementation_digest, 16) >= 0
     pdf = entries["report.render_pdf", "1.0.0"]

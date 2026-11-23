@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from conceptflowai.workflows.control import analyze_control
+from conceptflowai.workflows.control import CONTROL_TYPES, analyze_control
 from conceptflowai.workflows.validation import (
     AI_NODE_OUTPUT_TOKENS,
     JSON_NODE_TYPES,
@@ -10,14 +10,10 @@ from conceptflowai.workflows.validation import (
     node_manifests,
 )
 
-CONDITIONAL_NODE = "logic.if"
-
 
 def conditional_execution(document: dict[str, Any]) -> bool:
-    return any(node["type"] == CONDITIONAL_NODE for node in document["nodes"]) and all(
-        node["type"] in JSON_NODE_TYPES
-        or (node["type"] == CONDITIONAL_NODE and "merge_node_id" not in node["config"])
-        for node in document["nodes"]
+    return any(node["type"] in CONTROL_TYPES for node in document["nodes"]) and all(
+        node["type"] in JSON_NODE_TYPES | CONTROL_TYPES for node in document["nodes"]
     )
 
 
@@ -86,12 +82,12 @@ def linear_execution_issues(document: dict[str, Any]) -> tuple[ValidationIssue, 
                 )
             )
     for index, node in enumerate(nodes):
-        if node["type"] in {CONDITIONAL_NODE, "logic.merge"}:
+        if node["type"] in CONTROL_TYPES:
             issues.append(
                 ValidationIssue(
                     "EXECUTION_PROFILE_UNSUPPORTED",
                     f"/nodes/{index}",
-                    "Use Conditional Nodes with separate end paths in a JSON workflow.",
+                    "Use branch and merge nodes within a JSON workflow.",
                 )
             )
     issues.extend(_policy_and_binding_issues(document))

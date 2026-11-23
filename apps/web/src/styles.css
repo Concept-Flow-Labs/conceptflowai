@@ -1801,6 +1801,11 @@ tbody tr:last-child td {
   justify-content: flex-end;
   text-align: right;
 }
+.graph-route-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .graph-canvas .react-flow__handle {
   width: 14px;
   height: 14px;

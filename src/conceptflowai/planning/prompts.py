@@ -92,13 +92,13 @@ A proposal has questions=[] and no blockers. Unsupported has actionable blockers
 
 
 def catalog_snapshot(implementations: ImplementationRegistry) -> dict[str, Any]:
-    catalog = [
-        manifest
+    available = {
+        key: manifest
         for key, manifest in sorted(node_manifests().items())
         if key in implementations and manifest["execution_class"] != "control"
-    ]
+    }
     snapshot = {
-        "nodes": catalog,
+        "nodes": list(available.values()),
         "implementation_pins": [
             {
                 "type": key[0],
@@ -107,6 +107,7 @@ def catalog_snapshot(implementations: ImplementationRegistry) -> dict[str, Any]:
                 "asset_digests": value.asset_digests,
             }
             for key, value in sorted(implementations.items())
+            if key in available
         ],
     }
     return {**snapshot, "registry_hash": canonical_hash(snapshot)}

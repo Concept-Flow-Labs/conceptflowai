@@ -1,7 +1,8 @@
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import { useState } from "react";
 import { isObject, parseJson } from "./functionSchemas";
-import { jsonNode, type WorkflowNode } from "./graph";
+import type { WorkflowNode } from "./graph";
+import { ConditionFieldPicker } from "./ConditionFieldPicker";
 
 const operators = [
   ["eq", "Equals"],
@@ -13,21 +14,6 @@ const operators = [
   ["contains", "Contains"],
   ["exists", "Exists"],
 ] as const;
-
-function fields(schema: unknown, path: string[] = [], pointer = "") {
-  const options = [{ pointer, label: path.join(" / ") || "Whole value" }];
-  if (isObject(schema) && isObject(schema.properties))
-    for (const [name, child] of Object.entries(schema.properties)) {
-      options.push(
-        ...fields(
-          child,
-          [...path, name],
-          `${pointer}/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`,
-        ),
-      );
-    }
-  return options;
-}
 
 export function ConditionalNodeEditor({
   node,
@@ -71,28 +57,6 @@ export function ConditionalNodeEditor({
   );
   const [expression, setExpression] = useState(JSON.stringify(saved, null, 2));
   const [error, setError] = useState("");
-  const sources = [
-    {
-      id: "",
-      label: "Workflow input",
-      schema: definition.input_schema as unknown,
-    },
-  ];
-  const seen = new Set([node.id]);
-  let parent = definition.edges.find((edge) => edge.to === node.id)?.from;
-  while (parent && !seen.has(parent)) {
-    seen.add(parent);
-    const step = definition.nodes.find((value) => value.id === parent);
-    if (step && jsonNode(step.type))
-      sources.push({
-        id: step.id,
-        label: step.label,
-        schema: step.config.output_schema,
-      });
-    parent = definition.edges.find((edge) => edge.to === parent)?.from;
-  }
-  const options = fields(sources.find((entry) => entry.id === source)?.schema);
-  const fieldPrefix = source ? "/value" : "";
   return (
     <form
       className="node-config-form"
@@ -130,46 +94,15 @@ export function ConditionalNodeEditor({
     >
       {simple ? (
         <>
-          <label>
-            Check a value from
-            <select
-              disabled={disabled}
-              value={source}
-              onChange={(event) => {
-                setSource(event.target.value);
-                setPointer(event.target.value ? "/value" : "");
-              }}
-            >
-              {source && !sources.some((entry) => entry.id === source) && (
-                <option value={source}>Unavailable step ({source})</option>
-              )}
-              {sources.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Field
-            <select
-              disabled={disabled}
-              value={pointer}
-              onChange={(event) => setPointer(event.target.value)}
-            >
-              {!options.some(
-                (option) => fieldPrefix + option.pointer === pointer,
-              ) && <option value={pointer}>{pointer || "Whole output"}</option>}
-              {options.map((option) => (
-                <option
-                  key={option.pointer}
-                  value={fieldPrefix + option.pointer}
-                >
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ConditionFieldPicker
+            node={node}
+            definition={definition}
+            source={source}
+            pointer={pointer}
+            disabled={disabled}
+            onSource={setSource}
+            onPointer={setPointer}
+          />
           <label>
             Condition
             <select

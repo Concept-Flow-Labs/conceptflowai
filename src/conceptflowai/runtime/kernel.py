@@ -16,8 +16,19 @@ from uuid import UUID
 from jsonschema import Draft202012Validator
 
 from conceptflowai.runtime.context import ArtifactIO
-from conceptflowai.workflows.conditions import MISSING, ConditionError, evaluate_condition
-from conceptflowai.workflows.control import analyze_control
+from conceptflowai.workflows.conditions import (
+    MISSING,
+    ConditionError,
+    evaluate_condition,
+    select_case,
+)
+from conceptflowai.workflows.control import (
+    BRANCH_TYPES,
+    CONDITIONAL_NODE,
+    CONTROL_TYPES,
+    MERGE_NODE,
+    analyze_control,
+)
 from conceptflowai.workflows.documents import (
     InstalledImplementation,
     WorkflowDocumentError,
@@ -26,7 +37,7 @@ from conceptflowai.workflows.documents import (
     canonical_hash,
     publication_snapshot,
 )
-from conceptflowai.workflows.profiles import CONDITIONAL_NODE, execution_issues
+from conceptflowai.workflows.profiles import execution_issues
 from conceptflowai.workflows.validation import (
     JSON_NODE_TYPES,
     effective_node_schemas,
@@ -44,7 +55,7 @@ def next_node(definition: JsonObject, node_id: str, output: JsonObject) -> str |
     edges = [edge for edge in definition["edges"] if edge["from"] == node_id]
     if not edges:
         return None
-    port = output.get("selected_port") if len(edges) == 2 else "success"
+    port = output.get("selected_port") if len(edges) > 1 else "success"
     for edge in edges:
         if edge["port"] == port:
             return edge["to"]  # type: ignore[no-any-return]
@@ -270,7 +281,7 @@ class ExecutionKernel:
         checked = self.validate_inputs(definition, inputs)
         node = self._node(definition, node_id)
         available = set(order[: order.index(node_id)])
-        if node["type"] == CONDITIONAL_NODE:
+        if node["type"] in BRANCH_TYPES:
 
             def operand(binding: JsonObject) -> Any:
                 reference = {
@@ -285,17 +296,34 @@ class ExecutionKernel:
                         return MISSING
                     raise
 
+            config = node["config"]
             try:
-                matched = evaluate_condition(node["config"]["condition"], operand)
+                if node["type"] == CONDITIONAL_NODE:
+                    matched = evaluate_condition(config["condition"], operand)
+                    port = "true" if matched else "false"
+                else:
+                    selector = config["selector"]
+                    value = operand(selector)
+                    if value is MISSING and selector.get("optional") is True:
+                        value = selector["default"]
+                    port = select_case(value, config["cases"])
             except ConditionError as error:
                 raise KernelError(error.code) from None
-            return {"selected_port": "true" if matched else "false"}
+            return {"selected_port": port}
+        manifest = self._manifests[node["type"], node["type_version"]]
+        input_schema, output_schema = effective_node_schemas(node, manifest)
+        if node["type"] == MERGE_NODE:
+            selected = node_outputs.get(node["config"]["branch_node_id"], {}).get("selected_port")
+            if not isinstance(selected, str) or selected + "_value" not in node["inputs"]:
+                raise KernelError("BINDING_UNRESOLVED")
+            value = self._binding(
+                node["inputs"][selected + "_value"], checked, node_outputs, available, run_id
+            )
+            return self._object({"value": value}, "NODE_INPUT_INVALID", output_schema)
         resolved = {
             name: self._binding(binding, checked, node_outputs, available, run_id)
             for name, binding in node["inputs"].items()
         }
-        manifest = self._manifests[node["type"], node["type_version"]]
-        input_schema, _ = effective_node_schemas(node, manifest)
         return self._object(resolved, "NODE_INPUT_INVALID", input_schema)
 
     def execute_node(
@@ -314,8 +342,8 @@ class ExecutionKernel:
             raise KernelError("NODE_IMPLEMENTATION_UNAVAILABLE")
         manifest = self._manifests[key]
         input_schema, output_schema = effective_node_schemas(node, manifest)
-        if node["type"] == CONDITIONAL_NODE:
-            # The condition is resolved against the run's data before invoking the node.
+        if node["type"] in CONTROL_TYPES:
+            # Control steps prepare the selected port or selected value from committed data.
             input_schema = output_schema
         if manifest.get("side_effect_class") != "none" or not manifest.get("deterministic"):
             raise KernelError("NODE_PROFILE_UNSUPPORTED")

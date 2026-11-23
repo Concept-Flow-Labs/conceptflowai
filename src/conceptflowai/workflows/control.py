@@ -7,14 +7,34 @@ from typing import Any
 
 JsonObject = dict[str, Any]
 GraphIssue = tuple[str, str, str]
+CONDITIONAL_NODE = "logic.if"
+MATCH_NODE = "logic.match"
+MERGE_NODE = "logic.merge"
+BRANCH_TYPES = frozenset({CONDITIONAL_NODE, MATCH_NODE})
+CONTROL_TYPES = BRANCH_TYPES | {MERGE_NODE}
+
+
+def branch_ports(node: JsonObject) -> tuple[str, ...]:
+    if node["type"] == CONDITIONAL_NODE:
+        return ("true", "false")
+    cases = node["config"].get("cases")
+    if not isinstance(cases, list):
+        return ("default",)
+    return (
+        *(
+            case["port"]
+            for case in cases
+            if isinstance(case, dict) and isinstance(case.get("port"), str)
+        ),
+        "default",
+    )
 
 
 @dataclass(frozen=True)
 class BranchRegion:
     branch_id: str
     merge_id: str
-    true_nodes: frozenset[str]
-    false_nodes: frozenset[str]
+    arms: dict[str, set[str]]
 
 
 @dataclass(frozen=True)
@@ -35,12 +55,13 @@ class ControlGraph:
         for region in self.regions:
             if consumer != region.merge_id:
                 continue
-            arm = (
-                region.true_nodes
-                if input_name == "true_value"
-                else (region.false_nodes if input_name == "false_value" else frozenset())
+            port = (input_name or "").removesuffix("_value")
+            arm = region.arms.get(port, set())
+            return producer in arm and any(
+                producer in self.dominators[edge["from"]]
+                for edge in self.incoming[region.merge_id]
+                if edge["from"] in arm
             )
-            return producer in arm
         return False
 
     def opposite_merge_input(
@@ -49,12 +70,10 @@ class ControlGraph:
         for region in self.regions:
             if consumer != region.merge_id:
                 continue
-            opposite = (
-                region.false_nodes
-                if input_name == "true_value"
-                else (region.true_nodes if input_name == "false_value" else frozenset())
+            port = (input_name or "").removesuffix("_value")
+            return port in region.arms and any(
+                producer in arm for other, arm in region.arms.items() if other != port
             )
-            return producer in opposite
         return False
 
 
@@ -83,29 +102,37 @@ def analyze_control(
         incoming[edge["to"]].append(edge)
         source = nodes[edge["from"]]
         manifest = manifests.get((source["type"], source["type_version"]))
-        ports = manifest["control_ports"] if manifest else ["success"]
+        ports = (
+            branch_ports(source)
+            if source["type"] in BRANCH_TYPES
+            else manifest["control_ports"]
+            if manifest
+            else ["success"]
+        )
         if edge["port"] not in ports:
             problem("UNKNOWN_PORT", f"/edges/{index}/port", "Choose a declared control port.")
     for identifier, value in nodes.items():
         kind = value["type"]
         before, after = incoming[identifier], outgoing[identifier]
-        if kind == "logic.if":
-            if len(after) != 2 or {edge["port"] for edge in after} != {"true", "false"}:
+        if kind in BRANCH_TYPES:
+            ports = branch_ports(value)
+            connected = {edge["port"] for edge in after}
+            if len(after) != len(ports) or len(connected) != len(ports) or connected != set(ports):
                 problem(
                     "INVALID_BRANCH",
                     f"/nodes/{indexes[identifier]}",
-                    "A branch requires exactly one true and false path.",
+                    "Connect exactly one path per branch route.",
                 )
             if len(before) > 1:
                 problem(
                     "UNSUPPORTED_CONTROL_FLOW", "/edges", "Only a matching merge can join paths."
                 )
-        elif kind == "logic.merge":
-            if len(before) != 2 or len(after) > 1:
+        elif kind == MERGE_NODE:
+            if len(before) < 2 or len(after) > 1:
                 problem(
                     "INVALID_MERGE",
                     f"/nodes/{indexes[identifier]}",
-                    "A matching merge requires two incoming branch paths.",
+                    "A merge requires one incoming path per branch route.",
                 )
         elif len(before) > 1 or len(after) > 1:
             problem(
@@ -154,16 +181,14 @@ def analyze_control(
     claimed_merges: set[str] = set()
     if not issues:
         for identifier, value in nodes.items():
-            if value["type"] != "logic.if":
-                continue
-            if "merge_node_id" not in value["config"]:
-                continue
             merge_id = value["config"].get("merge_node_id")
+            if value["type"] not in BRANCH_TYPES or merge_id is None:
+                continue
             path = f"/nodes/{indexes[identifier]}/config/merge_node_id"
             merge = nodes.get(merge_id) if isinstance(merge_id, str) else None
             if (
                 merge is None
-                or merge["type"] != "logic.merge"
+                or merge["type"] != MERGE_NODE
                 or merge["config"].get("branch_node_id") != identifier
                 or merge_id in claimed_merges
             ):
@@ -171,7 +196,10 @@ def analyze_control(
                 continue
             claimed_merges.add(merge_id)
             arms: dict[str, set[str]] = {}
-            valid = True
+            valid = identifier in ancestors[merge_id] and len(incoming[merge_id]) == len(
+                outgoing[identifier]
+            )
+            assigned: set[str] = set()
             for edge in outgoing[identifier]:
                 members: set[str] = set()
                 queue = [edge["to"]]
@@ -184,8 +212,12 @@ def analyze_control(
                         valid = False
                     queue.extend(child["to"] for child in outgoing[member])
                 arms[edge["port"]] = members
-                if merge_id not in ancestors or identifier not in ancestors[merge_id]:
+                touches = sum(
+                    edge["to"] == merge_id for member in members for edge in outgoing[member]
+                )
+                if touches + int(edge["to"] == merge_id) != 1 or assigned & members:
                     valid = False
+                assigned.update(members)
                 for member in members:
                     if any(
                         parent["from"] not in members | {identifier} for parent in incoming[member]
@@ -193,31 +225,25 @@ def analyze_control(
                         valid = False
                     if any(child["to"] not in members | {merge_id} for child in outgoing[member]):
                         valid = False
-            if arms["true"] & arms["false"]:
-                valid = False
             if not valid:
                 problem(
                     "INVALID_BRANCH_SCOPE",
                     path,
                     "Branch arms must stay separate and complete at their declared merge.",
                 )
-            regions.append(
-                BranchRegion(
-                    identifier, merge_id, frozenset(arms["true"]), frozenset(arms["false"])
-                )
-            )
+            regions.append(BranchRegion(identifier, merge_id, arms))
         for identifier, value in nodes.items():
-            if value["type"] == "logic.merge" and identifier not in claimed_merges:
+            if value["type"] == MERGE_NODE and identifier not in claimed_merges:
                 problem(
                     "INVALID_MERGE",
                     f"/nodes/{indexes[identifier]}",
                     "Every merge must belong to its matching branch.",
                 )
         for region in regions:
-            for arm_nodes in (region.true_nodes, region.false_nodes):
+            for arm_nodes in region.arms.values():
                 if any(
-                    nodes[identifier]["type"] == "logic.if"
-                    and "merge_node_id" not in nodes[identifier]["config"]
+                    nodes[identifier]["type"] in BRANCH_TYPES
+                    and nodes[identifier]["config"].get("merge_node_id") is None
                     for identifier in arm_nodes
                 ):
                     problem(
@@ -228,7 +254,7 @@ def analyze_control(
                 for nested in regions:
                     if nested.branch_id in arm_nodes and (
                         nested.merge_id not in arm_nodes
-                        or not (nested.true_nodes | nested.false_nodes).issubset(arm_nodes)
+                        or any(not members.issubset(arm_nodes) for members in nested.arms.values())
                     ):
                         problem(
                             "INVALID_BRANCH_SCOPE",

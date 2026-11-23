@@ -74,7 +74,7 @@ worker. These settings govern model processing for AI Nodes.
 
 Open the graph editor from the builder or by choosing **Edit** on a saved graph workflow.
 
-The editor appends new nodes in sequence until you add a Conditional Node.
+The editor appends new nodes in sequence until you add a branching node.
 To change connections manually, drag between compatible handles or select **From step** and **To
 step**, then choose **Connect**. To build a file-based report, describe your
 input and desired result in [AI planning](#use-ai-assistance) or
@@ -112,8 +112,8 @@ is present, including when its value is `null`. Choose **Save condition**.
 
 Add the steps for each route. Drag from **True** and **False** to their first
 steps, or use **Connect steps** in the step list and select a **Route**.
-Each route ends independently, and it can contain another Conditional Node.
-Routes support Action, Connection, and AI Nodes. If a branch follows a JSON
+Each route can end independently or rejoin at a Merge Node. Routes can contain
+Action, Connection, AI, and branching nodes. If a branch follows a JSON
 step, the first branch step receives data from the preceding JSON step by
 default. Use **JSON input binding** in **Step settings** to select the
 workflow input or the preceding output for that step.
@@ -121,6 +121,32 @@ workflow input or the preceding output for that step.
 Choose a **Result step** that runs on both routes, or choose the Conditional
 Node to return `"true"` or `"false"`. Run history marks bypassed steps
 **Skipped**. Open **Attempt history** on a completed step to see its output.
+
+### Multi-Conditions Nodes
+
+Select **Multi-Conditions Node** from **Available steps**. Choose the field to
+check, then add up to 10 distinct case values. Choose **Text** for strings or
+**JSON value** for a number, boolean, or `null`. Case values must match the
+field’s type. Comparisons match the value exactly and text matches are case
+sensitive.
+
+Choose **Save cases**, then connect every case and the **Default** route. The
+node selects one matching case or takes **Default** when no case matches. To
+remove a case, disconnect its route first.
+
+### Merge Nodes
+
+Add a **Merge Node** after building the routes. Under **Branch to merge**,
+choose the Conditional or Multi-Conditions Node and select **Save merge**.
+Connect the last step of every route to the Merge Node. You can connect a
+route directly to the merge to carry through the workflow input or the
+preceding step’s value.
+
+Connect the Merge Node’s **value** output to the next step. The result comes
+from the selected route, and the next step runs once. Each route must produce
+a value that fits the merge’s **Output schema**. The editor infers that schema
+from the first connection unless you set it yourself. You can use a step after
+the merge as the workflow’s **Result step**.
 
 ## Edit an existing graph workflow
 
@@ -539,7 +565,7 @@ Choose an operation in **Connector**, select the
 **Approved account** and choose **Apply connection**. The editor checks the
 schemas and can generate an Action to adapt mismatched data. Use **Connector
 schemas and options** to inspect or edit the declared arguments and result.
-Connection Nodes, Action Nodes, AI Nodes and Conditional Nodes work together
+Connection, Action and AI Nodes can run on either side of branches and merges
 in JSON workflows. Validate, save, publish and run as usual.
 
 Reads use the active account grant. Writes pause for review of the exact

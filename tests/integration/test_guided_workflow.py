@@ -172,6 +172,8 @@ def test_ai_node_runs_in_draft_preview_and_after_publication(
             assert client.get("/api/v1/capabilities").json()["executable_node_types"] == [
                 "ai.analyze",
                 "logic.if",
+                "logic.match",
+                "logic.merge",
             ]
             destination = workspace(client)
             created = client.post(

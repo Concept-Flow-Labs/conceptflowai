@@ -135,6 +135,12 @@ class SetBinding(StrictModel):
     binding: JsonObject
 
 
+class RemoveBinding(StrictModel):
+    op: Literal["remove_binding"]
+    node_id: Identifier
+    input_name: Identifier
+
+
 class SetConnectionBinding(StrictModel):
     op: Literal["set_connection_binding"]
     alias: Identifier
@@ -197,6 +203,7 @@ Operation = Annotated[
     | UpdateNodeConfig
     | SetNodeVersion
     | SetBinding
+    | RemoveBinding
     | SetConnectionBinding
     | RemoveConnectionBinding
     | ConnectControl
@@ -442,6 +449,9 @@ def apply_operations(
                 operation.binding
             )
             impact.append("Changed a step data binding.")
+        elif isinstance(operation, RemoveBinding):
+            _node(document, operation.node_id)["inputs"].pop(operation.input_name, None)
+            impact.append("Removed a step data binding.")
         elif isinstance(operation, SetConnectionBinding):
             document["connection_bindings"][operation.alias] = str(operation.connection_id)
             impact.append("Changed a private connector account binding; review before publishing.")
@@ -727,6 +737,14 @@ def export_package(definition: JsonObject) -> JsonObject:
         raise WorkflowDocumentError(
             "EXPORT_FILTER_UNSUPPORTED",
             "Filtered workflows require safe portable parameters before export or duplication.",
+        )
+    if any(
+        isinstance(node, dict) and node.get("type") == "logic.match"
+        for node in definition.get("nodes", [])
+    ):
+        raise WorkflowDocumentError(
+            "EXPORT_MATCH_UNSUPPORTED",
+            "Multi-Conditions case values require a reviewed portable format before sharing.",
         )
     document = admit_draft(definition, _workflow_uuid(definition))
     portable = {

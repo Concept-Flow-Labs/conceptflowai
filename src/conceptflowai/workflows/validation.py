@@ -18,8 +18,14 @@ from uuid import UUID
 
 from jsonschema import Draft202012Validator
 
-from conceptflowai.workflows.conditions import condition_issues, literal_schema
-from conceptflowai.workflows.control import ControlGraph, analyze_control
+from conceptflowai.workflows.conditions import MAX_SAFE_INTEGER, condition_issues, literal_schema
+from conceptflowai.workflows.control import (
+    MATCH_NODE,
+    MERGE_NODE,
+    ControlGraph,
+    analyze_control,
+    branch_ports,
+)
 from conceptflowai.workflows.schema_compatibility import is_schema_assignable
 
 JsonObject = dict[str, Any]
@@ -187,7 +193,9 @@ def _structural_schema(schema: JsonObject) -> JsonObject:
     return result
 
 
-def effective_node_schemas(node: JsonObject, manifest: JsonObject) -> tuple[JsonObject, JsonObject]:
+def effective_node_schemas(
+    node: JsonObject, manifest: JsonObject, branch: JsonObject | None = None
+) -> tuple[JsonObject, JsonObject]:
     """Resolve the same declared node ports for static validation and execution."""
     if node["type"] in JSON_NODE_TYPES:
         selected_input = node["config"].get("input_schema")
@@ -213,16 +221,21 @@ def effective_node_schemas(node: JsonObject, manifest: JsonObject) -> tuple[Json
                 "additionalProperties": False,
             },
         )
-    if node["type"] != "logic.merge":
+    if node["type"] != MERGE_NODE:
         return manifest["input_schema"], manifest["output_schema"]
     selected = node["config"].get("value_schema")
     if not isinstance(selected, dict) or _input_schema_issues(selected):
         return manifest["input_schema"], manifest["output_schema"]
+    ports = (
+        [f"{port}_value" for port in branch_ports(branch)]
+        if branch
+        else ["true_value", "false_value"]
+    )
     return (
         {
             "type": "object",
-            "properties": {"true_value": selected, "false_value": selected},
-            "required": ["true_value", "false_value"],
+            "properties": dict.fromkeys(ports, selected),
+            "required": ports,
             "additionalProperties": False,
         },
         {
@@ -464,7 +477,7 @@ def validate_workflow(document: Any) -> ValidationResult:
                         "Metric output names must be unique and distinct from grouping columns.",
                     )
                 )
-        if node["type"] == "logic.merge" and not config_errors:
+        if node["type"] == MERGE_NODE and not config_errors:
             issues.extend(
                 _input_schema_issues(node["config"]["value_schema"], f"{path}/config/value_schema")
             )
@@ -503,7 +516,13 @@ def validate_workflow(document: Any) -> ValidationResult:
                             "Select a versioned operation from the installed connector catalog.",
                         )
                     )
-        input_schema, _ = _effective_schemas(node, manifest)
+        branch_id = node["config"].get("branch_node_id")
+        branch = (
+            graph.nodes.get(branch_id)
+            if node["type"] == MERGE_NODE and isinstance(branch_id, str)
+            else None
+        )
+        input_schema, _ = effective_node_schemas(node, manifest, branch)
         if set(node["inputs"]) != set(input_schema["required"]):
             issues.append(
                 ValidationIssue(
@@ -545,6 +564,58 @@ def validate_workflow(document: Any) -> ValidationResult:
                     resolve_condition_schema,
                 )
             )
+        if node["type"] == MATCH_NODE and not config_errors:
+            cases = node["config"]["cases"]
+            port_ids: set[str] = set()
+            values: set[tuple[str, Any]] = set()
+            selector: JsonObject | None = None
+            if not graph_invalid:
+                selector, issue = _binding_schema(
+                    node["config"]["selector"],
+                    None,
+                    document,
+                    graph,
+                    node["id"],
+                    path + "/config/selector",
+                )
+                if issue:
+                    issues.append(issue)
+
+            def scalar_type(schema: JsonObject) -> str:
+                kind = schema.get("type")
+                return "number" if kind == "integer" else str(kind)
+
+            for offset, case in enumerate(cases):
+                value = case["value"]
+                kind = scalar_type(literal_schema(value))
+                key = (kind, value)
+                at = f"{path}/config/cases/{offset}"
+                if key in values or case["port"] in port_ids:
+                    issues.append(
+                        ValidationIssue(
+                            "DUPLICATE_MATCH_CASE",
+                            at,
+                            "Case values and route identifiers must be unique.",
+                        )
+                    )
+                values.add(key)
+                port_ids.add(case["port"])
+                if kind == "number" and abs(value) > MAX_SAFE_INTEGER:
+                    issues.append(
+                        ValidationIssue(
+                            "CONDITION_NUMBER_INVALID",
+                            at,
+                            "Case numbers must be within the safe numeric range.",
+                        )
+                    )
+                if selector is not None and kind != scalar_type(selector):
+                    issues.append(
+                        ValidationIssue(
+                            "CONDITION_TYPE_MISMATCH",
+                            at,
+                            "Each case must match the selected field's type.",
+                        )
+                    )
     if not graph_invalid:
         for name, binding in document["outputs"].items():
             _, issue = _binding_schema(binding, None, document, graph, None, f"/outputs/{name}")

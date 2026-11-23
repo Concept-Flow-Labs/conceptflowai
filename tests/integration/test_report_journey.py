@@ -377,6 +377,8 @@ def test_implemented_capabilities_require_the_explicit_report_profile(journey: J
         "file.read_csv",
         "file.read_xlsx",
         "logic.if",
+        "logic.match",
+        "logic.merge",
         "report.render_pdf",
         "table.aggregate",
         "table.filter",
