@@ -494,7 +494,7 @@ describe("filtered scope and privacy guidance", () => {
     expect(html).toContain('role="status"');
     expect(html).toContain("Saved filter values stay outside model context");
     expect(html).toContain('href="/app/workflows/saved/build"');
-    expect(html).toContain("Edit graph");
+    expect(html).toContain(">Edit</a>");
     expect(html).not.toContain('type="checkbox"');
     expect(html).not.toContain("PRIVATE_FILTER");
   });

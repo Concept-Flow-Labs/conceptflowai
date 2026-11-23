@@ -76,11 +76,37 @@ export function MobileMenuToggle({
   );
 }
 
+export function SidebarToggle({
+  expanded,
+  onToggle,
+}: {
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="button button-secondary sidebar-toggle"
+      aria-expanded={expanded}
+      aria-controls="workspace-sidebar"
+      onClick={onToggle}
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+        <path d="M7.5 3.5v13" />
+      </svg>
+      {expanded ? "Hide sidebar" : "Show sidebar"}
+    </button>
+  );
+}
+
 export function AppFooter() {
   return (
     <footer className="app-footer">
       <span>ConceptFlow · Saved versions. Clear outcomes.</span>
-      <a href="/app/assets/THIRD_PARTY_NOTICES.txt">Open-source notices</a>
+      <a href="/app/assets/THIRD_PARTY_NOTICES.txt">
+        Third-party software licenses
+      </a>
     </footer>
   );
 }

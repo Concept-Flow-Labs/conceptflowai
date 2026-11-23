@@ -213,11 +213,7 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
         title={metadata.data.name}
         action={
           <Link className="button" to={`/app/workflows/${workflowId}/build`}>
-            {permissions.canEdit
-              ? guided
-                ? "Edit draft"
-                : "Edit graph and steps"
-              : "Inspect graph and steps"}
+            {permissions.canEdit ? "Edit" : "Inspect graph and steps"}
           </Link>
         }
       >

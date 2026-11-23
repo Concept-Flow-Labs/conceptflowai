@@ -68,7 +68,7 @@ export function PlanningFilterNotice({ workflowId }: { workflowId: string }) {
         className="button button-secondary"
         to={`/app/workflows/${workflowId}/build`}
       >
-        Edit graph
+        Edit
       </Link>
     </div>
   );

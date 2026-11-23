@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { AppFooter, MobileMenuToggle, Status } from "./ui";
+import { AppFooter, MobileMenuToggle, SidebarToggle, Status } from "./ui";
 
 describe("compact navigation controls", () => {
   it("names the controlled navigation and exposes each expanded state", () => {
@@ -26,7 +26,7 @@ describe("compact navigation controls", () => {
     const html = renderToStaticMarkup(<AppFooter />);
     expect(html).toContain("<footer");
     expect(html).toContain('href="/app/assets/THIRD_PARTY_NOTICES.txt"');
-    expect(html).toContain("Open-source notices");
+    expect(html).toContain("Third-party software licenses");
     expect(html).not.toContain('target="_blank"');
   });
 });
@@ -97,6 +97,31 @@ describe("workflow entry points", () => {
 });
 
 describe("workspace sidebar", () => {
+  it.each([
+    [true, "Hide sidebar"],
+    [false, "Show sidebar"],
+  ])(
+    "exposes the sidebar disclosure when expanded is %s",
+    (expanded, label) => {
+      const html = renderToStaticMarkup(
+        <SidebarToggle expanded={expanded} onToggle={vi.fn()} />,
+      );
+      expect(html).toContain('type="button"');
+      expect(html).toContain('aria-controls="workspace-sidebar"');
+      expect(html).toContain(`aria-expanded="${expanded}"`);
+      expect(html).toContain(`${label}</button>`);
+    },
+  );
+
+  it("shows the desktop sidebar by default and connects its toggle", () => {
+    const html = renderWorkspace();
+    expect(html).toContain('<aside id="workspace-sidebar" class="sidebar">');
+    expect(html).toContain(
+      'aria-expanded="true" aria-controls="workspace-sidebar"',
+    );
+    expect(html).toContain("Hide sidebar</button>");
+  });
+
   it("shows a single workspace as text and multiple workspaces in a labeled picker", () => {
     const single = renderSidebar();
     expect(single).toContain("<strong>Local workspace</strong>");

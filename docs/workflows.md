@@ -11,6 +11,8 @@ The first save assigns `No Name - <count>` if the name is blank.
 Select a node on the canvas to open its setup. Use Tab to focus a node and
 Enter to select it. Drag nodes to arrange the canvas and connect compatible
 ports. Canvas controls provide zoom and **Fit View**.
+On desktop, use **Hide sidebar** to widen the canvas and **Show sidebar** to
+bring back the workspace navigation.
 Choose **Full screen** to expand the canvas and **Exit full screen** to return.
 
 - For a connector, select an approved account, enter its approved HTTPS URL and
@@ -37,7 +39,7 @@ typed form marks invalid inputs and shows a matching example. Draft runs can
 execute isolated Actions and approved connector reads. They stay separate from
 published run history and do not publish the workflow. Choose **Save and publish**
 to create a fixed version. You can keep the assigned name and rename the workflow
-later through **Edit draft**. **Workflows** lists published versions. **Draft
+later through **Edit**. **Workflows** lists published versions. **Draft
 Workflows** lists unpublished drafts and newer edits to published workflows.
 
 ## Edit a workflow in the graph editor
@@ -71,7 +73,7 @@ browser viewport.
 
 ## Edit an existing graph workflow
 
-1. Open **Workflows**, find the workflow, and choose **Edit draft** on its card.
+1. Open **Workflows**, find the workflow, and choose **Edit** on its card.
    The workflow title opens its overview and runs.
 2. Select a step to change its settings, or use **Workflow details** to edit
    **Name** and **Description**. Apply any step settings and choose **Save draft**.
@@ -83,7 +85,7 @@ browser viewport.
 Workspace owners, admins and builders can edit active workflows, including ones
 that already have a published version. Operators and viewers have read-only
 access to the draft. For an archived workflow, an owner, admin or builder can
-choose **Archived** in the library and **Open archived draft**. In the editor,
+choose **Archived** in the library and **Open**. In the editor,
 choose **Restore workflow** in **Workflow details** before editing.
 
 ## Create a Python function workflow
@@ -329,7 +331,7 @@ duplication and import to protect their private values and code.
 
 ### Archive a workflow
 
-From the workflow card, choose **Edit draft**. In **Workflow details** at the top
+From the workflow card, choose **Edit**. In **Workflow details** at the top
 of the editor, choose **Archive workflow** and confirm. Archiving makes the draft
 read-only, blocks new runs and pauses all its schedules, including those owned
 by other workspace members. Accepted work can finish and history remains available.
@@ -339,8 +341,8 @@ be exported/duplicated subject to the same privacy rules.
 
 ### Delete a workflow
 
-Choose **Edit draft** from the workflow card. For an archived workflow, choose
-**Archived** in the library and **Open archived draft** from the card. In the
+Choose **Edit** from the workflow card. For an archived workflow, choose
+**Archived** in the library and **Open** from the card. In the
 editor, choose **Delete workflow** in **Workflow details**, and confirm with
 **Delete permanently**. Workspace owners and admins can delete any workflow in
 their workspace. Builders can delete workflows they own.

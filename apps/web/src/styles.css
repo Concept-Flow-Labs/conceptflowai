@@ -533,6 +533,21 @@ fieldset {
   color: var(--muted);
   font-size: 0.8125rem;
 }
+.topbar-leading {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.sidebar-toggle {
+  flex-shrink: 0;
+}
+.sidebar-toggle svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
 .private-badge {
   display: flex;
   align-items: center;
@@ -2301,9 +2316,22 @@ body:has(.graph-builder-fullscreen)
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   }
 }
+@media (width > 760px) {
+  .sidebar-collapsed {
+    display: none;
+  }
+  .sidebar-collapsed
+    + .app-content
+    .main-content:has(.graph-builder, .guided-builder) {
+    max-width: none;
+  }
+}
 @media (max-width: 760px) {
   .app-shell {
     display: block;
+  }
+  .sidebar-toggle {
+    display: none;
   }
   .sidebar {
     position: static;

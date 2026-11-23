@@ -59,21 +59,22 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 
 **Save draft** is available throughout the builder. The first save supplies
 `No Name - <count>` if you leave the name blank. You can publish with that name
-and rename the workflow later from **Edit draft**.
+and rename the workflow later from **Edit**.
 Drag nodes or connect compatible ports on the canvas. Use **Fit View** to bring
-the whole workflow into view and **Full screen** to expand the builder.
+the whole workflow into view. On desktop, choose **Hide sidebar** to give the
+canvas more space, or **Full screen** to expand the builder.
 Action generation requires an [AI provider](#configure-ai-assistance). Connector
 credentials are kept in [approved account grants](docs/connectors.md), and the
 guided connector accepts an approved HTTPS endpoint that returns JSON.
 
-To edit a saved workflow, choose **Edit draft** on its library card. Report
+To edit a saved workflow, choose **Edit** on its library card. Report
 templates and existing graph workflows open in the graph editor.
 [Working with workflows](docs/workflows.md)
 
 Use **Workflow details** at the top of the editor to archive or delete a
 workflow. For a workflow created in the guided builder, find **Workflow details**
 on its overview. To manage an archived workflow, choose **Archived** in the
-library and then **Open archived draft** on its card. [Archive or delete a workflow](docs/workflows.md#archive-a-workflow)
+library and then **Open** on its card. [Archive or delete a workflow](docs/workflows.md#archive-a-workflow)
 
 ## More you can do
 

@@ -317,8 +317,8 @@ describe("private library filters and summary rendering", () => {
           role,
         );
         expect(html).toContain(`href="/app/workflows/${workflow.id}/build"`);
-        expect(html).toContain(`aria-label="Edit draft for ${workflow.name}"`);
-        expect(html).toContain(">Edit draft</a>");
+        expect(html).toContain(`aria-label="Edit ${workflow.name}"`);
+        expect(html).toContain(">Edit</a>");
         expect(html).toContain(`href="/app/workflows/${workflow.id}"`);
       }
     },
@@ -336,7 +336,8 @@ describe("private library filters and summary rendering", () => {
     expect(html).toContain(">archived</span>");
     expect(html).toContain("Version 3");
     expect(html).toContain(`href="/app/workflows/${workflow.id}/build"`);
-    expect(html).toContain(">Open archived draft</a>");
+    expect(html).toContain(`aria-label="Open ${workflow.name}"`);
+    expect(html).toContain(">Open</a>");
     expect(cardHtml(archived, archived.owner_user_id, "viewer")).not.toContain(
       "/build",
     );

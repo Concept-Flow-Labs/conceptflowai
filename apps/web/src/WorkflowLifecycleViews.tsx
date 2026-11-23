@@ -441,6 +441,7 @@ export function WorkflowLibraryCard({
 }) {
   const archived = workflowArchived(workflow);
   const canOpenEditor = canManageWorkflowLifecycle(workspaceRole);
+  const editorLabel = archived ? "Open" : "Edit";
   return (
     <article className="workflow-card library-card">
       <div className="card-top">
@@ -500,9 +501,9 @@ export function WorkflowLibraryCard({
           <Link
             className={`button button-small${archived ? " button-secondary" : ""}`}
             to={`/app/workflows/${workflow.id}/build`}
-            aria-label={`${archived ? "Open archived draft" : "Edit draft"} for ${workflow.name}`}
+            aria-label={`${editorLabel} ${workflow.name}`}
           >
-            {archived ? "Open archived draft" : "Edit draft"}
+            {editorLabel}
           </Link>
         </div>
       )}

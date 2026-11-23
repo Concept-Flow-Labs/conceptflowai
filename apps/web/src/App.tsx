@@ -43,6 +43,7 @@ import {
   Loading,
   PageHeading,
   MobileMenuToggle,
+  SidebarToggle,
   shortDate,
   Status,
 } from "./ui";
@@ -325,6 +326,7 @@ function Shell() {
   const { pathname } = useLocation();
   const [workspaceId, setWorkspace] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const menuButton = useRef<HTMLButtonElement>(null);
   const session = useQuery({
     queryKey: ["session"],
@@ -443,7 +445,10 @@ function Shell() {
         Skip to content
       </a>
       <div className="app-shell">
-        <aside className={`sidebar${menuOpen ? " nav-open" : ""}`}>
+        <aside
+          id="workspace-sidebar"
+          className={`sidebar${menuOpen ? " nav-open" : ""}${sidebarExpanded ? "" : " sidebar-collapsed"}`}
+        >
           <Link
             to="/app/workflows"
             className="brand-link"
@@ -607,7 +612,13 @@ function Shell() {
         </aside>
         <div className="app-content">
           <header className="topbar">
-            <span>Work, with a clear flow.</span>
+            <div className="topbar-leading">
+              <SidebarToggle
+                expanded={sidebarExpanded}
+                onToggle={() => setSidebarExpanded((expanded) => !expanded)}
+              />
+              <span>Work, with a clear flow.</span>
+            </div>
             <span className="private-badge">
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M4 7V5a4 4 0 0 1 8 0v2M3 7h10v7H3z" />

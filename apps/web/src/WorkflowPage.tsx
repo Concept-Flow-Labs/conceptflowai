@@ -439,7 +439,7 @@ function WorkflowEditor({ workflowId }: { workflowId: string }) {
               className="button button-secondary"
               to={`/app/workflows/${workflowId}/build`}
             >
-              {canEdit ? "Edit graph" : "Inspect graph"}
+              {canEdit ? "Edit" : "Inspect graph"}
             </Link>
             {planningAvailable(capabilities) &&
               !filteredDraft &&
