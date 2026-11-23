@@ -9,6 +9,8 @@ import pytest
 from pydantic import ValidationError
 
 import conceptflowai.connectors.catalog as catalog
+from conceptflowai.connectors import database, mongodb, redis
+from conceptflowai.connectors.adapters.http import WEBHOOK_DESCRIPTOR
 from conceptflowai.connectors.catalog import CatalogDefinition, OperationDefinition
 from conceptflowai.connectors.configuration import (
     PROVIDERS,
@@ -97,6 +99,26 @@ def test_catalog_reads_are_defensive_copies_and_hash_is_stable() -> None:
     public["providers"].clear()
     assert catalog.catalog_hash() == before
     assert "private-marker" not in catalog.get_operation(op.id).input_schema
+
+
+def test_new_catalog_contracts_match_their_dispatchers() -> None:
+    added = {"webhook", "mariadb", "cockroachdb", "oracle", "sqlite", "mongodb", "redis"}
+    descriptors = [
+        *database.OPERATION_DESCRIPTORS,
+        *mongodb.OPERATION_DESCRIPTORS,
+        *redis.OPERATION_DESCRIPTORS,
+        WEBHOOK_DESCRIPTOR,
+    ]
+    expected = {
+        item["operation_id"]: OperationDefinition.model_validate(
+            item | {"implementation_state": "implemented"}
+        )
+        for item in descriptors
+        if item["provider"] in added
+    }
+    assert {
+        operation.id: operation for operation in catalog.operations() if operation.provider in added
+    } == expected
 
 
 def test_contract_only_operation_cannot_be_misrepresented_as_executable(

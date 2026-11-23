@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -13,22 +14,27 @@ from pydantic_settings import BaseSettings
 from conceptflowai.connectors.contracts import ConnectorError
 from conceptflowai.workflows.documents import canonical_hash
 
-PROVIDERS = frozenset(
-    {
-        "google_drive",
-        "google_sheets",
-        "onedrive",
-        "sharepoint",
-        "teams",
-        "slack",
-        "notion",
-        "salesforce",
-        "hubspot",
-        "http",
-        "postgresql",
-        "mysql",
-        "sqlserver",
-    }
+SQL_PROVIDERS = frozenset(
+    {"postgresql", "mysql", "sqlserver", "mariadb", "cockroachdb", "oracle", "sqlite"}
+)
+DATABASE_PROVIDERS = SQL_PROVIDERS | {"mongodb", "redis"}
+PROVIDERS = (
+    frozenset(
+        {
+            "google_drive",
+            "google_sheets",
+            "onedrive",
+            "sharepoint",
+            "teams",
+            "slack",
+            "notion",
+            "salesforce",
+            "hubspot",
+            "http",
+            "webhook",
+        }
+    )
+    | DATABASE_PROVIDERS
 )
 AuthMode = Literal["oauth2", "bearer", "api_key", "basic", "database", "none"]
 TokenKind = Literal["delegated", "application", "bot", "user", "service", "api_key", "none"]
@@ -49,7 +55,7 @@ class ConnectorPolicy(BaseModel):
     allowed_resource_ids: dict[str, tuple[str, ...]] = Field(default_factory=dict, repr=False)
     allowed_fields: dict[str, tuple[str, ...]] = Field(default_factory=dict, repr=False)
     primary_keys: dict[str, str] = Field(default_factory=dict, repr=False)
-    database_name: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
+    database_name: str | None = Field(default=None, min_length=1, max_length=4096, repr=False)
     database_host: str | None = Field(default=None, min_length=1, max_length=253, repr=False)
     database_port: int | None = Field(default=None, strict=True, ge=1, le=65535, repr=False)
     database_schema: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
@@ -133,12 +139,15 @@ class ConnectorPolicy(BaseModel):
         ):
             if any(ord(char) < 32 or ord(char) == 127 for char in value):
                 raise ValueError("Use plain bounded connector policy metadata")
+        if self.provider == "sqlite":
+            if self.database_name is None or not Path(self.database_name).is_absolute():
+                raise ValueError("Choose an absolute SQLite snapshot path")
+        elif self.database_name is not None and len(self.database_name) > 128:
+            raise ValueError("Use a database name of no more than 128 characters")
         parsed = urlsplit(self.base_url)
-        allowed_schemes = (
-            {self.provider}
-            if self.provider in {"postgresql", "mysql", "sqlserver"}
-            else {"https", "http"}
-        )
+        allowed_schemes = {"https"} if self.provider == "webhook" else {"https", "http"}
+        if self.provider in DATABASE_PROVIDERS:
+            allowed_schemes = {self.provider}
         if (
             parsed.scheme not in allowed_schemes
             or not parsed.hostname

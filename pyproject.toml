@@ -34,10 +34,13 @@ dependencies = [
 conceptflowai = "conceptflowai.standalone.cli:main"
 
 [project.optional-dependencies]
+connector-mariadb = ["PyMySQL==1.2.4"]
+connector-mongodb = ["pymongo>=4.20.1,<5"]
 connector-mysql = [
     "mysql-connector-python>=9.7,<10; python_version < '3.15'",
     "PyMySQL==1.2.4; python_version >= '3.15'",
 ]
+connector-oracle = ["oracledb>=4,<5"]
 connector-sqlserver = ["mssql-python>=1.16,<2"]
 
 [dependency-groups]

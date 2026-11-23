@@ -118,16 +118,23 @@ def setup(
     write: bool = False,
     response: Any = None,
     auth_mode: str = "bearer",
+    provider: str = "http",
 ) -> tuple[ConnectorBroker, Authority, Transport, tuple[UUID, UUID, UUID]]:
     monkeypatch.setattr(module, "get_operation", installed)
     policy = ConnectorPolicy(
         id="synthetic",
         label="Synthetic",
-        provider="http",
+        provider=provider,
         workspace_id=uuid4(),
         owner_user_id=uuid4(),
         base_url="https://api.example.com",
-        allowed_operations=("http.post_json" if write else "http.get_json",),
+        allowed_operations=(
+            "webhook.send_json"
+            if provider == "webhook"
+            else "http.post_json"
+            if write
+            else "http.get_json",
+        ),
         allowed_resource_ids={"path": ("/approved",)},
         allowed_fields={"body": ("title",)},
         auth_mode=auth_mode,
@@ -213,6 +220,25 @@ def test_read_executes_once_with_bound_credential_and_status_projection(
     with pytest.raises(ConnectorError) as error:
         broker.execute(*refs)
     assert error.value.code == "CONNECTOR_EFFECT_NOT_REPLAYABLE" and len(transport.calls) == 1
+
+
+def test_webhook_dispatches_one_approved_post_and_returns_only_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker, authority, transport, refs = setup(
+        monkeypatch, write=True, provider="webhook", response="plain-text acknowledgement"
+    )
+    assert broker.execute(*refs) == {"status_code": 201}
+    assert authority.events == ["authorize", "dispatch", "external", "settle:SUCCEEDED"]
+    request = transport.calls[0]
+    assert request["write"] is True
+    assert request["plan"] == RequestPlan(
+        "POST", "/approved", json_body={"title": "hello"}, response_kind="status"
+    )
+    assert request["auth_headers"] == {"Authorization": "Bearer synthetic-private-token"}
+    with pytest.raises(ConnectorError, match="could not complete"):
+        broker.execute(*refs)
+    assert len(transport.calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -529,6 +555,10 @@ def test_dependency_metadata_pins_boundary_libraries_and_native_driver_packages(
         "mssql-python",
         "mssql-python-rs",
         "mssql-python-odbc",
+        "oracledb",
+        "pymongo",
+        "dnspython",
+        "redis",
     } == set(requested)
     assert versions["openssl"] == ssl.OPENSSL_VERSION
     assert versions["mssql-python-rs"] is None and versions["mssql-python-odbc"] is None

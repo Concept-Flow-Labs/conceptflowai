@@ -88,6 +88,19 @@ def transport(
     )
 
 
+@pytest.mark.parametrize("status", [200, 201, 202, 204])
+def test_webhook_status_does_not_consume_the_response_body(status: int) -> None:
+    reply = Reply(b"accepted", status, {"content-type": "text/plain", "content-length": "8"})
+    connection = Connection(reply)
+    result = transport(connection).execute(
+        RequestPlan("POST", "/approved", json_body={"event": "ready"}, response_kind="status"),
+        policy(max_response_bytes=1),
+        write=True,
+    )
+    assert result.status_code == status and result.value is None and result.request_count == 1
+    assert reply.offset == 0 and connection.closed
+
+
 @pytest.mark.parametrize(
     "url",
     [

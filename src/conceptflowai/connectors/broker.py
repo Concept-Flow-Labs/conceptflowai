@@ -48,7 +48,7 @@ from conceptflowai.connectors.adapters import (
     slack,
 )
 from conceptflowai.connectors.catalog import catalog_hash, get_operation
-from conceptflowai.connectors.configuration import PROVIDERS, ConnectorPolicy
+from conceptflowai.connectors.configuration import DATABASE_PROVIDERS, PROVIDERS, ConnectorPolicy
 from conceptflowai.connectors.contracts import AdapterResult, ConnectorError, RequestPlan, Response
 from conceptflowai.connectors.oauth import (
     OAuthClientConfiguration,
@@ -94,8 +94,11 @@ _DEPENDENCY_DISTRIBUTIONS = (
     "mssql-python",
     "mssql-python-rs",
     "mssql-python-odbc",
+    "oracledb",
+    "pymongo",
+    "dnspython",
+    "redis",
 )
-_DATABASES = {"postgresql", "mysql", "sqlserver"}
 _ADAPTERS: dict[str, Any] = {
     "google_drive": google,
     "google_sheets": google,
@@ -107,6 +110,7 @@ _ADAPTERS: dict[str, Any] = {
     "salesforce": salesforce,
     "hubspot": hubspot,
     "http": http,
+    "webhook": http,
 }
 
 
@@ -294,7 +298,8 @@ class ConnectorBroker:
             "implementation_digest": self.digest,
             "providers": {
                 provider: {
-                    "available": provider not in _DATABASES or database.driver_available(provider),
+                    "available": provider not in DATABASE_PROVIDERS
+                    or database.driver_available(provider),
                     "oauth_configured": bool(self.oauth and provider in self.oauth.clients),
                 }
                 for provider in sorted(PROVIDERS)
@@ -507,8 +512,8 @@ class ConnectorBroker:
             encode_json(arguments, 262_144, "CONNECTOR_ARGUMENT_INVALID")
             policy.require_operation(operation.operation_id)
             adapter = _ADAPTERS.get(policy.provider)
-            if policy.provider in _DATABASES:
-                database.plan(operation.operation_id, arguments, policy)
+            if policy.provider in DATABASE_PROVIDERS:
+                database.validate_arguments(operation.operation_id, arguments, policy)
                 if not database.driver_available(policy.provider):
                     raise ConnectorError("CONNECTOR_DRIVER_UNAVAILABLE")
                 plan = None
@@ -554,7 +559,7 @@ class ConnectorBroker:
                     plan, policy, auth_headers=headers, write=write, cancelled=cancelled
                 )
                 try:
-                    if policy.provider == "http":
+                    if adapter is http:
                         result = adapter.finish(
                             operation.operation_id,
                             arguments,

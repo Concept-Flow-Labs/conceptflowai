@@ -28,15 +28,27 @@ from uuid import UUID
 import psutil
 from pydantic import SecretStr
 
-from conceptflowai.connectors.configuration import ConnectorPolicy
+from conceptflowai.connectors.configuration import SQL_PROVIDERS, ConnectorPolicy
 from conceptflowai.connectors.contracts import MAX_BINARY_BYTES, AdapterResult, ConnectorError
 from conceptflowai.connectors.projection import sanitize_response
 from conceptflowai.sandbox import SandboxError
 from conceptflowai.sandbox.contract import decode_json, encode_json
 from conceptflowai.workflows.documents import WorkflowDocumentError, _bounded
 
-PROVIDERS = frozenset({"postgresql", "mysql", "sqlserver"})
 MYSQL_DRIVER = "pymysql" if sys.version_info >= (3, 15) else "mysql.connector"
+POSTGRES_DIALECT = frozenset({"postgresql", "cockroachdb"})
+MYSQL_DIALECT = frozenset({"mysql", "mariadb"})
+DRIVERS = {
+    "postgresql": "psycopg",
+    "cockroachdb": "psycopg",
+    "mysql": MYSQL_DRIVER,
+    "mariadb": "pymysql",
+    "oracle": "oracledb",
+    "sqlite": "sqlite3",
+    "sqlserver": "mssql_python",
+    "mongodb": "pymongo",
+    "redis": "redis",
+}
 MAX_REQUEST_BYTES = 524_288
 MAX_RESPONSE_BYTES = 262_144
 MAX_MEMORY_BYTES = 536_870_912
@@ -97,6 +109,10 @@ _DOCS = {
     "postgresql": "https://www.postgresql.org/docs/current/sql-select.html",
     "mysql": "https://dev.mysql.com/doc/refman/8.4/en/select.html",
     "sqlserver": "https://learn.microsoft.com/en-us/sql/t-sql/queries/select-transact-sql",
+    "mariadb": "https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/selecting-data/select",
+    "cockroachdb": "https://www.cockroachlabs.com/docs/stable/select-clause",
+    "oracle": "https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/SELECT.html",
+    "sqlite": "https://www.sqlite.org/lang_select.html",
 }
 OPERATION_DESCRIPTORS: list[dict[str, Any]] = [
     {
@@ -108,8 +124,8 @@ OPERATION_DESCRIPTORS: list[dict[str, Any]] = [
             action
         ],
         "output_schema": _SELECT_OUTPUT if action == "select" else _WRITE_OUTPUT,
-        "auth_modes": ["database"],
-        "token_kinds": ["service"],
+        "auth_modes": ["none" if provider == "sqlite" else "database"],
+        "token_kinds": ["none" if provider == "sqlite" else "service"],
         "oauth_scopes": [],
         "resource_fields": ["tables"],
         "docs_url": _DOCS[provider],
@@ -130,8 +146,8 @@ OPERATION_DESCRIPTORS: list[dict[str, Any]] = [
         ),
         "limits": {"max_page_items": MAX_ROWS},
     }
-    for provider in sorted(PROVIDERS)
-    for action in ("select", "insert", "update")
+    for provider in sorted(SQL_PROVIDERS)
+    for action in (("select",) if provider == "sqlite" else ("select", "insert", "update"))
 ]
 
 
@@ -156,7 +172,7 @@ def _quote(value: str, provider: str) -> str:
     selected = _identifier(value)
     return (
         f"`{selected}`"
-        if provider == "mysql"
+        if provider in MYSQL_DIALECT
         else f"[{selected}]"
         if provider == "sqlserver"
         else f'"{selected}"'
@@ -170,7 +186,11 @@ def _table(value: Any, policy: ConnectorPolicy) -> tuple[str, str]:
     parts = value.split(".")
     if len(parts) > 2:
         raise ConnectorError("CONNECTOR_IDENTIFIER_INVALID")
-    if len(parts) == 1 and policy.database_schema:
+    if policy.provider == "sqlite":
+        if len(parts) != 1 or value.lower().startswith(("sqlite_", "pragma_")):
+            raise ConnectorError("CONNECTOR_IDENTIFIER_INVALID")
+        parts.insert(0, "main")
+    elif len(parts) == 1 and policy.database_schema:
         parts.insert(0, policy.database_schema)
     return value, ".".join(_quote(part, policy.provider) for part in parts)
 
@@ -209,9 +229,10 @@ def plan(operation_id: str, args: dict[str, Any], policy: ConnectorPolicy) -> Da
     provider, _, action = operation_id.partition(".")
     if (
         provider != policy.provider
-        or provider not in PROVIDERS
+        or provider not in SQL_PROVIDERS
         or action not in {"select", "insert", "update"}
-        or policy.auth_mode != "database"
+        or (provider == "sqlite" and (policy.auth_mode != "none" or action != "select"))
+        or (provider != "sqlite" and policy.auth_mode != "database")
     ):
         raise ConnectorError("CONNECTOR_POLICY_MISMATCH")
     required = (
@@ -225,7 +246,12 @@ def plan(operation_id: str, args: dict[str, Any], policy: ConnectorPolicy) -> Da
     if not isinstance(args, dict) or not required <= set(args) or set(args) - required - optional:
         raise ConnectorError("CONNECTOR_ARGUMENT_INVALID")
     table, quoted_table = _table(args["table"], policy)
-    placeholder = "?" if provider == "sqlserver" else "%s"
+
+    def slot(group: str, index: int) -> str:
+        if provider == "oracle":
+            return f":{group}{index}"
+        return "?" if provider in {"sqlite", "sqlserver"} else "%s"
+
     filters = args.get("filters", [])
     if not isinstance(filters, list) or len(filters) > 20:
         raise ConnectorError("CONNECTOR_ARGUMENT_INVALID")
@@ -257,7 +283,9 @@ def plan(operation_id: str, args: dict[str, Any], policy: ConnectorPolicy) -> Da
                 column + (" IS NULL" if selected["operator"] == "eq" else " IS NOT NULL")
             )
         else:
-            predicates.append(f"{column} {_OPERATORS[selected['operator']]} {placeholder}")
+            predicates.append(
+                f"{column} {_OPERATORS[selected['operator']]} {slot('filter', len(parameters))}"
+            )
             parameters.append(value)
     where = " WHERE " + " AND ".join(predicates) if predicates else ""
     if action == "select":
@@ -277,7 +305,12 @@ def plan(operation_id: str, args: dict[str, Any], policy: ConnectorPolicy) -> Da
             statement = f"SELECT TOP (?) {selected_columns} FROM {quoted_table}{where}"
             parameters.insert(0, limit + 1)
         else:
-            statement = f"SELECT {selected_columns} FROM {quoted_table}{where} LIMIT %s"
+            limit_clause = (
+                "FETCH FIRST :row_limit ROWS ONLY"
+                if provider == "oracle"
+                else f"LIMIT {slot('', 0)}"
+            )
+            statement = f"SELECT {selected_columns} FROM {quoted_table}{where} {limit_clause}"
             parameters.append(limit + 1)
         return DatabasePlan(
             provider, operation_id, statement, tuple(parameters), False, tuple(columns), limit
@@ -291,9 +324,9 @@ def plan(operation_id: str, args: dict[str, Any], policy: ConnectorPolicy) -> Da
         raise ConnectorError("CONNECTOR_ARGUMENT_INVALID")
     names = sorted(values)
     quoted = [_field(name, table, policy) for name in names]
+    slots = [slot("value", index) for index in range(len(names))]
     if action == "insert":
-        slots = ",".join(placeholder for _ in names)
-        statement = f"INSERT INTO {quoted_table} ({','.join(quoted)}) VALUES ({slots})"
+        statement = f"INSERT INTO {quoted_table} ({','.join(quoted)}) VALUES ({','.join(slots)})"
         return DatabasePlan(
             provider, operation_id, statement, tuple(values[name] for name in names), True
         )
@@ -301,9 +334,8 @@ def plan(operation_id: str, args: dict[str, Any], policy: ConnectorPolicy) -> Da
         raise ConnectorError("CONNECTOR_PRIMARY_KEY_REQUIRED")
     if policy.primary_keys[table] in values:
         raise ConnectorError("CONNECTOR_PRIMARY_KEY_IMMUTABLE")
-    statement = (
-        f"UPDATE {quoted_table} SET {','.join(f'{name}={placeholder}' for name in quoted)}{where}"
-    )
+    assignments = ",".join(f"{name}={binding}" for name, binding in zip(quoted, slots, strict=True))
+    statement = f"UPDATE {quoted_table} SET {assignments}{where}"
     return DatabasePlan(
         provider,
         operation_id,
@@ -367,9 +399,7 @@ def result_rows(selected: DatabasePlan, rows: list[Any], columns: list[str]) -> 
 
 
 def driver_available(provider: str) -> bool:
-    module = {"postgresql": "psycopg", "mysql": MYSQL_DRIVER, "sqlserver": "mssql_python"}.get(
-        provider
-    )
+    module = DRIVERS.get(provider)
     if module is None:
         return False
     try:
@@ -378,13 +408,17 @@ def driver_available(provider: str) -> bool:
         return False
 
 
-def _child_request(
-    operation_id: str, args: dict[str, Any], policy: ConnectorPolicy, credential: str | SecretStr
-) -> bytes:
-    plan(operation_id, args, policy)
-    secret = credential.get_secret_value() if isinstance(credential, SecretStr) else credential
-    if not isinstance(secret, str):
-        raise ConnectorError("CONNECTOR_CREDENTIAL_INVALID")
+def validate_arguments(operation_id: str, args: dict[str, Any], policy: ConnectorPolicy) -> None:
+    if policy.provider in {"redis", "mongodb"}:
+        adapter = importlib.import_module(f"conceptflowai.connectors.{policy.provider}")
+        adapter.plan(operation_id, args, policy)
+    else:
+        plan(operation_id, args, policy)
+
+
+def _credentials(policy: ConnectorPolicy, secret: str) -> dict[str, str]:
+    if policy.provider == "sqlite" and secret == "":
+        return {}
     try:
         encoded_secret = secret.encode("utf-8")
         if not 0 < len(encoded_secret) <= 65_536:
@@ -392,11 +426,9 @@ def _child_request(
         credentials = decode_json(encoded_secret, 65_536, "CONNECTOR_CREDENTIAL_INVALID")
     except (SandboxError, UnicodeError):
         raise ConnectorError("CONNECTOR_CREDENTIAL_INVALID") from None
-    if (
-        not isinstance(credentials, dict)
-        or not {"username", "password"} <= set(credentials)
-        or set(credentials) - {"username", "password", "ca_file", "auth_plugin"}
-    ):
+    required = {"username", "password"}
+    allowed = required | {"ca_file", "auth_plugin"}
+    if not isinstance(credentials, dict) or not required <= credentials.keys() <= allowed:
         raise ConnectorError("CONNECTOR_CREDENTIAL_INVALID")
     for key, value in credentials.items():
         if (
@@ -406,20 +438,35 @@ def _child_request(
             or any(ord(char) < 32 or ord(char) == 127 for char in value)
         ):
             raise ConnectorError("CONNECTOR_CREDENTIAL_INVALID")
-    if credentials.get("auth_plugin", "caching_sha2_password") not in {
-        "caching_sha2_password",
-        "mysql_native_password",
-    }:
+    plugin = credentials.get("auth_plugin")
+    if plugin is not None and (
+        plugin not in {"caching_sha2_password", "mysql_native_password"}
+        or (policy.provider == "mariadb" and plugin != "mysql_native_password")
+    ):
         raise ConnectorError("CONNECTOR_CREDENTIAL_INVALID")
+    return credentials
+
+
+def _child_request(
+    operation_id: str, args: dict[str, Any], policy: ConnectorPolicy, credential: str | SecretStr
+) -> bytes:
+    validate_arguments(operation_id, args, policy)
+    secret = credential.get_secret_value() if isinstance(credential, SecretStr) else credential
+    if not isinstance(secret, str):
+        raise ConnectorError("CONNECTOR_CREDENTIAL_INVALID")
+    credentials = _credentials(policy, secret)
     # One exact operation/resource reaches this child, never the broker's other accounts/grants.
-    table = args["table"]
+    group, argument = {"redis": ("keys", "key"), "mongodb": ("collections", "collection")}.get(
+        policy.provider, ("tables", "table")
+    )
+    resource = args[argument]
     narrowed = policy.model_copy(
         update={
             "allowed_operations": (operation_id,),
-            "allowed_resource_ids": {"tables": (table,)},
-            "allowed_fields": {table: policy.allowed_fields.get(table, ())},
-            "primary_keys": {table: policy.primary_keys[table]}
-            if table in policy.primary_keys
+            "allowed_resource_ids": {group: (resource,)},
+            "allowed_fields": {resource: policy.allowed_fields.get(resource, ())},
+            "primary_keys": {resource: policy.primary_keys[resource]}
+            if group == "tables" and resource in policy.primary_keys
             else {},
         }
     )
@@ -456,7 +503,7 @@ def run_child(
         request = decode_json(payload, MAX_REQUEST_BYTES, "CONNECTOR_ARGUMENT_INVALID")
         if not isinstance(request, dict):
             raise ConnectorError("CONNECTOR_ARGUMENT_INVALID")
-        dispatched_write = not str(request.get("operation_id", "")).endswith(".select")
+        dispatched_write = is_write(str(request.get("operation_id", "")))
         process = subprocess.Popen(
             [sys.executable, "-I", "-B", "-m", "conceptflowai.connectors.db_child"],
             stdin=subprocess.PIPE,
@@ -565,6 +612,10 @@ def run_child(
                 )
 
 
+def is_write(operation_id: str) -> bool:
+    return operation_id.rpartition(".")[2] not in {"select", "find", "get"}
+
+
 def execute(
     operation_id: str,
     args: dict[str, Any],
@@ -573,12 +624,11 @@ def execute(
     *,
     cancelled: Callable[[], bool] | None = None,
 ) -> AdapterResult:
-    selected = plan(operation_id, args, policy)
     if not driver_available(policy.provider):
         raise ConnectorError("CONNECTOR_DRIVER_UNAVAILABLE")
     payload = _child_request(operation_id, args, policy, credential)
     result = run_child(payload, timeout_seconds=policy.timeout_seconds, cancelled=cancelled)
-    if selected.write:
+    if is_write(operation_id):
         if (
             not isinstance(result, dict)
             or set(result) != {"affected_rows"}
@@ -586,11 +636,13 @@ def execute(
             or not 0 <= result["affected_rows"] <= 1
         ):
             raise ConnectorError("CONNECTOR_OUTPUT_INVALID", outcome_unknown=True)
-    elif not isinstance(result, dict) or set(result) != {
-        "columns",
-        "rows",
-        "row_count",
-        "truncated",
-    }:
-        raise ConnectorError("CONNECTOR_OUTPUT_INVALID")
+    else:
+        if not isinstance(result, dict):
+            raise ConnectorError("CONNECTOR_OUTPUT_INVALID")
+        fields = {
+            "mongodb": {"documents", "document_count", "truncated"},
+            "redis": {"found", "value"} if result.get("found") is True else {"found"},
+        }.get(policy.provider, {"columns", "rows", "row_count", "truncated"})
+        if set(result) != fields:
+            raise ConnectorError("CONNECTOR_OUTPUT_INVALID")
     return AdapterResult(sanitize_response(result))

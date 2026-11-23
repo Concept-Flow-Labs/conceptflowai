@@ -71,6 +71,7 @@ describe("guided workflow creation", () => {
       /<button[^>]*draggable="true"[^>]*>Add AI Node<\/button>/,
     );
     expect(html).toContain("Save draft");
+    expect(html).toContain("Open graph editor");
     expect(html).toContain('aria-label="Workflow canvas"');
     expect(html).toContain("Full screen");
     expect(html).toContain("Concept Flow AI Bot");

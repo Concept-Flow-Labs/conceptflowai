@@ -156,6 +156,86 @@
         "database"
       ],
       "setup_notes": "An operator registers the exact account, origins, operations and resource/field IDs. No implicit scope or resource access. Credentials stay in the trusted broker."
+    },
+    {
+      "id": "webhook",
+      "label": "Outgoing webhooks",
+      "description": "Send a reviewed JSON payload to an exact HTTPS endpoint.",
+      "docs_url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "default_base_url": "https://hooks.example.invalid",
+      "auth_modes": [
+        "none",
+        "bearer",
+        "api_key",
+        "basic"
+      ],
+      "setup_notes": "Configure an exact origin, path, body fields and optional static authentication."
+    },
+    {
+      "id": "mariadb",
+      "label": "MariaDB",
+      "description": "Read, insert and update approved table rows.",
+      "docs_url": "https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/selecting-data/select",
+      "default_base_url": "mariadb://database.example.invalid",
+      "auth_modes": [
+        "database"
+      ],
+      "setup_notes": "Install connector-mariadb and configure a TLS endpoint and a mysql_native_password account."
+    },
+    {
+      "id": "cockroachdb",
+      "label": "CockroachDB",
+      "description": "Read, insert and update approved table rows.",
+      "docs_url": "https://www.cockroachlabs.com/docs/stable/select-clause",
+      "default_base_url": "cockroachdb://database.example.invalid",
+      "auth_modes": [
+        "database"
+      ],
+      "setup_notes": "Configure a TLS endpoint and SQL password account. Uses the included psycopg driver."
+    },
+    {
+      "id": "oracle",
+      "label": "Oracle Database",
+      "description": "Read, insert and update approved table rows.",
+      "docs_url": "https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/SELECT.html",
+      "default_base_url": "oracle://database.example.invalid",
+      "auth_modes": [
+        "database"
+      ],
+      "setup_notes": "Install connector-oracle and configure a direct TCPS endpoint, service name and database account."
+    },
+    {
+      "id": "sqlite",
+      "label": "SQLite",
+      "description": "Read approved tables in an operator-selected local database file.",
+      "docs_url": "https://www.sqlite.org/lang_select.html",
+      "default_base_url": "sqlite://local-database",
+      "auth_modes": [
+        "none"
+      ],
+      "setup_notes": "Set database_name to an absolute file path and approve exact tables and columns."
+    },
+    {
+      "id": "mongodb",
+      "label": "MongoDB",
+      "description": "Find, insert and update documents in approved collections.",
+      "docs_url": "https://www.mongodb.com/docs/languages/python/pymongo-driver/current/crud/",
+      "default_base_url": "mongodb://database.example.invalid",
+      "auth_modes": [
+        "database"
+      ],
+      "setup_notes": "Install connector-mongodb and configure a direct TLS endpoint and SCRAM-SHA-256 credentials."
+    },
+    {
+      "id": "redis",
+      "label": "Redis",
+      "description": "Get and set UTF-8 string values at approved keys.",
+      "docs_url": "https://redis.io/docs/latest/develop/data-types/strings/",
+      "default_base_url": "redis://database.example.invalid",
+      "auth_modes": [
+        "database"
+      ],
+      "setup_notes": "Configure a direct TLS endpoint, numeric database index and Redis ACL credentials."
     }
   ],
   "operations": [
@@ -9200,6 +9280,1464 @@
       "docs_url": "https://learn.microsoft.com/en-us/graph/api/chatmessage-list-replies?view=graph-rest-1.0",
       "pagination_notes": "One explicit provider page; validated next cursor, no automatic traversal.",
       "replay_notes": "Read may be repeated within explicit request limits.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 100
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "cockroachdb.select",
+      "provider": "cockroachdb",
+      "version": 1,
+      "label": "Select approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte"
+                  ]
+                },
+                "value_json": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "column",
+                "operator",
+                "value_json"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "table",
+          "columns"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50
+          },
+          "row_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "columns",
+          "row_count",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://www.cockroachlabs.com/docs/stable/select-clause",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "cockroachdb.insert",
+      "provider": "cockroachdb",
+      "version": 1,
+      "label": "Insert approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "values_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "table",
+          "values_json"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "affected_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "affected_rows"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://www.cockroachlabs.com/docs/stable/select-clause",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "cockroachdb.update",
+      "provider": "cockroachdb",
+      "version": 1,
+      "label": "Update approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "values_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte"
+                  ]
+                },
+                "value_json": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "column",
+                "operator",
+                "value_json"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "table",
+          "values_json",
+          "filters"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "affected_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "affected_rows"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://www.cockroachlabs.com/docs/stable/select-clause",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "mariadb.select",
+      "provider": "mariadb",
+      "version": 1,
+      "label": "Select approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte"
+                  ]
+                },
+                "value_json": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "column",
+                "operator",
+                "value_json"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "table",
+          "columns"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50
+          },
+          "row_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "columns",
+          "row_count",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/selecting-data/select",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "mariadb.insert",
+      "provider": "mariadb",
+      "version": 1,
+      "label": "Insert approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "values_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "table",
+          "values_json"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "affected_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "affected_rows"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/selecting-data/select",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "mariadb.update",
+      "provider": "mariadb",
+      "version": 1,
+      "label": "Update approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "values_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte"
+                  ]
+                },
+                "value_json": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "column",
+                "operator",
+                "value_json"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "table",
+          "values_json",
+          "filters"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "affected_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "affected_rows"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/selecting-data/select",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "oracle.select",
+      "provider": "oracle",
+      "version": 1,
+      "label": "Select approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte"
+                  ]
+                },
+                "value_json": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "column",
+                "operator",
+                "value_json"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "table",
+          "columns"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50
+          },
+          "row_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "columns",
+          "row_count",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/SELECT.html",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "oracle.insert",
+      "provider": "oracle",
+      "version": 1,
+      "label": "Insert approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "values_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "table",
+          "values_json"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "affected_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "affected_rows"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/SELECT.html",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "oracle.update",
+      "provider": "oracle",
+      "version": 1,
+      "label": "Update approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "values_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte"
+                  ]
+                },
+                "value_json": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "column",
+                "operator",
+                "value_json"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "table",
+          "values_json",
+          "filters"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "affected_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "affected_rows"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/SELECT.html",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "sqlite.select",
+      "provider": "sqlite",
+      "version": 1,
+      "label": "Select approved table rows",
+      "description": "No arbitrary SQL, joins, expressions, stored procedures, DDL or delete. Exact table/column allowlists and bound scalar values. Select defaults expose columns/count/truncation; declare typed rows fields in the output schema to consume cells. Decimals, large integers, dates, UUIDs and binary use lossless strings. Updates require primary-key equality and cannot alter that key.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 257
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte"
+                  ]
+                },
+                "value_json": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "column",
+                "operator",
+                "value_json"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "table",
+          "columns"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50
+          },
+          "row_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "columns",
+          "row_count",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "none"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "none"
+      ],
+      "resource_fields": [
+        "tables"
+      ],
+      "docs_url": "https://www.sqlite.org/lang_select.html",
+      "pagination_notes": "One bounded result up to 1000 rows; truncation explicitly signals additional rows. No offset/cursor traversal or hidden pagination.",
+      "replay_notes": "Writes are atomic single-row transactions requiring action approval. A lost dispatched/commit response is uncertain and never automatically replayed.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 1000
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "mongodb.find",
+      "provider": "mongodb",
+      "version": 1,
+      "label": "Find approved MongoDB documents",
+      "description": "Match scalar comparisons on approved fields. Declare documents in the output schema to consume projected top-level fields.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "filters": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte"
+                  ]
+                },
+                "value_json": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "field",
+                "operator",
+                "value_json"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "collection",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "document_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "document_count",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "collections"
+      ],
+      "docs_url": "https://www.mongodb.com/docs/languages/python/pymongo-driver/current/crud/",
+      "pagination_notes": "One bounded result; find signals truncation at the selected limit.",
+      "replay_notes": "Writes need approval and are never automatically retried.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 100
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "mongodb.insert",
+      "provider": "mongodb",
+      "version": 1,
+      "label": "Insert a MongoDB document",
+      "description": "Insert one document with approved scalar fields.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "values_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "collection",
+          "values_json"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "affected_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "affected_rows"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "collections"
+      ],
+      "docs_url": "https://www.mongodb.com/docs/languages/python/pymongo-driver/current/crud/",
+      "pagination_notes": "One bounded result; find signals truncation at the selected limit.",
+      "replay_notes": "Writes need approval and are never automatically retried.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 100
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "mongodb.update",
+      "provider": "mongodb",
+      "version": 1,
+      "label": "Update a MongoDB document",
+      "description": "Set approved scalar fields on one document identified by its immutable _id. Set object_id for a 24-digit hexadecimal BSON ObjectId.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "values_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "id_json": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "object_id": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "values_json",
+          "id_json"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "affected_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "affected_rows"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "collections"
+      ],
+      "docs_url": "https://www.mongodb.com/docs/languages/python/pymongo-driver/current/crud/",
+      "pagination_notes": "One bounded result; find signals truncation at the selected limit.",
+      "replay_notes": "Writes need approval and are never automatically retried.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 100
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "redis.get",
+      "provider": "redis",
+      "version": 1,
+      "label": "Get a Redis string",
+      "description": "Read a bounded UTF-8 value and report whether the key exists.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "found"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "keys"
+      ],
+      "docs_url": "https://redis.io/docs/latest/develop/data-types/strings/",
+      "pagination_notes": "One exact key; no enumeration or pagination.",
+      "replay_notes": "SET needs approval and is never automatically retried.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 100
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "redis.set",
+      "provider": "redis",
+      "version": 1,
+      "label": "Set a Redis string",
+      "description": "Replace a string at one approved key. The optional TTL sets expiry; omitting it makes the value persistent and clears any previous TTL.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "ttl_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31536000
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "affected_rows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "affected_rows"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "database"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "service"
+      ],
+      "resource_fields": [
+        "keys"
+      ],
+      "docs_url": "https://redis.io/docs/latest/develop/data-types/strings/",
+      "pagination_notes": "One exact key; no enumeration or pagination.",
+      "replay_notes": "SET needs approval and is never automatically retried.",
+      "limits": {
+        "timeout_seconds": 30,
+        "max_response_bytes": 262144,
+        "max_binary_bytes": 98304,
+        "max_requests": 1,
+        "max_page_items": 100
+      },
+      "implementation_state": "implemented"
+    },
+    {
+      "operation_id": "webhook.send_json",
+      "provider": "webhook",
+      "version": 1,
+      "label": "Send JSON webhook",
+      "description": "POST a JSON object to one approved HTTPS destination after action approval. Body fields require an exact allowlist. Any 2xx status is an acknowledgement.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "body": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+          },
+          "body_json": {
+            "type": "string",
+            "maxLength": 131072
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status_code": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 299
+          }
+        },
+        "required": [
+          "status_code"
+        ],
+        "additionalProperties": false
+      },
+      "result_pointer": "",
+      "auth_modes": [
+        "none",
+        "bearer",
+        "api_key",
+        "basic"
+      ],
+      "oauth_scopes": [],
+      "scope_alternatives": [],
+      "token_kinds": [
+        "none",
+        "service",
+        "api_key"
+      ],
+      "resource_fields": [
+        "path"
+      ],
+      "docs_url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "pagination_notes": "One POST; the response body is discarded.",
+      "replay_notes": "No redirects or automatic resend after a dispatched delivery is uncertain.",
       "limits": {
         "timeout_seconds": 30,
         "max_response_bytes": 262144,

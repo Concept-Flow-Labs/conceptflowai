@@ -44,7 +44,7 @@ class RequestPlan:
     json_body: Any = field(default=None, repr=False)
     headers: tuple[tuple[str, str], ...] = field(default=(), repr=False)
     body_bytes: bytes | None = field(default=None, repr=False)
-    response_kind: Literal["json", "binary"] = "json"
+    response_kind: Literal["json", "binary", "status"] = "json"
     allow_download_redirect: bool = False
 
 

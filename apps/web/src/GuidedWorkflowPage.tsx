@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import type { Connection, Edge, XYPosition } from "@xyflow/react";
 import { useWorkspace } from "./App";
@@ -104,6 +104,8 @@ export function GuidedWorkflowPage() {
       return <Loading label="Opening draft…" />;
     if (!workflowPermissions(workspace.role, metadata.data).canEdit)
       return <p role="alert">This workflow is read-only.</p>;
+    if (definitionOf(draft.data).ui?.guided_builder === false)
+      return <Navigate to={`/app/workflows/${workflowId}/build`} replace />;
   } else if (!["owner", "admin", "builder"].includes(workspace.role)) {
     return <p role="alert">Your role cannot create workflows.</p>;
   }
@@ -215,7 +217,7 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
         result.value.workflow,
       );
       client.setQueryData(["draft", created.value.workflow_id], created);
-      if (isCurrent())
+      if (isCurrent() && next.ui?.guided_builder !== false)
         navigate(`/app/builder/${created.value.workflow_id}`, {
           replace: true,
         });
@@ -232,6 +234,20 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
       });
     },
   });
+  function openGraphEditor() {
+    const isCurrent = capture();
+    save.mutate(
+      { ...definition, ui: { ...definition.ui, guided_builder: false } },
+      {
+        onSuccess: (result) => {
+          if (isCurrent())
+            navigate(`/app/workflows/${result.value.workflow_id}/build`, {
+              replace: true,
+            });
+        },
+      },
+    );
+  }
   const validation = useQuery({
     queryKey: ["guided-validation", workflowId, token],
     enabled: readyNodes && !dirty && !!token,
@@ -513,6 +529,16 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
           >
             {save.isPending ? "Saving…" : "Save draft"}
           </button>
+          {capabilities.features.connectors && (
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={busy || running}
+              onClick={openGraphEditor}
+            >
+              Open graph editor
+            </button>
+          )}
           <button
             ref={button}
             className="button button-secondary"

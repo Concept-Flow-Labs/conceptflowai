@@ -2,11 +2,14 @@
 
 import json
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
+from contextlib import closing
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
@@ -14,9 +17,11 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from conceptflowai.connectors.configuration import ConnectorPolicy
+from conceptflowai.connectors import mongodb, redis
+from conceptflowai.connectors.configuration import SQL_PROVIDERS, ConnectorPolicy
 from conceptflowai.connectors.contracts import ConnectorError
 from conceptflowai.connectors.database import (
+    DRIVERS,
     MAX_MEMORY_BYTES,
     OPERATION_DESCRIPTORS,
     _child_request,
@@ -30,7 +35,7 @@ from conceptflowai.connectors.database import (
 from conceptflowai.connectors.db_child import (
     _connect,
     _endpoint,
-    _pinned_mysql_dns,
+    _pinned_dns,
     perform_operation,
 )
 
@@ -66,7 +71,14 @@ def equality(value: Any = 7, column: str = "id") -> dict[str, str]:
 
 @pytest.mark.parametrize(
     "provider,quote,slot",
-    [("postgresql", '"', "%s"), ("mysql", "`", "%s"), ("sqlserver", "[", "?")],
+    [
+        ("postgresql", '"', "%s"),
+        ("cockroachdb", '"', "%s"),
+        ("mysql", "`", "%s"),
+        ("mariadb", "`", "%s"),
+        ("sqlserver", "[", "?"),
+        ("oracle", '"', ":filter0"),
+    ],
 )
 def test_structured_selection_quotes_only_identifiers_and_binds_all_values(
     provider: str, quote: str, slot: str
@@ -83,7 +95,158 @@ def test_structured_selection_quotes_only_identifiers_and_binds_all_values(
     assert "private-marker" not in repr(selected)
 
 
-@pytest.mark.parametrize("provider", ["postgresql", "mysql", "sqlserver"])
+def test_sqlite_reads_only_allowed_columns_from_a_real_snapshot(tmp_path: Path) -> None:
+    path = tmp_path / "snapshot?data.sqlite"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.executescript(
+            "CREATE TABLE contacts (id INTEGER PRIMARY KEY, name TEXT, private TEXT);"
+            "INSERT INTO contacts VALUES (1, 'visible', 'private-marker');"
+            "INSERT INTO contacts VALUES (2, 'next', 'private-marker');"
+            "CREATE VIEW contact_view AS SELECT id, name FROM contacts;"
+        )
+    configured = policy(
+        "sqlite",
+        auth_mode="none",
+        token_kind="none",
+        credential_ref=None,
+        database_name=str(path),
+        allowed_operations=("sqlite.select",),
+        allowed_resource_ids={"tables": ("contacts", "contact_view")},
+        allowed_fields={"contacts": ("id", "name"), "contact_view": ("id", "name")},
+    )
+    before = path.read_bytes()
+    assert execute("sqlite.select", arguments(limit=1), configured, "").value == {
+        "columns": ["id", "name"],
+        "rows": [{"id": 1, "name": "visible"}],
+        "row_count": 1,
+        "truncated": True,
+    }
+    with pytest.raises(ConnectorError) as failure:
+        execute("sqlite.select", arguments(table="contact_view"), configured, "")
+    assert failure.value.code == "CONNECTOR_RESOURCE_FORBIDDEN"
+    with pytest.raises(ConnectorError):
+        execute("sqlite.select", arguments(columns=["private"]), configured, "")
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_mongodb_projects_allowed_fields_and_bounds_results(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured = policy(
+        "mongodb",
+        allowed_operations=("mongodb.find",),
+        allowed_resource_ids={"collections": ("contacts",)},
+    )
+    args = {
+        "collection": "contacts",
+        "fields": ["name"],
+        "filters": [{"field": "name", "operator": "eq", "value_json": '"Ada"'}],
+        "limit": 1,
+    }
+    selected = mongodb.plan("mongodb.find", args, configured)
+    collection = Mock()
+    cursor = collection.find.return_value = Mock()
+    cursor.__enter__ = Mock(return_value=iter([{"name": "Ada", "secret": "marker"}, {"name": "B"}]))
+    cursor.__exit__ = Mock(return_value=False)
+    monkeypatch.setattr(
+        mongodb,
+        "importlib",
+        SimpleNamespace(
+            import_module=lambda _: SimpleNamespace(ObjectId=UUID, Decimal128=Decimal, Int64=int)
+        ),
+    )
+    assert mongodb.run("find", selected, collection, timeout_ms=200) == {
+        "documents": [{"name": "Ada"}],
+        "document_count": 1,
+        "truncated": True,
+    }
+    collection.find.assert_called_once_with(
+        {"$and": [{"name": {"$eq": "Ada"}}]}, {"name": 1, "_id": 0}, limit=2, max_time_ms=200
+    )
+    for change in (
+        {"fields": ["name.secret"]},
+        {"fields": ["password"]},
+        {"filters": [{"field": "name", "operator": "eq", "value_json": '{"$ne":null}'}]},
+        {"collection": "private"},
+    ):
+        with pytest.raises(ConnectorError):
+            mongodb.plan("mongodb.find", args | change, configured)
+
+
+def test_mongodb_updates_one_exact_id_and_keeps_it_immutable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured = policy(
+        "mongodb",
+        allowed_operations=("mongodb.update", "mongodb.insert"),
+        allowed_resource_ids={"collections": ("contacts",)},
+        allowed_fields={"contacts": ("_id", "name")},
+    )
+    args = {
+        "collection": "contacts",
+        "id_json": '"507f1f77bcf86cd799439011"',
+        "object_id": True,
+        "values_json": '{"name":"updated"}',
+    }
+    selected = mongodb.plan("mongodb.update", args, configured)
+    marker = object()
+    object_id = Mock(return_value=marker)
+    monkeypatch.setattr(
+        mongodb,
+        "importlib",
+        SimpleNamespace(import_module=lambda _: SimpleNamespace(ObjectId=object_id)),
+    )
+    collection = Mock()
+    collection.update_one.return_value.modified_count = 1
+    assert mongodb.run("update", selected, collection, timeout_ms=50) == {"affected_rows": 1}
+    object_id.assert_called_once_with("507f1f77bcf86cd799439011")
+    collection.update_one.assert_called_once_with(
+        {"_id": {"$eq": marker}}, {"$set": {"name": "updated"}}
+    )
+    inserted = mongodb.plan(
+        "mongodb.insert",
+        {
+            "collection": "contacts",
+            "values_json": '{"name":"new"}',
+        },
+        configured,
+    )
+    collection.insert_one.return_value.acknowledged = True
+    assert mongodb.run("insert", inserted, collection, timeout_ms=50) == {"affected_rows": 1}
+    collection.insert_one.assert_called_once_with({"name": "new"})
+    for change in ({"values_json": '{"_id":1}'}, {"id_json": '"not-an-object-id"'}):
+        with pytest.raises(ConnectorError):
+            mongodb.plan("mongodb.update", args | change, configured)
+
+
+def test_redis_reads_and_sets_exact_bounded_string_keys() -> None:
+    configured = policy(
+        "redis",
+        allowed_operations=("redis.get", "redis.set"),
+        allowed_resource_ids={"keys": ("approved:key",)},
+    )
+    args = {"key": "approved:key", "value": "ready", "ttl_seconds": 30}
+    redis.plan("redis.set", args, configured)
+    redis.plan("redis.get", {"key": args["key"]}, configured)
+    client = Mock()
+    client.set.return_value = True
+    assert redis.run("set", args, client) == {"affected_rows": 1}
+    client.set.assert_called_once_with("approved:key", "ready", ex=30)
+    client.get.side_effect = [b"ready", None, b"\xff", b"a" * 65_537]
+    assert redis.run("get", args, client) == {"found": True, "value": "ready"}
+    assert redis.run("get", args, client) == {"found": False}
+    for _ in range(2):
+        with pytest.raises(ConnectorError):
+            redis.run("get", args, client)
+    for change in ({"key": "other"}, {"value": "é" * 65_536}, {"ttl_seconds": True}):
+        with pytest.raises(ConnectorError):
+            redis.plan("redis.set", args | change, configured)
+
+
+@pytest.mark.parametrize(
+    "provider", ["postgresql", "mysql", "sqlserver", "mariadb", "cockroachdb", "oracle"]
+)
 def test_insert_and_primary_key_update_are_bound_single_row_intents(provider: str) -> None:
     configured = policy(provider)
     inserted = plan(
@@ -322,7 +485,7 @@ def test_driver_options_require_tls_original_hostname_and_bound_timeouts(
     monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
     module = SimpleNamespace(connect=Mock(return_value=SimpleNamespace()))
-    monkeypatch.setattr("conceptflowai.connectors.database.MYSQL_DRIVER", "mysql.connector")
+    monkeypatch.setitem(DRIVERS, "mysql", "mysql.connector")
     monkeypatch.setattr(
         "conceptflowai.connectors.db_child.importlib.import_module", lambda name: module
     )
@@ -370,7 +533,7 @@ def test_pymysql_pins_hostname_tls_and_account_authentication(
             self.selected = self._auth_plugin_name
 
     driver = SimpleNamespace(Connection=FakeConnection)
-    monkeypatch.setattr("conceptflowai.connectors.database.MYSQL_DRIVER", "pymysql")
+    monkeypatch.setitem(DRIVERS, "mysql", "pymysql")
     importer = Mock(return_value=driver)
     monkeypatch.setattr("conceptflowai.connectors.db_child.importlib.import_module", importer)
     credential = {"username": "app", "password": "utf8-見"}
@@ -401,7 +564,7 @@ def test_pymysql_pins_hostname_tls_and_account_authentication(
 
 def test_mysql_dns_pinning_is_local_restored_and_cannot_resolve_another_destination() -> None:
     before = socket.getaddrinfo
-    with _pinned_mysql_dns("db.example.invalid", 3306, "1.1.1.1"):
+    with _pinned_dns("db.example.invalid", 3306, "1.1.1.1"):
         assert socket.getaddrinfo("db.example.invalid", 3306)[0][4] == ("1.1.1.1", 3306)
         with pytest.raises(OSError):
             socket.getaddrinfo("other.example.invalid", 3306)
@@ -547,8 +710,8 @@ def test_actual_fixed_child_rejects_invalid_request_without_database_io() -> Non
 
 
 def test_all_nine_database_operations_publish_explicit_capability_notes() -> None:
-    assert len(OPERATION_DESCRIPTORS) == 9
-    assert {op["provider"] for op in OPERATION_DESCRIPTORS} == {"postgresql", "mysql", "sqlserver"}
+    assert len(OPERATION_DESCRIPTORS) == 19
+    assert {op["provider"] for op in OPERATION_DESCRIPTORS} == SQL_PROVIDERS
     assert {op["operation_id"].split(".")[1] for op in OPERATION_DESCRIPTORS} == {
         "select",
         "insert",

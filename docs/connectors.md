@@ -1,6 +1,6 @@
 # Workflow connectors
 
-ConceptFlowAI includes a versioned catalog of **80 operations across 13 provider
+ConceptFlowAI includes a versioned catalog of **96 operations across 20 provider
 families**. Open **Connectors → Operation catalog** to inspect the exact argument
 and default result schemas, authentication, resource scope, pagination and replay
 rules for each operation. A catalog entry marked **CONTRACT** is reviewable but
@@ -27,7 +27,8 @@ To import IMAP attachments, open **Workspace tools → Mailbox connections**.
    fields, expiry and limits, check the review box, then choose **Activate
    account grant**. **Pause grant** blocks further dispatches; **Revoke grant**
    is permanent. Create a replacement grant when scope or credentials change.
-4. Add an installed connector operation to a JSON workflow in the Canvas. Bind
+4. In a blank workflow, choose **Open graph editor** to save the draft and open
+   the full operation picker. In the graph editor, add a **Connection Node**. Bind
    its connection alias to your active account grant, choose the operation,
    configure its arguments, and declare compatible input/output schemas. Use
    typed input values or an earlier node's output; never put credentials in a
@@ -252,13 +253,30 @@ method override is accepted. The default output contains HTTP status; set
 `result_pointer` to `/body` and declare service fields to consume response data.
 An HTTP success code means acceptance, not eventual business completion.
 
-### PostgreSQL, MySQL and SQL Server — 3 operations each
+### Webhooks
 
-The following exist under `postgresql.`, `mysql.` and `sqlserver.` (9 operations).
+Use `webhook.send_json` to POST an approved JSON object to an exact HTTPS
+origin and path. The run pauses for approval of the destination and payload.
+Any HTTP 2xx acknowledgement returns `status_code`, including replies with
+plain text or no body. The broker discards the response body and does not follow
+redirects. Configure bearer, `X-API-Key`, or Basic authentication in the broker,
+or choose `none` for a destination that is intentionally unauthenticated. Keep
+secrets out of URLs and payloads.
+
+To start a workflow when another system sends an event, create an
+[Authenticated webhook](workflows.md#start-from-a-webhook-or-json-timer) on the
+published workflow. The sender uses the trigger's bearer token and supplies a
+stable idempotency key for retries.
+
+### SQL databases — up to 3 operations each
+
+All three operations are available for PostgreSQL, MySQL, SQL Server, MariaDB,
+CockroachDB and Oracle Database. SQLite supports `sqlite.select` on a local,
+read-only snapshot.
 
 | Suffix | Capability |
 | --- | --- |
-| `select` | Read approved columns with bound scalar predicates/order and an explicit row bound. |
+| `select` | Read approved columns with bound scalar predicates and an explicit row bound. |
 | `insert` | Insert one row with approved columns from `values_json`. |
 | `update` | Update one row identified by approved primary-key equality; the key itself cannot change. |
 
@@ -268,8 +286,8 @@ interpolated. Reads stop at 1,000 rows and expose truncation; they do not implem
 offset/cursor traversal. The default select output exposes columns/count/status;
 declare typed `rows` to consume cells. Decimals, large integers, dates, UUIDs and
 binary values use lossless strings. Writes are bounded single-row transactions;
-a lost commit response is uncertain. TLS verification is mandatory. The operator
-must approve exact host/port/database/schema and any private-network CIDR.
+a lost commit response is uncertain. Network connections verify TLS. The operator
+approves the exact host, port, database, schema and any private-network CIDR.
 
 PostgreSQL uses the included `psycopg` driver. The `connector-mysql` extra selects
 MySQL Connector/Python on CPython 3.13–3.14 and PyMySQL on 3.15 and newer. Both
@@ -277,6 +295,62 @@ use verified TLS and the account's selected authentication method. SQL Server
 uses the `connector-sqlserver` extra. Its native driver has additional operating
 system requirements, including OpenSSL on macOS. Driver calls run in a separate
 bounded process. [SQL Server driver installation](https://learn.microsoft.com/en-us/sql/connect/python/mssql-python/installation)
+
+Install the extras you need from your release wheel in the app environment. For
+example, to add MariaDB, MongoDB and Oracle drivers together:
+
+```sh
+python -m pip install './conceptflowai-0.1.0-py3-none-any.whl[connector-mariadb,connector-mongodb,connector-oracle]'
+```
+
+For a source checkout, use `uv sync --locked --extra connector-mariadb` or
+substitute the relevant extra. Restart ConceptFlowAI after installing drivers.
+
+CockroachDB also uses `psycopg` and expects a direct TLS SQL endpoint. MariaDB
+uses the `connector-mariadb` extra and a `mysql_native_password` account. Use
+InnoDB for tables receiving writes so a rejected multi-row update can roll back.
+Oracle uses the `connector-oracle` extra with a direct Thin-mode TCPS listener
+and a service name. Use exact identifier case in table and column allowlists.
+TLS requirements and driver setup are documented by [CockroachDB](https://www.cockroachlabs.com/docs/stable/build-a-python-app-with-cockroachdb-psycopg3),
+[MariaDB](https://mariadb.com/docs/server/security/encryption/data-in-transit-encryption)
+and [Oracle](https://python-oracledb.readthedocs.io/en/stable/user_guide/connection_handling.html#securely-encrypting-network-traffic-to-oracle-database).
+
+For SQLite, set `base_url` to a label such as `sqlite://report-snapshot` and
+`database_name` to the absolute path of an operator-managed, standalone
+snapshot. Use `auth_mode=none`, `token_kind=none`, exact unqualified table names
+and column allowlists. Store the snapshot in a directory controlled by the
+broker operator. Publish a new snapshot file through the operator when data
+changes. Choose a consistent backup copy that can be read without journal or
+WAL sidecars. SQLite reads ordinary tables and opens the file with the
+[read-only, immutable URI options](https://www.sqlite.org/uri.html).
+
+### MongoDB — 3 operations
+
+| Operation | Capability |
+| --- | --- |
+| `mongodb.find` | Read up to 100 documents with approved top-level fields and optional scalar comparisons. Declare `documents` in the output schema to use returned fields. |
+| `mongodb.insert` | Insert one document from approved scalar fields in `values_json`. |
+| `mongodb.update` | Update approved scalar fields on one document by `_id`. Pass the ID as `id_json`; set `object_id` when it is a BSON ObjectId encoded as a 24-character hexadecimal string. |
+
+Install the `connector-mongodb` extra. Configure a direct TLS host and port and
+a SCRAM-SHA-256 user defined in the selected database. Approve exact collection
+names and top-level fields. Include `_id` in the field allowlist for updates.
+A find is one bounded result with MongoDB comparison semantics and a truncation
+flag. Object IDs and decimals are returned as strings. The profile uses a
+single configured host and disables discovery, failover and driver retries.
+[PyMongo CRUD documentation](https://www.mongodb.com/docs/languages/python/pymongo-driver/current/crud/)
+
+### Redis — 2 operations
+
+| Operation | Capability |
+| --- | --- |
+| `redis.get` | Read a UTF-8 string up to 64 KiB. The result includes `found` and includes `value` when the key exists. |
+| `redis.set` | Set a UTF-8 string at one exact approved key. Supply `ttl_seconds` to set its expiry. Omitting expiry makes the key persistent. |
+
+Use the included Redis driver, a direct TLS endpoint, and a scoped Redis ACL
+user. Set `database_name` to the database index as a string such as `"0"`.
+Approve full Redis keys under `keys`. The connector operates on one key at a
+time and supports direct server connections. [Redis strings](https://redis.io/docs/latest/develop/data-types/strings/)
 
 ## Operator setup
 
@@ -333,13 +407,17 @@ Choose only the groups needed by your selected operations.
 | `salesforce` | Exact `https://YOUR_DOMAIN.my.salesforce.com`; `objects`; field allowlists keyed by object API name | `api`; OAuth offline access as configured in the External Client App |
 | `hubspot` | `https://api.hubapi.com`; `objects`; property allowlists keyed by object API name | Object-specific `crm.objects.contacts.read` etc.; write permission separately |
 | `http` | Exact operator HTTPS origin; `path`; allowed `query`, `headers`, `body` fields | `none`, `bearer`, `api_key`, or `basic`; service/API-key token kind |
-| `postgresql` / `mysql` / `sqlserver` | Exact `database_host`, `database_port`, `database_name`, `database_schema`; `tables`; column allowlists keyed by table; `primary_keys` map for updates | `auth_mode=database`; least-privilege database login; exact private-network CIDR if needed |
+| `webhook` | Exact HTTPS origin; `path`; exact fields under `allowed_fields.body` | `none`, `bearer`, `api_key`, or `basic` |
+| `postgresql` / `mysql` / `sqlserver` / `mariadb` / `cockroachdb` / `oracle` | Exact `database_host`, `database_port`, `database_name`, `database_schema`; `tables`; column allowlists keyed by table; `primary_keys` map for updates | `auth_mode=database`; `token_kind=service`; least-privilege login and exact private-network CIDR if needed |
+| `sqlite` | `database_name` absolute snapshot path; `tables`; column allowlists keyed by table | `auth_mode=none`; `token_kind=none`; broker filesystem read access |
+| `mongodb` | Exact `database_host`, `database_port`, `database_name`; `collections`; field allowlists keyed by collection | `auth_mode=database`; `token_kind=service`; SCRAM-SHA-256 user with collection-level privileges |
+| `redis` | Exact `database_host`, `database_port`, `database_name` (database index as a string); `keys` | `auth_mode=database`; `token_kind=service`; ACL key and command restrictions |
 
 For static bearer/API-key/Basic/database authentication, add `credential_ref`
 such as `APPROVED_ACCOUNT_TOKEN` to the private policy, and set that key's value
 in `connector_secrets`. Bearer/API keys are strings. Basic uses a JSON string
 `{"username":"...","password":"..."}`; database credentials use the same shape
-with optional trusted `ca_file` and a supported MySQL `auth_plugin`. No DSN,
+with optional trusted `ca_file` and a supported MySQL/MariaDB `auth_plugin`. No DSN,
 arbitrary connection options or browser-selected credential name is accepted.
 Increment the policy's credential generation when replacing an operator account;
 old reviewed grants must not silently change account identity.

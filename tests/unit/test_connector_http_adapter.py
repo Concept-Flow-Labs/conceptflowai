@@ -69,3 +69,29 @@ def test_read_request_cannot_carry_a_body_and_write_result_preserves_actual_stat
         status_code=201,
     )
     assert result.value == {"status_code": 201, "body": {"id": "1"}}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"path": "/elsewhere"},
+        {"body_json": '{"private":1}'},
+        {"query": {"token": "value"}},
+        {"headers": {"Authorization": "value"}},
+    ],
+)
+def test_webhook_accepts_only_its_reviewed_destination_and_payload(
+    changes: dict[str, Any],
+) -> None:
+    configured = policy().model_copy(
+        update={
+            "provider": "webhook",
+            "allowed_operations": ("webhook.send_json",),
+        }
+    )
+    with pytest.raises(ConnectorError):
+        plan(
+            "webhook.send_json",
+            {"path": "/records", "body_json": '{"name":"R"}'} | changes,
+            configured,
+        )

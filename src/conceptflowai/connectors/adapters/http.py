@@ -11,14 +11,19 @@ from conceptflowai.sandbox import SandboxError
 from conceptflowai.sandbox.contract import decode_json, encode_json
 
 _METHODS = {"get_json": "GET", "post_json": "POST", "put_json": "PUT", "patch_json": "PATCH"}
+WEBHOOK_SEND = "webhook.send_json"
 
 
 def plan(operation_id: str, arguments: dict[str, Any], policy: ConnectorPolicy) -> RequestPlan:
     policy.require_operation(operation_id)
-    action = operation_id.removeprefix("http.")
-    if policy.provider != "http" or not operation_id.startswith("http.") or action not in _METHODS:
+    provider, _, action = operation_id.partition(".")
+    webhook = operation_id == WEBHOOK_SEND
+    if provider != policy.provider or not (webhook or provider == "http" and action in _METHODS):
         raise ConnectorError("CONNECTOR_OPERATION_FORBIDDEN")
-    if set(arguments) - {"path", "query", "headers", "body", "body_json"}:
+    fields = {"path", "body", "body_json"}
+    if not webhook:
+        fields.update({"query", "headers"})
+    if set(arguments) - fields:
         raise ConnectorError("CONNECTOR_ARGUMENT_INVALID")
     path = arguments.get("path")
     if not isinstance(path, str):
@@ -66,7 +71,12 @@ def plan(operation_id: str, arguments: dict[str, Any], policy: ConnectorPolicy) 
     ):
         raise ConnectorError("CONNECTOR_FIELD_FORBIDDEN")
     result = RequestPlan(
-        _METHODS[action], path, tuple(query.items()), json_body=body, headers=tuple(headers.items())
+        "POST" if webhook else _METHODS[action],
+        path,
+        tuple(query.items()),
+        json_body=body,
+        headers=tuple(headers.items()),
+        response_kind="status" if webhook else "json",
     )
     request_target(result)
     return result
@@ -82,6 +92,8 @@ def finish(
     status_code: int = 200,
 ) -> AdapterResult:
     policy.require_operation(operation_id)
+    if operation_id == WEBHOOK_SEND and policy.provider == "webhook" and 200 <= status_code < 300:
+        return AdapterResult({"status_code": status_code})
     if (
         operation_id not in {"http." + action for action in _METHODS}
         or not 200 <= status_code < 300
@@ -145,3 +157,25 @@ def _descriptor(action: str) -> dict[str, Any]:
 
 
 OPERATION_DESCRIPTORS = [_descriptor(action) for action in _METHODS]
+
+_POST = _descriptor("post_json")
+WEBHOOK_DESCRIPTOR = {
+    **_POST,
+    "operation_id": WEBHOOK_SEND,
+    "provider": "webhook",
+    "label": "Send JSON webhook",
+    "description": (
+        "POST a JSON object to one approved HTTPS destination after action approval. "
+        "Body fields require an exact allowlist. Any 2xx status is an acknowledgement."
+    ),
+    "input_schema": {
+        **_POST["input_schema"],
+        "properties": {
+            key: value
+            for key, value in _POST["input_schema"]["properties"].items()
+            if key in {"path", "body", "body_json"}
+        },
+    },
+    "pagination_notes": "One POST; the response body is discarded.",
+    "replay_notes": "No redirects or automatic resend after a dispatched delivery is uncertain.",
+}

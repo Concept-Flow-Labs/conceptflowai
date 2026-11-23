@@ -1,6 +1,5 @@
 """One trusted DB operation with no inherited application environment or user SQL.
 
-Uses MySQL Connector/Python or PyMySQL and Microsoft's mssql-python driver.
 This is trusted driver isolation, not a sandbox for user-generated Python.
 """
 
@@ -12,13 +11,26 @@ import ipaddress
 import json
 import math
 import os
+import re
 import socket
 import ssl
 import sys
 import threading
 from collections.abc import Callable, Iterator
-from typing import Any, cast
+from pathlib import Path
+from typing import Any, Never, cast
 from urllib.parse import urlsplit
+
+_PORTS = {
+    "postgresql": 5432,
+    "cockroachdb": 26257,
+    "mysql": 3306,
+    "mariadb": 3306,
+    "sqlserver": 1433,
+    "oracle": 1521,
+    "mongodb": 27017,
+    "redis": 6379,
+}
 
 
 def _endpoint(policy: Any) -> tuple[str, int, str]:
@@ -26,11 +38,7 @@ def _endpoint(policy: Any) -> tuple[str, int, str]:
 
     parsed = urlsplit(policy.base_url)
     host = policy.database_host or parsed.hostname
-    port = (
-        policy.database_port
-        or parsed.port
-        or {"postgresql": 5432, "mysql": 3306, "sqlserver": 1433}[policy.provider]
-    )
+    port = policy.database_port or parsed.port or _PORTS[policy.provider]
     if (
         not isinstance(host, str)
         or not host
@@ -53,10 +61,14 @@ def _endpoint(policy: Any) -> tuple[str, int, str]:
 
 
 @contextlib.contextmanager
-def _pinned_mysql_dns(host: str, port: int, address: str) -> Iterator[None]:
+def _pinned_dns(
+    host: str, port: int, address: str, *, single_connection: bool = False
+) -> Iterator[None]:
     # Called only inside this one-operation child, never in the API or broker.
     original = socket.getaddrinfo
+    original_connect = socket.create_connection
     numeric = ipaddress.ip_address(address)
+    started = False
 
     def pinned(name: Any, service: Any, *args: Any, **kwargs: Any) -> list[Any]:
         if name not in {host, address} or str(service) != str(port):
@@ -66,18 +78,36 @@ def _pinned_mysql_dns(host: str, port: int, address: str) -> Iterator[None]:
         return [(family, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", endpoint)]
 
     socket.getaddrinfo = cast(Any, pinned)
+    if single_connection:
+        # Oracle Thin starts a new socket when a listener redirects it. Restrict this
+        # profile to its first verified TCPS connection, even for same-host redirects.
+        def connect_once(*args: Any, **kwargs: Any) -> socket.socket:
+            nonlocal started
+            if started:
+                raise OSError("DB redirects are not approved")
+            started = True
+            return original_connect(*args, **kwargs)
+
+        socket.create_connection = connect_once
     try:
         yield
     finally:
         socket.getaddrinfo = original
+        if single_connection:
+            socket.create_connection = original_connect
 
 
 def _connect_pymysql(
-    driver: Any, credential: dict[str, str], options: dict[str, Any], timeout: int
+    driver: Any,
+    credential: dict[str, str],
+    options: dict[str, Any],
+    timeout: int,
+    *,
+    default_plugin: str = "caching_sha2_password",
 ) -> Any:
     from conceptflowai.connectors.contracts import ConnectorError
 
-    plugin = credential.get("auth_plugin", "caching_sha2_password")
+    plugin = credential.get("auth_plugin", default_plugin)
 
     class Connection(driver.Connection):  # type: ignore[misc]
         # PyMySQL negotiates the server's chosen mechanism by default. Keep the
@@ -107,10 +137,11 @@ def _connect(
     policy: Any, credential: dict[str, str], address: str, host: str, port: int, database: str
 ) -> Any:
     from conceptflowai.connectors.contracts import ConnectorError
+    from conceptflowai.connectors.database import DRIVERS, MYSQL_DIALECT, POSTGRES_DIALECT
 
     timeout = max(1, math.ceil(min(5, policy.timeout_seconds)))
     statement_seconds = max(1, math.ceil(policy.timeout_seconds))
-    if policy.provider == "postgresql":
+    if policy.provider in POSTGRES_DIALECT:
         try:
             driver = importlib.import_module("psycopg")
         except ImportError:
@@ -133,12 +164,12 @@ def _connect(
                 f"-c lock_timeout={min(5000, statement_seconds * 1000)}"
             ),
         )
-    if policy.provider == "mysql":
-        from conceptflowai.connectors.database import MYSQL_DRIVER
-
-        with _pinned_mysql_dns(host, port, address):
+    if policy.provider in MYSQL_DIALECT:
+        module = DRIVERS[policy.provider]
+        mariadb = policy.provider == "mariadb"
+        with _pinned_dns(host, port, address):
             try:
-                driver = importlib.import_module(MYSQL_DRIVER)
+                driver = importlib.import_module(module)
             except ImportError:
                 raise ConnectorError("CONNECTOR_DRIVER_UNAVAILABLE") from None
             options = {
@@ -149,13 +180,16 @@ def _connect(
                 "autocommit": False,
                 "read_timeout": statement_seconds,
                 "write_timeout": statement_seconds,
-                "init_command": (
-                    f"SET SESSION MAX_EXECUTION_TIME={statement_seconds * 1000}, "
-                    f"innodb_lock_wait_timeout={min(5, statement_seconds)}"
-                ),
+                "init_command": _mysql_limits(statement_seconds, mariadb=mariadb),
             }
-            if MYSQL_DRIVER == "pymysql":
-                return _connect_pymysql(driver, credential, options, timeout)
+            if module == "pymysql":
+                return _connect_pymysql(
+                    driver,
+                    credential,
+                    options,
+                    timeout,
+                    default_plugin="mysql_native_password" if mariadb else "caching_sha2_password",
+                )
             return driver.connect(
                 **options,
                 password=credential["password"],
@@ -198,7 +232,173 @@ def _connect(
         )
         connection.timeout = statement_seconds
         return connection
+    if policy.provider == "oracle":
+        try:
+            driver = importlib.import_module("oracledb")
+        except ImportError:
+            raise ConnectorError("CONNECTOR_DRIVER_UNAVAILABLE") from None
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", database):
+            raise ConnectorError("CONNECTOR_DATABASE_NOT_CONFIGURED")
+        context = ssl.create_default_context(cafile=credential.get("ca_file"))
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        driver.defaults.fetch_decimals = True
+        driver.defaults.fetch_lobs = False
+        with _pinned_dns(host, port, address, single_connection=True):
+            connection = driver.connect(
+                user=credential["username"],
+                password=credential["password"],
+                host=host,
+                port=port,
+                service_name=database,
+                protocol="tcps",
+                ssl_context=context,
+                ssl_server_dn_match=True,
+                use_tcp_fast_open=False,
+                retry_count=0,
+                tcp_connect_timeout=timeout,
+            )
+        connection.call_timeout = statement_seconds * 1000
+        return connection
     raise ConnectorError("CONNECTOR_PROVIDER_UNKNOWN")
+
+
+def _mysql_limits(seconds: int, *, mariadb: bool) -> str:
+    statement = (
+        f"max_statement_time={seconds}" if mariadb else f"MAX_EXECUTION_TIME={seconds * 1000}"
+    )
+    return f"SET SESSION {statement}, innodb_lock_wait_timeout={min(5, seconds)}"
+
+
+def _open_sqlite(policy: Any, table: str) -> Any:
+    import sqlite3
+
+    from conceptflowai.connectors.contracts import ConnectorError
+
+    path = Path(policy.database_name or "")
+    if not path.is_absolute() or not path.is_file():
+        raise ConnectorError("CONNECTOR_DATABASE_NOT_CONFIGURED")
+    connection = sqlite3.connect(
+        path.as_uri() + "?mode=ro&immutable=1",
+        uri=True,
+        timeout=min(5, policy.timeout_seconds),
+    )
+    try:
+        connection.setconfig(sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False)
+        connection.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)
+        connection.execute("PRAGMA temp_store=MEMORY")
+        if not any(
+            schema == "main" and name == table and kind == "table"
+            for schema, name, kind, *_ in connection.execute("PRAGMA table_list")
+        ):
+            raise ConnectorError("CONNECTOR_RESOURCE_FORBIDDEN")
+
+        def authorize(
+            action: int,
+            name: str | None,
+            column: str | None,
+            schema: str | None,
+            source: str | None,
+        ) -> int:
+            if action == sqlite3.SQLITE_SELECT or (
+                action == sqlite3.SQLITE_READ
+                and source is None
+                and schema == "main"
+                and name == table
+                and column is not None
+                and policy.permits_field(table, column)
+            ):
+                return sqlite3.SQLITE_OK
+            return sqlite3.SQLITE_DENY
+
+        connection.set_authorizer(authorize)
+    except BaseException:
+        connection.close()
+        raise
+    return connection
+
+
+def _run_nosql(
+    policy: Any,
+    operation_id: str,
+    args: dict[str, Any],
+    credential: dict[str, str],
+    host: str,
+    port: int,
+    database: str,
+) -> dict[str, Any]:
+    from conceptflowai.connectors import mongodb, redis
+    from conceptflowai.connectors.contracts import ConnectorError
+    from conceptflowai.connectors.database import is_write
+
+    timeout = min(5, policy.timeout_seconds)
+    try:
+        driver = importlib.import_module({"mongodb": "pymongo", "redis": "redis"}[policy.provider])
+    except ImportError:
+        raise ConnectorError("CONNECTOR_DRIVER_UNAVAILABLE") from None
+    action = operation_id.rpartition(".")[2]
+    login = {"username": credential["username"], "password": credential["password"]}
+    if policy.provider == "mongodb":
+        selected = mongodb.plan(operation_id, args, policy)
+        ca = {"tlsCAFile": credential["ca_file"]} if "ca_file" in credential else {}
+        client = driver.MongoClient(
+            host=host,
+            port=port,
+            **login,
+            **ca,
+            authSource=database,
+            authMechanism="SCRAM-SHA-256",
+            directConnection=True,
+            tls=True,
+            tlsAllowInvalidCertificates=False,
+            tlsAllowInvalidHostnames=False,
+            retryReads=False,
+            retryWrites=False,
+            w=1,
+            serverSelectionTimeoutMS=max(1, math.ceil(timeout * 1000)),
+            timeoutMS=max(1, math.ceil(policy.timeout_seconds * 1000)),
+            tz_aware=True,
+            connect=False,
+        )
+        with client:
+            collection = client[database][selected.collection]
+            try:
+                return mongodb.run(
+                    action,
+                    selected,
+                    collection,
+                    timeout_ms=max(1, math.ceil(policy.timeout_seconds * 1000)),
+                )
+            except Exception as error:
+                _nosql_failure(error, write=is_write(operation_id))
+    if not re.fullmatch(r"0|[1-9][0-9]{0,4}", database) or int(database) > 65535:
+        raise ConnectorError("CONNECTOR_DATABASE_NOT_CONFIGURED")
+    retry = importlib.import_module("redis.retry")
+    backoff = importlib.import_module("redis.backoff")
+    with driver.Redis(
+        host=host,
+        port=port,
+        db=int(database),
+        **login,
+        ssl=True,
+        ssl_ca_certs=credential.get("ca_file"),
+        ssl_cert_reqs="required",
+        ssl_check_hostname=True,
+        ssl_min_version=ssl.TLSVersion.TLSv1_2,
+        socket_timeout=policy.timeout_seconds,
+        socket_connect_timeout=timeout,
+        retry=retry.Retry(backoff.NoBackoff(), 0),
+    ) as client:
+        try:
+            return redis.run(action, args, client)
+        except Exception as error:
+            _nosql_failure(error, write=is_write(operation_id))
+
+
+def _nosql_failure(error: Exception, *, write: bool) -> Never:
+    from conceptflowai.connectors.contracts import ConnectorError
+
+    code = error.code if isinstance(error, ConnectorError) else "CONNECTOR_DATABASE_FAILED"
+    raise ConnectorError(code, outcome_unknown=write) from None
 
 
 def perform_operation(
@@ -211,6 +411,8 @@ def perform_operation(
     from conceptflowai.connectors.contracts import ConnectorError
     from conceptflowai.connectors.database import (
         MAX_REQUEST_BYTES,
+        MYSQL_DIALECT,
+        POSTGRES_DIALECT,
         _child_request,
         plan,
         result_rows,
@@ -231,30 +433,43 @@ def perform_operation(
             raise ConnectorError("CONNECTOR_ARGUMENT_INVALID")
         policy = ConnectorPolicy.model_validate(request["policy"])
         # Reconstruct the closed parent request and compile the structured SQL again.
+        secret = request["credential"]
         encoded = _child_request(
             request["operation_id"],
             request["arguments"],
             policy,
-            json.dumps(request["credential"], ensure_ascii=False, allow_nan=False),
+            ""
+            if secret == {} and policy.provider == "sqlite"
+            else json.dumps(secret, ensure_ascii=False, allow_nan=False),
         )
         checked = decode_json(encoded, MAX_REQUEST_BYTES, "CONNECTOR_ARGUMENT_INVALID")
-        selected = plan(checked["operation_id"], checked["arguments"], policy)
+        operation_id, args = checked["operation_id"], checked["arguments"]
+        if policy.provider == "sqlite":
+            connection = _open_sqlite(policy, args["table"])
+        else:
+            host, port, database = _endpoint(policy)
+            addresses = resolve_destination(
+                host, port, policy.private_networks, resolver=resolver or socket.getaddrinfo
+            )
+            if policy.provider in {"mongodb", "redis"}:
+                with _pinned_dns(host, port, addresses[0]):
+                    value = _run_nosql(
+                        policy, operation_id, args, checked["credential"], host, port, database
+                    )
+                return {"ok": True, "value": value}
+            connection = (connect or _connect)(
+                policy, checked["credential"], addresses[0], host, port, database
+            )
+        selected = plan(operation_id, args, policy)
         write = selected.write
-        host, port, database = _endpoint(policy)
-        addresses = resolve_destination(
-            host, port, policy.private_networks, resolver=resolver or socket.getaddrinfo
-        )
-        connection = (connect or _connect)(
-            policy, checked["credential"], addresses[0], host, port, database
-        )
         cursor = connection.cursor()
         if policy.provider == "sqlserver":
             lock_ms = min(5000, max(1, math.ceil(policy.timeout_seconds * 1000)))
             cursor.execute(f"SET LOCK_TIMEOUT {lock_ms}")
         if not write:
-            if policy.provider == "postgresql":
+            if policy.provider in POSTGRES_DIALECT or policy.provider == "oracle":
                 cursor.execute("SET TRANSACTION READ ONLY")
-            elif policy.provider == "mysql":
+            elif policy.provider in MYSQL_DIALECT:
                 cursor.execute("START TRANSACTION READ ONLY")
         sent = True
         cursor.execute(selected.statement, selected.parameters)

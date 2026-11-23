@@ -499,9 +499,8 @@ see [workflow connectors](#connect-workflows-to-external-services) and
 
 ## Connect workflows to external services
 
-Open **Connectors → Operation catalog** to browse 80 versioned operations across
-Google Drive, Google Sheets, OneDrive, SharePoint, Teams, Slack, Notion,
-Salesforce, HubSpot, HTTPS JSON, PostgreSQL, MySQL and SQL Server. Each entry
+Open **Connectors → Operation catalog** to browse 96 versioned operations across
+20 providers, including database operations, outgoing webhooks and HTTPS APIs. Each entry
 describes its exact inputs, default results, permissions, pagination and limits.
 **CONTRACT** entries cannot execute; **AVAILABLE** means the implementation
 exists. It can appear while the feature is disabled and does not establish that
@@ -513,7 +512,9 @@ For an OAuth account, choose **Sign in with provider**. Review the exact account
 scope, check the review box, then choose **Activate account grant**. Credentials
 stay in a separate broker; never paste them into a workflow, prompt or function.
 
-Add a **Connection Node**. Choose an operation in **Connector**, select the
+In the guided builder, choose **Open graph editor** to save the draft and open
+the full operation picker. Add a **Connection Node** in the graph editor.
+Choose an operation in **Connector**, select the
 **Approved account** and choose **Apply connection**. The editor checks the
 schemas and can generate an Action to adapt mismatched data. Use **Connector
 schemas and options** to inspect or edit the declared arguments and result.

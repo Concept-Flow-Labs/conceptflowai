@@ -347,6 +347,10 @@ class ConnectorHttpTransport:
                         outcome_unknown=write and reply.status >= 500,
                         retry_after_seconds=retry_after,
                     )
+                if plan.response_kind == "status":
+                    # A webhook acknowledges delivery through its HTTP status. Close without
+                    # reading or retaining the service's response body.
+                    return Response(None, status_code=reply.status, request_count=requests)
                 if response_headers.get("content-encoding", "identity").lower() not in {
                     "",
                     "identity",

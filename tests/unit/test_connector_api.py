@@ -156,7 +156,7 @@ def test_catalog_documents_versioned_capabilities_without_secrets(endpoint: Any)
     endpoint.client.cookies.set(SESSION_COOKIE, TOKEN)
     response = endpoint.client.get("/api/v1/connector-catalog")
     assert response.status_code == 200
-    assert len(response.json()["operations"]) == 80 and len(response.json()["providers"]) == 13
+    assert len(response.json()["operations"]) == 96 and len(response.json()["providers"]) == 20
     assert get_operation("http.get_json").implementation_state == "implemented"
 
 

@@ -408,8 +408,12 @@ describe("account and exact external request review", () => {
       client.setQueryData(["connector-connections", "workspace", "actor"], []);
       client.setQueryData(["connector-policies", "workspace", "actor"], []);
     });
-    expect(html).toContain("13 provider families");
-    expect(html).toContain("80 operations");
+    expect(html).toContain("20 provider families");
+    expect(html).toContain("96 operations");
+    expect(html).toContain("webhook.send_json");
+    expect(html).toContain("sqlite.select");
+    expect(html).toContain("mongodb.find");
+    expect(html).toContain("redis.set");
     expect(html).toContain("slack.messages.create");
     expect(html).toContain("No account policies are configured");
   });

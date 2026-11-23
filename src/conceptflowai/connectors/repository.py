@@ -19,7 +19,7 @@ from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
 from conceptflowai.connectors.catalog import catalog_hash, get_operation
-from conceptflowai.connectors.configuration import ConnectorPolicy
+from conceptflowai.connectors.configuration import DATABASE_PROVIDERS, ConnectorPolicy
 from conceptflowai.connectors.contracts import ConnectorError
 from conceptflowai.connectors.models import ConnectorConnection, ConnectorEffect
 from conceptflowai.db import transaction
@@ -238,9 +238,7 @@ def validate_arguments(
         "onedrive": "adapters.microsoft",
         "sharepoint": "adapters.microsoft",
         "teams": "adapters.microsoft",
-        "postgresql": "database",
-        "mysql": "database",
-        "sqlserver": "database",
+        "webhook": "adapters.http",
     }.get(connection.provider, "adapters." + connection.provider)
     policy = ConnectorPolicy.model_validate(
         {
@@ -254,7 +252,12 @@ def validate_arguments(
             "credential_version": connection.credential_version,
         }
     )
-    import_module("conceptflowai.connectors." + module).plan(operation_id, arguments, policy)
+    if connection.provider in DATABASE_PROVIDERS:
+        from conceptflowai.connectors.database import validate_arguments as validate_database
+
+        validate_database(operation_id, arguments, policy)
+    else:
+        import_module("conceptflowai.connectors." + module).plan(operation_id, arguments, policy)
 
 
 def capture_bindings(

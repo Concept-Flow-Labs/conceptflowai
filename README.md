@@ -69,6 +69,9 @@ canvas more space, or **Full screen** to expand the builder.
 Action generation requires an [AI provider](#configure-ai-assistance). Connector
 credentials are kept in [approved account grants](docs/connectors.md), and the
 guided connector accepts an approved HTTPS endpoint that returns JSON.
+Choose **Open graph editor** in the builder to save the draft and configure
+database operations or outgoing webhooks. Each operation uses an approved
+account grant, and writes require approval in the run.
 
 To edit a saved workflow, choose **Edit** on its library card. Report
 templates and existing graph workflows open in the graph editor.
@@ -86,7 +89,7 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | Filter rows, calculate totals or work with Excel worksheets | [Data and calculations](docs/workflows.md#calculations-and-data-rules) · [Filters](docs/workflows.md#filter-report-rows) |
 | Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#generate-a-function-with-ai) |
 | Run on a schedule or from an authenticated webhook | [Schedules with file inputs](docs/workflows.md#set-up-recurring-reports) · [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
-| Read from an external service or review an action before it writes | [Connector catalog and permissions](docs/connectors.md) |
+| Connect to a database, API or outgoing webhook | [Connector catalog and permissions](docs/connectors.md) |
 | Import mailbox attachments | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) |
 | Review workspace notices from the bell in the upper-right header | [Notifications](docs/workflows.md#usage-and-notifications) |
 | Copy or archive a workflow, or use an available template | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
@@ -154,6 +157,7 @@ draft previews. It returns text, with up to 1,024 output tokens per node.
 | Sign-in on the split-service development server | Use `admin` / `admin`. For a local Keycloak realm seeded with the old login, see [Fixture sign-in](docs/development.md#fixture-sign-in). |
 | A workflow won't publish or run | Review **Concept Flow AI Bot** in the guided builder or **Draft validation** in the graph editor. Correct the flagged settings and save the draft. For a report, select a validated file matching the published reader. |
 | A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
+| A database connector reports `CONNECTOR_DRIVER_UNAVAILABLE` | Install the matching optional driver in the ConceptFlowAI environment and restart. [Database connector setup](docs/connectors.md#sql-databases--up-to-3-operations-each) |
 | A scheduled report doesn't start | Keep the app running, activate the schedule, and enroll a fresh matching file for each occurrence. |
 | **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
