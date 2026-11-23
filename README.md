@@ -53,12 +53,13 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
    pass, choose **Run Workflow** to try the saved draft with workflow inputs.
    The preview runs Actions in isolation and can fetch from approved read
    endpoints.
-4. Enter a **Workflow name** and choose **Save and publish** when validation
-   passes. Open **Workflows** for published versions and **Draft Workflows**
-   for unpublished work, including edits to an already published workflow.
+4. Choose **Save and publish** when validation passes. Open **Workflows** for
+   published versions and **Draft Workflows** for unpublished work, including
+   edits to an already published workflow.
 
 **Save draft** is available throughout the builder. The first save supplies
-`No Name - <count>` if you leave the name blank. Replace it before publication.
+`No Name - <count>` if you leave the name blank. You can publish with that name
+and rename the workflow later from **Edit draft**.
 Drag nodes or connect compatible ports on the canvas. Use **Fit View** to bring
 the whole workflow into view and **Full screen** to expand the builder.
 Action generation requires an [AI provider](#configure-ai-assistance). Connector

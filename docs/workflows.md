@@ -35,10 +35,10 @@ types or ambiguous mappings that need revised requirements.
 With validation clear, choose **Run Workflow** to try the saved draft. The
 typed form marks invalid inputs and shows a matching example. Draft runs can
 execute isolated Actions and approved connector reads. They stay separate from
-published run history and do not publish the workflow. Enter a name and choose
-**Save and publish** to create a fixed version. **Workflows** lists published
-versions. **Draft Workflows** lists unpublished drafts and newer edits to
-published workflows.
+published run history and do not publish the workflow. Choose **Save and publish**
+to create a fixed version. You can keep the assigned name and rename the workflow
+later through **Edit draft**. **Workflows** lists published versions. **Draft
+Workflows** lists unpublished drafts and newer edits to published workflows.
 
 ## Edit a workflow in the graph editor
 

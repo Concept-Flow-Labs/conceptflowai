@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import Engine
 
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.sandbox import source_hash
@@ -15,10 +16,10 @@ from tests.integration.test_workflow_lifecycle import identity_database as ident
 pytestmark = pytest.mark.integration
 
 
-def test_unnamed_draft_runs_privately_then_publishes_with_a_name(
-    runtime_engine,
-    runtime_database_url,
-    monkeypatch,
+def test_unnamed_draft_runs_privately_then_publishes_and_can_be_renamed(
+    runtime_engine: Engine,
+    runtime_database_url: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
         "conceptflowai.runtime.python_policy.require_python_runner", lambda _settings: None
@@ -86,39 +87,39 @@ def test_unnamed_draft_runs_privately_then_publishes_with_a_name(
         assert client.get(url + "/runs").json() == []
         assert len(library(client, destination, state="published")) == 0
         assert len(library(client, destination, state="unpublished")) == 2
-        blocked = client.post(url + "/publish", headers=headers(client, token, "unnamed"))
-        assert blocked.status_code == 422, blocked.text
-        renamed = client.patch(
-            url + "/draft",
-            headers=headers(client, token),
-            json={"operations": [{"op": "set_metadata", "name": "Inventory", "description": ""}]},
-        )
-        assert renamed.status_code == 200, renamed.text
-        stale = client.post(
-            url + "/preview-run",
-            headers=headers(client, token, "stale-preview"),
-            json={"inputs": {"quantity": 7}},
-        )
-        assert stale.status_code == 409, stale.text
-        published = client.post(
-            url + "/publish", headers=headers(client, renamed.headers["ETag"], "named")
-        )
+        published = client.post(url + "/publish", headers=headers(client, token, "unnamed"))
         assert published.status_code == 201, published.text
-        assert [item["id"] for item in library(client, destination, state="published")] == [
-            identifier
+        assert published.json()["definition"]["name"] == "No Name - 1"
+        published_workflows = library(client, destination, state="published")
+        assert [(item["id"], item["name"]) for item in published_workflows] == [
+            (identifier, "No Name - 1")
         ]
         assert identifier not in {
             item["id"] for item in library(client, destination, state="unpublished")
         }
         updated_token = client.get(url + "/draft").headers["ETag"]
-        changed = client.patch(
+        renamed = client.patch(
             url + "/draft",
             headers=headers(client, updated_token),
-            json={
-                "operations": [{"op": "set_metadata", "name": "Inventory v2", "description": ""}]
-            },
+            json={"operations": [{"op": "set_metadata", "name": "Inventory", "description": ""}]},
         )
-        assert changed.status_code == 200, changed.text
+        assert renamed.status_code == 200, renamed.text
+        assert client.get(url).json()["name"] == "Inventory"
         assert identifier in {
             item["id"] for item in library(client, destination, state="unpublished")
         }
+        stale = client.post(
+            url + "/preview-run",
+            headers=headers(client, updated_token, "stale-preview"),
+            json={"inputs": {"quantity": 7}},
+        )
+        assert stale.status_code == 409, stale.text
+        republished = client.post(
+            url + "/publish", headers=headers(client, renamed.headers["ETag"], "named")
+        )
+        assert republished.status_code == 201, republished.text
+        assert republished.json()["revision"] == 2
+        assert republished.json()["definition"]["name"] == "Inventory"
+        original = client.get(url + "/revisions/1")
+        assert original.status_code == 200, original.text
+        assert original.json()["definition"]["name"] == "No Name - 1"

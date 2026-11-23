@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +9,6 @@ import { addNodeOperations, applyCanvasOperations } from "./graphCommands";
 import {
   approvedEndpoint,
   guidedConnectionOperations,
-  hasWorkflowName,
   inputExample,
 } from "./guidedWorkflow";
 import { valueIssues } from "./functionSchemas";
@@ -23,6 +23,36 @@ vi.mock("./App", () => ({
     },
   }),
 }));
+
+function renderDraft(definition: WorkflowDefinition, publishable = false) {
+  const workflowId = "guided-draft";
+  const client = new QueryClient();
+  client.setQueryData(["workflow", workflowId], {
+    workspace_id: "workspace",
+    lifecycle_state: "ACTIVE",
+  });
+  client.setQueryData(["draft", workflowId], {
+    value: { definition, workflow_id: workflowId, draft_edit_token: "token" },
+    etag: '"token"',
+  });
+  client.setQueryData(["guided-validation", workflowId, "token"], {
+    publishable,
+    token: "token",
+    issues: [],
+  });
+  return renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[`/app/builder/${workflowId}`]}>
+        <Routes>
+          <Route
+            path="/app/builder/:workflowId"
+            element={<GuidedWorkflowPage />}
+          />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
 
 describe("guided workflow creation", () => {
   it("opens with the two node choices and saves without requiring a name", () => {
@@ -43,12 +73,30 @@ describe("guided workflow creation", () => {
     expect(html).not.toContain("Save and publish");
     expect(html).not.toContain("Run Workflow");
     expect(html).not.toContain("Create workflow");
-    expect(hasWorkflowName("No Name - 12")).toBe(false);
-    expect(hasWorkflowName("  Quarterly totals  ")).toBe(true);
+  });
+
+  it("allows a validated draft to publish with its assigned name", () => {
+    const blank = blankWorkflow("wf_guided", "No Name - 12");
+    const definition = applyCanvasOperations(blank, [
+      ...addNodeOperations(blank, "python.function", "action"),
+      {
+        op: "update_node_config",
+        node_id: "action",
+        changes: {
+          source: "def main(inputs):\n    return inputs\n",
+          approved_source_hash: "a".repeat(64),
+        },
+      },
+    ]);
+
+    expect(renderDraft(definition)).not.toContain("Save and publish");
+    const html = renderDraft(definition, true);
+    expect(html).toContain('value="No Name - 12"');
+    expect(html).toMatch(/<button[^>]*>Save and publish<\/button>/);
+    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Save and publish/);
   });
 
   it("shows generated Python alongside the test and uses the canvas to select steps", () => {
-    const workflowId = "guided-draft";
     const blank = blankWorkflow("wf_guided", "Workflow");
     const definition = applyCanvasOperations(blank, [
       ...addNodeOperations(blank, "python.function", "action"),
@@ -58,27 +106,7 @@ describe("guided workflow creation", () => {
         changes: { source: 'def main():\n    return "<tag>"\n' },
       },
     ]);
-    const client = new QueryClient();
-    client.setQueryData(["workflow", workflowId], {
-      workspace_id: "workspace",
-      lifecycle_state: "ACTIVE",
-    });
-    client.setQueryData(["draft", workflowId], {
-      value: { definition, workflow_id: workflowId, draft_edit_token: "token" },
-      etag: '"token"',
-    });
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[`/app/builder/${workflowId}`]}>
-          <Routes>
-            <Route
-              path="/app/builder/:workflowId"
-              element={<GuidedWorkflowPage />}
-            />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    const html = renderDraft(definition);
 
     expect(html).toContain('aria-label="Workflow canvas"');
     expect(html).not.toContain("Step list");

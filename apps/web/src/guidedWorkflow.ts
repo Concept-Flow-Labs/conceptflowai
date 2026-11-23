@@ -51,10 +51,6 @@ export function withConversation(
   };
 }
 
-export function hasWorkflowName(name: string) {
-  return !!name.trim() && !/^No Name - [0-9]+$/.test(name.trim());
-}
-
 export function nodeReady(definition: WorkflowDefinition, node: WorkflowNode) {
   if (node.type === "python.function") {
     const phase = conversation(definition, node.id).phase;

@@ -43,7 +43,6 @@ import {
   connectorBodySchema,
   conversation,
   guidedConnectionOperations,
-  hasWorkflowName,
   inputExample,
   nodeReady,
   withConversation,
@@ -292,8 +291,7 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
   });
   const publish = useMutation({
     mutationFn: async () => {
-      if (!ready || !hasWorkflowName(name))
-        throw new Error("Enter a workflow name before publishing.");
+      if (!ready) throw new Error("Complete workflow validation first.");
       const current = await save.mutateAsync(definition);
       publishKey.current = commandIdentity(
         publishKey.current,
@@ -499,7 +497,7 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
             value={name}
             disabled={busy}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Name before publishing"
+            placeholder="Optional"
           />
         </div>
         <div className="heading-actions">
@@ -674,18 +672,13 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
                       <button
                         type="button"
                         className="button button-secondary"
-                        disabled={busy || running || !hasWorkflowName(name)}
+                        disabled={busy || running}
                         onClick={() => publish.mutate()}
                       >
                         {publish.isPending ? "Publishing…" : "Save and publish"}
                       </button>
                     )}
                   </div>
-                  {!hasWorkflowName(name) && (
-                    <p className="field-help">
-                      Enter a workflow name before publishing.
-                    </p>
-                  )}
                   <ErrorNotice
                     error={run.error || runStatus.error || runSteps.error}
                   />

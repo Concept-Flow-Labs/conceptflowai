@@ -3,7 +3,6 @@
 import copy
 import hashlib
 import json
-import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -381,11 +380,6 @@ class WorkflowService:
                 )
 
         def prepare(definition: dict[str, Any], revision: int) -> PreparedRevision:
-            name = definition["name"].strip()
-            if not name or re.fullmatch(r"No Name - [0-9]+", name):
-                raise WorkflowDocumentError(
-                    "WORKFLOW_NAME_REQUIRED", "Enter a workflow name before publishing."
-                )
             snapshot = publication_snapshot(definition, revision, self.implementations)
             return (
                 snapshot.definition,
