@@ -134,16 +134,28 @@ class LocalApp:
         print("Published Python workflow completed and all three result downloads passed.")
 
     def run_report(self, workspace: str) -> None:
-        templates = self.request("GET", "/api/v1/templates", 200).json()
-        # Replay an existing reviewed template reference after it leaves discovery.
-        version_id = "4e9e88f0-62d2-5d39-9260-fc675b31d31c"
-        reviewed_hash = "68d201db174a8bf79a915e1723601f35041c344698ccf845fa98891e589652ea"
-        assert all(row["template_version_id"] != version_id for row in templates)
+        assert self.request("GET", "/api/v1/templates", 200).json() == []
+        fixture = (
+            Path(__file__).resolve().parents[2]
+            / "tests/fixtures/workflow_templates/csv-sales-totals.v1.0.0.json"
+        )
+        package = json.loads(fixture.read_text())
+        retired = self.request(
+            "POST",
+            "/api/v1/templates/4e9e88f0-62d2-5d39-9260-fc675b31d31c/instantiate",
+            404,
+            json={
+                "workspace_id": workspace,
+                "name": "Wheel check",
+                "reviewed_hash": package["document_hash"],
+            },
+        )
+        assert retired.json()["error"]["code"] == "TEMPLATE_NOT_FOUND"
         draft = self.request(
             "POST",
-            f"/api/v1/templates/{version_id}/instantiate",
+            f"/api/v1/workspaces/{workspace}/workflows",
             201,
-            json={"workspace_id": workspace, "name": "Wheel check", "reviewed_hash": reviewed_hash},
+            json={"name": "Wheel check", "definition": package["definition"]},
         )
         workflow = "/api/v1/workflows/" + draft.json()["workflow"]["id"]
         revision = self.request(

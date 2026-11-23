@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useWorkspace } from "./App";
 import { type CommandIdentity } from "./api";
 import { importNameValid } from "./portability";
@@ -10,12 +10,12 @@ import {
   canCreateFromTemplate,
   groupTemplateVersions,
   instantiateTemplate,
-  templateCatalog,
   templateIdentity,
   templateMatchesSearch,
   templateReadiness,
   templateReportReady,
   templateReviewChanged,
+  useTemplateCatalog,
   type TemplateGroup,
   type TemplateInstantiation,
   type TemplateVersion,
@@ -45,10 +45,7 @@ function TemplateCatalog() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [reviewChanged, setReviewChanged] = useState(false);
-  const catalog = useQuery({
-    queryKey: ["templates", workspace.id, session.user_id],
-    queryFn: templateCatalog,
-  });
+  const catalog = useTemplateCatalog(session.user_id);
   const allowed = canCreateFromTemplate(workspace.role);
   const locked = pending || command.current !== null;
   const groups = groupTemplateVersions(
@@ -129,6 +126,9 @@ function TemplateCatalog() {
       if (current()) setPending(false);
     }
   }
+
+  if (catalog.isSuccess && !catalog.data.length)
+    return <Navigate to="/app/workflows" replace />;
 
   return (
     <>
@@ -215,12 +215,7 @@ function TemplateCatalog() {
         />
         {catalog.isPending ? (
           <Loading label="Loading installed template versions…" />
-        ) : catalog.isError && !catalog.data ? null : !catalog.data?.length ? (
-          <Empty title="No templates available">
-            Visit <Link to="/app/workflows">your workflow library</Link>
-            {allowed ? " to start a blank draft or import a workflow." : "."}
-          </Empty>
-        ) : !groups.length ? (
+        ) : catalog.isError && !catalog.data ? null : !groups.length ? (
           <Empty title="No matching templates">
             Try a different name, source format or required column.
           </Empty>

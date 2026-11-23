@@ -72,12 +72,14 @@ worker. These settings govern model processing for AI Nodes.
 
 ## Edit a workflow in the graph editor
 
-The graph editor opens existing graph workflows and [report templates](#reuse-a-workflow).
+Open the graph editor from the builder or by choosing **Edit** on a saved graph workflow.
 
 The editor appends new nodes in a single sequence. To change connections
 manually, drag between compatible handles or select **From step** and **To
-step**, then choose **Connect**. Use a [report template](#reuse-a-workflow) for
-a file-based report. The editor still opens and edits saved report steps.
+step**, then choose **Connect**. To build a file-based report, describe your
+input and desired result in [AI planning](#use-ai-assistance) or
+[import a compatible workflow](#reuse-a-workflow). You can edit saved report
+steps in the graph editor.
 
 **Save draft** preserves settings and node positions, including incomplete work.
 **Draft validation** lists issues to resolve before publication, such as a
@@ -338,12 +340,10 @@ The library defaults to **Active** workflows. Choose **Draft**, **Published**,
 Search matches already loaded workflows. Cards show ownership, **Your last run**
 and **Your active schedules**; the summaries contain your records only.
 
-A new installation starts with an empty template catalog. If your installation
-provides templates, **Browse templates** lets you review an exact version and
-create an editable unpublished draft. For an incompatible version, choose **Create
-setup draft** to preserve its settings for repair. A copy never installs code or upgrades itself when the
-catalog changes. This is an operator-curated catalog; user publishing and a
-marketplace are not available.
+ConceptFlowAI starts with an empty workflow library. Use **Start blank workflow**
+to create your own graph, or **Import workflow** to reuse a compatible definition.
+Installations with a curated catalog also show **Browse templates**. Review an
+exact version there before creating an editable draft.
 
 For supported report definitions without private filter constants or custom code,
 export a workflow as portable JSON, use **Import

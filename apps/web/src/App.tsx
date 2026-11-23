@@ -65,6 +65,7 @@ import { canViewUsage } from "./usage";
 import { canManageRepeating } from "./scheduling";
 import { canManageConnections } from "./connections";
 import { NotificationBell } from "./NotificationViews";
+import { useTemplateCatalog } from "./templates";
 import {
   canReviewWorkspaceDeletion,
   workspaceIsFenced,
@@ -332,6 +333,7 @@ function Shell() {
     queryKey: ["session"],
     queryFn: async () => (await request<Session>("/api/v1/auth/session")).value,
   });
+  const templates = useTemplateCatalog(session.data?.user_id);
   const capabilities = useQuery({
     queryKey: ["capabilities"],
     queryFn: async () =>
@@ -514,14 +516,16 @@ function Shell() {
             >
               <span aria-hidden="true">▦</span>Workflows
             </NavLink>
-            <NavLink
-              to="/app/templates"
-              className={({ isActive }) =>
-                isActive ? "nav-item active" : "nav-item"
-              }
-            >
-              <span aria-hidden="true">▧</span>Templates
-            </NavLink>
+            {!!templates.data?.length && (
+              <NavLink
+                to="/app/templates"
+                className={({ isActive }) =>
+                  isActive ? "nav-item active" : "nav-item"
+                }
+              >
+                <span aria-hidden="true">▧</span>Templates
+              </NavLink>
+            )}
             <NavLink
               to="/app/runs"
               className={({ isActive }) =>
@@ -653,6 +657,7 @@ function Library() {
 
 function WorkflowLibrary() {
   const { session, workspace, capabilities } = useWorkspace();
+  const templates = useTemplateCatalog(session.user_id);
   const [search, setSearch] = useState("");
   const [params, setParams] = useSearchParams();
   const state = workflowFilter(params.get("state") ?? "published");
@@ -694,9 +699,11 @@ function WorkflowLibrary() {
         title="Workflow library"
         action={
           <div className="heading-actions">
-            <Link className="button button-secondary" to="/app/templates">
-              Browse templates
-            </Link>
+            {!!templates.data?.length && (
+              <Link className="button button-secondary" to="/app/templates">
+                Browse templates
+              </Link>
+            )}
             {canEdit && planningAvailable(capabilities) && (
               <Link className="button button-secondary" to="/app/plans">
                 Describe a workflow

@@ -33,7 +33,10 @@ def implementations() -> dict[tuple[str, str], InstalledImplementation]:
 
 
 @pytest.fixture
-def catalog(implementations: dict[tuple[str, str], InstalledImplementation]) -> TemplateCatalog:
+def catalog(
+    template_catalog_assets: None,
+    implementations: dict[tuple[str, str], InstalledImplementation],
+) -> TemplateCatalog:
     return TemplateCatalog(implementations)
 
 
@@ -201,6 +204,7 @@ def test_published_contract_changes_do_not_relabel_immutable_version_ready(
     assert catalog.prepare(CSV_CURRENT, changed.document_hash).package_hash == changed.document_hash
 
 
+@pytest.mark.usefixtures("template_catalog_assets")
 def test_metadata_does_not_store_current_code_digest_as_version_authority(
     implementations: dict[tuple[str, str], InstalledImplementation],
 ) -> None:
@@ -278,7 +282,7 @@ def test_request_rejects_unexpected_creation_authority() -> None:
 
 
 @pytest.mark.parametrize("asset", list(templates._ASSET_DIGESTS))
-def test_packaged_asset_bytes_match_frozen_pins(asset: str) -> None:
+def test_packaged_catalog_bytes_match_frozen_pins(asset: str) -> None:
     raw = templates._read_asset(asset)
     assert hashlib.sha256(raw.encode()).hexdigest() == templates._ASSET_DIGESTS[asset]
 
@@ -356,6 +360,7 @@ def test_connection_requirement_never_claims_an_account_or_report_readiness(
     assert not view.issues
 
 
+@pytest.mark.usefixtures("template_catalog_assets")
 def test_independent_sanitization_cannot_silently_rewrite_an_installed_recipe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -376,7 +381,7 @@ def test_independent_sanitization_cannot_silently_rewrite_an_installed_recipe(
     assert error.value.code == "TEMPLATE_CATALOG_UNAVAILABLE"
 
 
-def test_default_catalog_omits_unlisted_versions_but_honors_saved_references(
+def test_curated_catalog_omits_unlisted_versions_but_honors_saved_references(
     catalog: TemplateCatalog,
 ) -> None:
     assert catalog.list_versions() == []
@@ -394,9 +399,20 @@ def test_discovery_only_returns_listed_versions(
     assert [item.template_version_id for item in catalog.list_versions()] == [CSV_CURRENT]
 
 
-def test_empty_catalog_is_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    changed_index(monkeypatch, lambda index: index["versions"].clear())
+def test_default_catalog_is_available_and_empty() -> None:
     assert TemplateCatalog().list_versions() == []
+    assert set(templates._ASSET_DIGESTS) == {"catalog.v1.json"}
+
+
+@pytest.mark.parametrize("version_id", [CSV_LEGACY, CSV_CURRENT, XLSX, TOTALS])
+def test_retired_template_versions_are_unavailable_by_id(version_id: UUID) -> None:
+    catalog = TemplateCatalog()
+    with pytest.raises(WorkflowDocumentError) as detail:
+        catalog.version(version_id)
+    with pytest.raises(WorkflowDocumentError) as copy:
+        catalog.prepare(version_id, "a" * 64)
+    assert (detail.value.code, detail.value.status) == ("TEMPLATE_NOT_FOUND", 404)
+    assert (copy.value.code, copy.value.status) == ("TEMPLATE_NOT_FOUND", 404)
 
 
 def test_catalog_never_dispatches_newer_recipes_for_legacy_ids(catalog: TemplateCatalog) -> None:

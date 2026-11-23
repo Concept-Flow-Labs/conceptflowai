@@ -35,6 +35,7 @@ function renderWorkspace(
   role = "owner",
   names = ["Local workspace"],
   route = "/app/workflows",
+  templates: { template_version_id: string }[] = [],
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -56,6 +57,7 @@ function renderWorkspace(
     pageParams: [undefined],
   });
   client.setQueryData(["workflow-picker", "w0", "member"], []);
+  client.setQueryData(["templates", "member"], templates);
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
@@ -74,16 +76,22 @@ function renderSidebar(...args: Parameters<typeof renderWorkspace>) {
 }
 
 describe("workflow entry points", () => {
-  it("offers a blank workflow and a separate catalog in the empty library", () => {
+  it("offers blank workflows and imports when the template catalog is empty", () => {
     const library = renderWorkspace();
     expect(library).toMatch(
       /<a class="button" href="\/app\/builder"[^>]*>Start blank workflow<\/a>/,
     );
-    expect(library).toContain('href="/app/templates"');
-    expect(library).toContain("Browse templates</a>");
+    expect(library).toContain("Import workflow");
+    expect(library).not.toContain('href="/app/templates"');
     expect(library).toContain("No published workflows");
     expect(library).toContain("Draft Workflows</button>");
-    const viewerLibrary = renderWorkspace("viewer");
+  });
+
+  it("lets viewers browse a populated installation catalog", () => {
+    const viewerLibrary = renderWorkspace("viewer", undefined, undefined, [
+      { template_version_id: "curated-version" },
+    ]);
+    expect(viewerLibrary.match(/href="\/app\/templates"/g)).toHaveLength(2);
     expect(viewerLibrary).toContain("Browse templates</a>");
     expect(viewerLibrary).not.toContain("Start blank workflow");
     expect(viewerLibrary).not.toContain("Create a workflow</button>");
@@ -149,7 +157,6 @@ describe("workspace sidebar", () => {
     );
     for (const route of [
       "workflows",
-      "templates",
       "runs",
       "connectors",
       "inputs",

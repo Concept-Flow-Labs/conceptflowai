@@ -36,19 +36,7 @@ from conceptflowai.workflows.portability import (
 from conceptflowai.workflows.validation import node_manifests
 
 _ASSET_DIGESTS = {
-    "catalog.v1.json": "77708aaed6a4b420036b6bd203942535b6f1ed5e76dc653417a3528672eee56e",
-    "csv-regional-revenue.v1.0.0.json": (
-        "3a348da2751c3faa602491e8e4a2cef1a2c341ba1b5a8e73f1b8fe03ddbfbbb3"
-    ),
-    "csv-regional-revenue.v1.1.0.json": (
-        "c9eace9fd956aa870b2e01a9513fea87c6ed818a57a296e176eb73f784a8491d"
-    ),
-    "xlsx-regional-revenue.v1.0.0.json": (
-        "e1e4a7b8672bdf2b14149bc5885d909d9fd013c4caf1c40261903beb16aad6a1"
-    ),
-    "csv-sales-totals.v1.0.0.json": (
-        "cee5e5c2f30c01d1dd41b064cba52bff0b9bd5e5a2040229152b9ed6d755c112"
-    ),
+    "catalog.v1.json": "800c690f19a5bc7c0ddc4d76834fa4bea47f1cc2ce0deda6a5a7f8b3eb281d5d",
 }
 
 

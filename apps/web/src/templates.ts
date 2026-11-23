@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import type { components, paths } from "./generated/api";
 import {
   ApiError,
@@ -81,6 +82,14 @@ export function templateMatchesSearch(
 
 export async function templateCatalog(): Promise<TemplateVersion[]> {
   return (await request<TemplateVersion[]>("/api/v1/templates")).value;
+}
+
+export function useTemplateCatalog(actorId?: string) {
+  return useQuery({
+    queryKey: ["templates", actorId],
+    queryFn: templateCatalog,
+    enabled: !!actorId,
+  });
 }
 
 export function templateIdentity(

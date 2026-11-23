@@ -3,7 +3,7 @@
 ConceptFlowAI is a local visual workflow builder. Describe what each Action
 should do, connect external services, and inspect the status and results of
 each run. AI generates editable Python and checks how data passes between
-steps. Report templates support file-based workflows.
+steps. Start with a blank workflow or import a supported workflow definition.
 
 ## Install and start
 
@@ -73,8 +73,8 @@ Choose **Open graph editor** in the builder to save the draft and configure
 database operations or outgoing webhooks. Each operation uses an approved
 account grant, and writes require approval in the run.
 
-To edit a saved workflow, choose **Edit** on its library card. Report
-templates and existing graph workflows open in the graph editor.
+To edit a saved workflow, choose **Edit** on its library card. Saved graph
+workflows open in the graph editor.
 [Working with workflows](docs/workflows.md)
 
 Use **Workflow details** at the top of the editor to archive or delete a
@@ -92,7 +92,7 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | Connect to a database, API or outgoing webhook | [Connector catalog and permissions](docs/connectors.md) |
 | Import mailbox attachments | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) |
 | Review workspace notices from the bell in the upper-right header | [Notifications](docs/workflows.md#usage-and-notifications) |
-| Copy or archive a workflow, or use an available template | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
+| Import, copy or archive a workflow | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
 | Permanently remove a workflow and its draft from the library | [Delete a workflow](docs/workflows.md#delete-a-workflow) |
 
 ## Configure AI assistance
