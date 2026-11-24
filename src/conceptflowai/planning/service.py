@@ -11,6 +11,13 @@ from uuid import UUID
 from pydantic import Field, field_validator
 
 from conceptflowai.config import Settings
+from conceptflowai.planning.branching import (
+    BRANCHING_PROMPT_HASH,
+    BRANCHING_VERSION,
+    branching_catalog,
+    branching_proposal,
+    branching_request,
+)
 from conceptflowai.planning.configuration import ModelPolicy, ProviderPolicy
 from conceptflowai.planning.domain import (
     PlanningResultView,
@@ -61,6 +68,7 @@ class PlanningServiceError(ValueError):
 class PlanningRequest(StrictModel):
     purpose: Literal[
         "workflow",
+        "branching_workflow",
         "python_function",
         "python_source_review",
         "python_requirements",
@@ -202,22 +210,29 @@ class PlanningService:
                 403,
             )
         review = request.purpose == "python_source_review"
+        branching = request.purpose == "branching_workflow"
         if review != (request.review_source is not None):
             raise PlanningServiceError(
                 "PYTHON_REVIEW_CONTEXT_INVALID", "Provide source only for a Python review."
             )
         if (
             request.workflow_id is None
-            or request.node_id is None
             or request.artifact_id is not None
             or request.sheet_name is not None
             or request.header_row != 1
-            or not getattr(self.settings, "python_nodes_enabled", False)
-            or ("python.function", "1.0.0") not in self.implementations
+            or (
+                request.node_id is not None
+                if branching
+                else request.node_id is None
+                or not getattr(self.settings, "python_nodes_enabled", False)
+                or ("python.function", "1.0.0") not in self.implementations
+            )
         ):
             raise PlanningServiceError(
-                "PYTHON_GENERATION_CONTEXT_INVALID",
-                "Save and select an enabled Python function without file context.",
+                "BRANCHING_CONTEXT_INVALID" if branching else "PYTHON_GENERATION_CONTEXT_INVALID",
+                "Save a JSON draft before generating a branching workflow."
+                if branching
+                else "Save and select an enabled Python function without file context.",
             )
         workflow_id = request.workflow_id
         workflow, draft = self.workflows.get(user_id, workflow_id)
@@ -239,11 +254,31 @@ class PlanningService:
                 "sheet_name": None,
                 "header_row": 1,
             },
-            "catalog": catalog_snapshot(self.implementations),
+            "catalog": (
+                branching_catalog(self.implementations)
+                if branching
+                else catalog_snapshot(self.implementations)
+            ),
             "patch_schema": PatchRequest.model_json_schema(),
             "model_policy_hash": policy_hash(provider, model),
             "clarifications": [],
         }
+        if branching:
+            if (
+                definition is None
+                or any(
+                    (node["type"], node["type_version"]) not in self.implementations
+                    for node in definition["nodes"]
+                )
+                or not any(node["type"] == "logic.if" for node in payload["catalog"]["nodes"])
+            ):
+                raise PlanningServiceError(
+                    "BRANCHING_CONTEXT_INVALID", "Use a draft with installed JSON workflow steps."
+                )
+            payload["purpose"] = "branching_workflow"
+            return self._submit(
+                user_id, workspace_id, key, planning_command(request), provider, model, payload
+            )
         node = next(
             (
                 item
@@ -309,10 +344,13 @@ class PlanningService:
         payload: dict[str, Any],
         parent: PlanningJobRecord | None = None,
     ) -> PlanningJobRecord:
+        branching = payload.get("purpose") == "branching_workflow"
+        version = BRANCHING_VERSION if branching else function_version(payload)
+        model_request = branching_request if branching else function_request
         try:
             request_body(
                 provider.profile,
-                function_request(
+                model_request(
                     payload,
                     model=model.id,
                     max_output_tokens=self.settings.planning_max_output_tokens,
@@ -327,7 +365,7 @@ class PlanningService:
                 "Use a shorter request or a smaller current draft.",
             ) from None
         context = payload["context"]
-        review = function_version(payload) in FUNCTION_REVIEW_VERSIONS
+        review = version in FUNCTION_REVIEW_VERSIONS
         consent_scope = {
             "external_processing": provider.external_processing,
             "prompt": not review,
@@ -337,11 +375,13 @@ class PlanningService:
             "csv_rows": False,
             "worksheet_metadata": False,
             "file_rows": False,
-            "function_description_and_schemas": not review,
+            "function_description_and_schemas": not review and not branching,
             "connected_schemas": "connections" in payload,
         }
         if review:
             consent_scope["function_source_and_schemas"] = True
+        if branching:
+            consent_scope["workflow_structure_and_schemas"] = True
         # A price ceiling is meaningful only with a configured, versioned price.
         priced = model.input_microusd_per_million is not None
         attempt_cost = self.settings.planning_attempt_cost_microusd if priced else None
@@ -368,8 +408,8 @@ class PlanningService:
                 provider=provider.id,
                 model=model.id,
                 policy_version=self.settings.planning_policy_version,
-                prompt_version=function_version(payload),
-                prompt_hash=function_prompt_hash(function_version(payload)),
+                prompt_version=version,
+                prompt_hash=BRANCHING_PROMPT_HASH if branching else function_prompt_hash(version),
                 schema_hash=canonical_hash(model_output_schema()),
                 catalog_hash=payload["catalog"]["registry_hash"],
                 context_hash=canonical_hash(context),
@@ -498,22 +538,54 @@ class PlanningService:
                 raise PlanningServiceError(
                     "PLANNING_RESULT_CONFLICT", "Reload the reviewed proposal.", 409
                 )
-            return self._prepare_function_proposal(user_id, job_id, workflow_id, current, result)
+            job = self.repository.get(user_id, job_id)
+            payload = self.repository.input_payload(user_id, job_id)
+            if payload.get("purpose") == "branching_workflow":
+                try:
+                    proposal = result.proposal
+                    context = payload["context"]
+                    catalog = branching_catalog(self.implementations)
+                    if (
+                        current is None
+                        or job.prompt_version != BRANCHING_VERSION
+                        or job.prompt_hash != BRANCHING_PROMPT_HASH
+                        or job.schema_hash != canonical_hash(model_output_schema())
+                        or job.catalog_hash != catalog["registry_hash"]
+                        or payload["catalog"] != catalog
+                        or job.input_hash != canonical_hash(payload)
+                        or job.context_hash != canonical_hash(context)
+                        or job.result_hash != expected_hash
+                        or job.workflow_id != workflow_id
+                        or job.target_workflow_id != workflow_id
+                        or context["workflow_id"] != str(workflow_id)
+                        or context["draft_edit_token"] != job.expected_draft_edit_token
+                        or canonical_hash(context["definition"]) != canonical_hash(current)
+                    ):
+                        raise ValueError
+                    verified = branching_proposal({"operations": proposal.operations}, payload)
+                    if verified != proposal:
+                        raise ValueError
+                    return verified.definition
+                except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                    raise PlanningServiceError(
+                        "BRANCHING_CONTEXT_CHANGED",
+                        "Regenerate the proposal against the current saved draft.",
+                        409,
+                    ) from None
+            return self._prepare_function_proposal(job, payload, workflow_id, current, result)
 
         return self.repository.apply_proposal(user_id, job_id, version, expected_hash, prepare)
 
     def _prepare_function_proposal(
         self,
-        user_id: UUID,
-        job_id: UUID,
+        job: PlanningJobRecord,
+        payload: dict[str, Any],
         workflow_id: UUID,
         current: dict[str, Any] | None,
         result: PlanningResultView,
     ) -> dict[str, Any]:
         """Recompile the scoped Action proposal before saving it."""
         try:
-            job = self.repository.get(user_id, job_id)
-            payload = self.repository.input_payload(user_id, job_id)
             captured = captured_function(payload)
             context = payload["context"]
             catalog = catalog_snapshot(self.implementations)

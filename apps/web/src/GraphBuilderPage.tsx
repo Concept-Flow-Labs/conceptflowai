@@ -8,7 +8,13 @@ import {
   type DragEvent,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import {
   Background,
@@ -29,8 +35,10 @@ import {
   parseValidation,
   request,
   type CommandIdentity,
+  type CreatedWorkflow,
   type Draft,
   type Revision,
+  type Run,
   type Versioned,
 } from "./api";
 import { useWorkspace } from "./App";
@@ -46,6 +54,7 @@ import {
 } from "./WorkflowLifecycleViews";
 import {
   hasFileSteps,
+  blankWorkflow,
   connectionOperations,
   commonResultStep,
   branchNode,
@@ -76,7 +85,10 @@ import {
   functionWorkflow,
   isObject,
   schemasCompatible,
+  valueIssues,
 } from "./functionSchemas";
+import { JsonInputForm } from "./FunctionFields";
+import { inputExample } from "./guidedWorkflow";
 import {
   addNodeOperations,
   disconnectEdgeOperations,
@@ -97,6 +109,10 @@ import { ConditionalNodeEditor } from "./ConditionalNodeEditor";
 import { MultiConditionsEditor } from "./MultiConditionsEditor";
 import { MergeNodeEditor } from "./MergeNodeEditor";
 import { actionTestSource, type ActionTestSource } from "./actionRunInput";
+import { BranchingGeneration } from "./BranchingGeneration";
+import { useCommandScope } from "./useCommandScope";
+
+const newWorkflowName = "Untitled workflow";
 
 interface EditableDraft {
   base: WorkflowDefinition;
@@ -211,8 +227,14 @@ function GraphBuilder({
   const { session, workspace, setWorkspace, capabilities } = useWorkspace();
   const ai = useAiSettings();
   const client = useQueryClient();
-  const [editing, setEditing] = useState<EditableDraft | null>(null);
-  const editingRef = useRef<EditableDraft | null>(null);
+  const navigate = useNavigate();
+  const capture = useCommandScope(workspace.id);
+  const [editing, setEditing] = useState<EditableDraft | null>(() => {
+    if (workflowId) return null;
+    const base = blankWorkflow("wf_new", newWorkflowName);
+    return { base, value: structuredClone(base), token: "" };
+  });
+  const editingRef = useRef(editing);
   const replaceEditing = useCallback((value: EditableDraft) => {
     editingRef.current = value;
     setEditing(value);
@@ -314,13 +336,16 @@ function GraphBuilder({
     }
   }
   const publishIdentity = useRef<CommandIdentity | null>(null);
+  const createIdentity = useRef<CommandIdentity | null>(null);
   const metadata = useQuery({
     queryKey: ["workflow", workflowId],
+    enabled: !!workflowId,
     queryFn: async () =>
       (await request<WorkflowState>(`/api/v1/workflows/${workflowId}`)).value,
   });
   const draft = useQuery({
     queryKey: ["draft", workflowId],
+    enabled: !!workflowId,
     queryFn: () => request<Draft>(`/api/v1/workflows/${workflowId}/draft`),
   });
   const validation = useQuery({
@@ -370,6 +395,42 @@ function GraphBuilder({
   function refreshArchived(error: unknown) {
     if (workflowLifecycleChanged(error)) void metadata.refetch();
   }
+  const create = useMutation({
+    mutationFn: async () => {
+      const current = editingRef.current;
+      if (!current) throw new Error("Open the workflow builder first.");
+      const isCurrent = capture();
+      const name = current.value.name.trim();
+      const body = {
+        ...(name && name !== newWorkflowName ? { name } : {}),
+        description: current.value.description,
+        definition: current.value,
+      };
+      createIdentity.current = commandIdentity(
+        createIdentity.current,
+        JSON.stringify(body),
+      );
+      const result = await mutate<CreatedWorkflow>(
+        `/api/v1/workspaces/${workspace.id}/workflows`,
+        session.csrf_token,
+        body,
+        { key: createIdentity.current.key },
+      );
+      return { result, isCurrent };
+    },
+    onSuccess: ({ result, isCurrent }) => {
+      const { workflow, draft: savedDraft } = result.value;
+      const id = savedDraft.workflow_id;
+      client.setQueryData(["workflow", id], workflow);
+      client.setQueryData(["draft", id], {
+        value: savedDraft,
+        etag: result.etag,
+      });
+      void client.invalidateQueries({ queryKey: ["library", workspace.id] });
+      if (isCurrent())
+        navigate(`/app/workflows/${id}/build`, { replace: true });
+    },
+  });
   const save = useMutation({
     onError: refreshArchived,
     mutationFn: (value?: WorkflowDefinition) => {
@@ -447,10 +508,13 @@ function GraphBuilder({
     },
   });
   const archived = workflowArchived(metadata.data);
-  const { canEdit } = workflowPermissions(workspace.role, metadata.data);
+  const canEdit = workflowId
+    ? workflowPermissions(workspace.role, metadata.data).canEdit
+    : ["owner", "admin", "builder"].includes(workspace.role);
   const staleCommand = draftNeedsReload(false, save.error, publish.error);
   const locked =
     !canEdit ||
+    create.isPending ||
     hasFileSteps(editing?.value) ||
     save.isPending ||
     publish.isPending ||
@@ -531,6 +595,7 @@ function GraphBuilder({
                   : draft.data.value.draft_edit_token;
               }}
               disabled={
+                !workflowId ||
                 locked ||
                 settingsDirty ||
                 (!!codeEditing && codeEditing !== node.id) ||
@@ -796,10 +861,8 @@ function GraphBuilder({
       return false;
     if (controlNode(type) || type === "ai.analyze")
       return !!capabilities.executable_node_types?.includes(type);
-    return (
-      !ai.blocker &&
-      (type === "connector.operation" || capabilities.features.custom_python)
-    );
+    if (type === "connector.operation") return capabilities.features.connectors;
+    return capabilities.features.custom_python;
   }
   function add(type: CanvasStepType, position?: { x: number; y: number }) {
     if (
@@ -946,17 +1009,14 @@ function GraphBuilder({
         }}
       />
     );
-  if (!editing || !metadata.data)
+  if (
+    !editing ||
+    (workflowId &&
+      (!metadata.data || metadata.data.workspace_id !== workspace.id))
+  )
     return <Loading label="Opening workflow builder…" />;
   if (hasFileSteps(editing.value))
     return <Navigate to={`/app/workflows/${workflowId}`} replace />;
-  if (
-    !testSource &&
-    editing.value.ui?.guided_builder === true &&
-    canEdit &&
-    !editing.value.nodes.some((node) => controlNode(node.type))
-  )
-    return <Navigate to={`/app/builder/${workflowId}`} replace />;
   const branchSource = editing.value.nodes.find(
     (node) => node.id === sourceId && branchNode(node.type),
   );
@@ -1006,10 +1066,16 @@ function GraphBuilder({
         to={
           testSource
             ? `/app/runs/${encodeURIComponent(testSource.runId)}`
-            : `/app/workflows/${workflowId}`
+            : workflowId
+              ? `/app/workflows/${workflowId}`
+              : "/app/workflows"
         }
       >
-        {testSource ? "Back to source run" : "Back to workflow and runs"}
+        {testSource
+          ? "Back to source run"
+          : workflowId
+            ? "Back to workflow and runs"
+            : "Back to workflow library"}
       </Link>
       {testSource &&
         !editing.value.nodes.some(
@@ -1020,51 +1086,70 @@ function GraphBuilder({
         )}
       <PageHeading
         eyebrow="WORKFLOW BUILDER"
-        title={metadata.data.name}
+        title={metadata.data?.name ?? "New workflow"}
         action={
           <div className="heading-actions">
             <Status
               state={
                 archived
                   ? "ARCHIVED"
-                  : dirty || settingsDirty || codeEditing
+                  : !workflowId || dirty || settingsDirty || codeEditing
                     ? "UNSAVED_CHANGES"
                     : "DRAFT_SAVED"
               }
             />
-            <button
-              className="button button-secondary"
-              disabled={
-                save.isPending ||
-                publish.isPending ||
-                applyGeneration.isPending ||
-                !!activeAction ||
-                !!codeEditing ||
-                (!dirty && !settingsDirty)
-              }
-              onClick={() => {
-                if (!draft.data) return;
-                replaceEditing(editable(draft.data));
-                setSettingsDirty(false);
-                setConnectorEditing(null);
-                setAutomaticActions([]);
-                setResetVersion((version) => version + 1);
-                setSelectedId(null);
-                setSelectedEdge(null);
-                setLocalError(null);
-                save.reset();
-                publish.reset();
-              }}
-            >
-              {fullscreen ? "Revert changes" : "Revert unsaved changes"}
-            </button>
+            {workflowId && (
+              <button
+                className="button button-secondary"
+                disabled={
+                  save.isPending ||
+                  publish.isPending ||
+                  applyGeneration.isPending ||
+                  !!activeAction ||
+                  !!codeEditing ||
+                  (!dirty && !settingsDirty)
+                }
+                onClick={() => {
+                  if (!draft.data) return;
+                  replaceEditing(editable(draft.data));
+                  setSettingsDirty(false);
+                  setConnectorEditing(null);
+                  setAutomaticActions([]);
+                  setResetVersion((version) => version + 1);
+                  setSelectedId(null);
+                  setSelectedEdge(null);
+                  setLocalError(null);
+                  save.reset();
+                  publish.reset();
+                }}
+              >
+                {fullscreen ? "Revert changes" : "Revert unsaved changes"}
+              </button>
+            )}
             <button
               className="button"
-              disabled={graphLocked || !dirty || !pending.patch}
-              onClick={() => save.mutate()}
+              disabled={
+                graphLocked || (!!workflowId && (!dirty || !pending.patch))
+              }
+              onClick={() => (workflowId ? save.mutate() : create.mutate())}
             >
-              {save.isPending ? "Saving…" : "Save draft"}
+              {save.isPending || create.isPending ? "Saving…" : "Save draft"}
             </button>
+            {!!workflowId &&
+              canEdit &&
+              !dirty &&
+              !settingsDirty &&
+              !codeEditing &&
+              !activeAction &&
+              editing.value.ui?.guided_builder === true &&
+              !editing.value.nodes.some((node) => controlNode(node.type)) && (
+                <Link
+                  className="button button-secondary"
+                  to={`/app/builder/${workflowId}/guided`}
+                >
+                  Open guided editor
+                </Link>
+              )}
             <button
               ref={fullscreenButton}
               type="button"
@@ -1088,22 +1173,32 @@ function GraphBuilder({
         Add and connect steps. Save your draft and resolve validation issues
         before publishing.
       </PageHeading>
-      <WorkflowEditorDetails
-        workflow={metadata.data}
-        fullscreen={fullscreen}
-        busy={
-          save.isPending ||
-          publish.isPending ||
-          applyGeneration.isPending ||
-          !!activeAction
-        }
-      >
-        {!fullscreen && workflowFields}
-      </WorkflowEditorDetails>
+      {metadata.data ? (
+        <WorkflowEditorDetails
+          workflow={metadata.data}
+          fullscreen={fullscreen}
+          busy={
+            save.isPending ||
+            publish.isPending ||
+            applyGeneration.isPending ||
+            !!activeAction
+          }
+        >
+          {!fullscreen && workflowFields}
+        </WorkflowEditorDetails>
+      ) : (
+        !fullscreen && workflowFields
+      )}
       <div className="graph-draft-notices">
         {archived && <ArchivedWorkflowNotice />}
         <ErrorNotice
-          error={localError || pending.error || save.error || publish.error}
+          error={
+            localError ||
+            pending.error ||
+            create.error ||
+            save.error ||
+            publish.error
+          }
         />
         {(conflict || staleCommand) && (
           <div className="notice notice-warning" role="alert">
@@ -1136,6 +1231,12 @@ function GraphBuilder({
         <div className="graph-palette-heading">
           <h2 id="palette-heading">Available steps</h2>
           <p className="field-help">Select a node to add it to the workflow.</p>
+          {!capabilities.executable_node_types?.includes("ai.analyze") && (
+            <p className="field-help">
+              AI Nodes require a dated OpenAI model configured for workflow
+              runs.
+            </p>
+          )}
           {editing.value.nodes.some((node) => !jsonWorkflowNode(node.type)) && (
             <p className="field-help">
               Use a new workflow to add Action and Connection Nodes.
@@ -1193,6 +1294,15 @@ function GraphBuilder({
         tabIndex={fullscreen ? -1 : undefined}
       >
         <h2 id="graph-ai-title">AI activity</h2>
+        {canEdit && (
+          <BranchingGeneration
+            workflowId={workflowId}
+            draftToken={draft.data?.value.draft_edit_token ?? ""}
+            disabled={graphLocked || dirty}
+            ai={ai}
+            onApply={(job) => applyGeneration.mutateAsync(job)}
+          />
+        )}
         {ai.blocker && (
           <div
             className={ai.loading ? "notice" : "notice notice-error"}
@@ -1830,24 +1940,122 @@ function GraphBuilder({
           error={validation.error}
           onRetry={() => void validation.refetch()}
         />
+        {workflowId && canEdit && !dirty && validation.data?.publishable && (
+          <DraftPreview
+            key={editing.token}
+            workflowId={workflowId}
+            token={editing.token}
+            inputSchema={editing.value.input_schema}
+            disabled={graphLocked}
+          />
+        )}
         <div className="heading-actions">
           <button
             type="button"
             className="button button-secondary"
-            disabled={graphLocked || dirty || !validation.data?.publishable}
+            disabled={
+              !workflowId ||
+              graphLocked ||
+              dirty ||
+              !validation.data?.publishable
+            }
             onClick={() => publish.mutate()}
           >
             {publish.isPending ? "Publishing…" : "Publish saved draft"}
           </button>
-          <Link
-            className="button button-secondary"
-            to={`/app/workflows/${workflowId}`}
-          >
-            Open workflow and runs
-          </Link>
+          {workflowId && (
+            <Link
+              className="button button-secondary"
+              to={`/app/workflows/${workflowId}`}
+            >
+              Open workflow and runs
+            </Link>
+          )}
         </div>
       </section>
     </div>
+  );
+}
+
+function DraftPreview({
+  workflowId,
+  token,
+  inputSchema,
+  disabled,
+}: {
+  workflowId: string;
+  token: string;
+  inputSchema: WorkflowDefinition["input_schema"];
+  disabled: boolean;
+}) {
+  const { session, workspace } = useWorkspace();
+  const capture = useCommandScope(workspace.id);
+  const navigate = useNavigate();
+  const [inputs, setInputs] = useState<Record<string, unknown>>({});
+  const identity = useRef<CommandIdentity | null>(null);
+  const issues = valueIssues(inputSchema, inputs);
+  const example = inputExample(inputSchema);
+  const run = useMutation({
+    mutationFn: async () => {
+      if (disabled || issues.length)
+        throw new Error("Complete the draft inputs before running.");
+      const isCurrent = capture();
+      const body = { inputs };
+      identity.current = commandIdentity(
+        identity.current,
+        JSON.stringify(body),
+      );
+      const { value } = await mutate<Run>(
+        `/api/v1/workflows/${workflowId}/preview-run`,
+        session.csrf_token,
+        body,
+        { token, key: identity.current.key },
+      );
+      return { value, isCurrent };
+    },
+    onSuccess: ({ value, isCurrent }) => {
+      identity.current = null;
+      if (isCurrent()) navigate(`/app/runs/${value.id}`);
+    },
+  });
+  return (
+    <details>
+      <summary>Run draft preview</summary>
+      <form
+        className="node-config-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          run.mutate();
+        }}
+      >
+        <p className="field-help">
+          Previews support Actions, configured AI Nodes, and read-only connector
+          operations.
+        </p>
+        <JsonInputForm
+          schema={inputSchema}
+          value={inputs}
+          disabled={disabled || run.isPending}
+          onChange={(value) => {
+            setInputs(value);
+            run.reset();
+          }}
+        />
+        {!!issues.length && example && (
+          <details>
+            <summary>Example input</summary>
+            <pre>{example}</pre>
+          </details>
+        )}
+        <ErrorNotice error={run.error} />
+        <button
+          className="button button-secondary"
+          disabled={disabled || run.isPending || !!issues.length}
+        >
+          {run.isPending ? "Starting preview…" : "Run draft"}
+        </button>
+      </form>
+    </details>
   );
 }
 

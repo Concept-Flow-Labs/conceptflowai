@@ -93,11 +93,11 @@ export function useAiSettings() {
     : providers.isError
       ? "AI providers could not be loaded."
       : !resolved.available.length
-        ? "AI is required to build with Action and Connection Nodes. Enable an AI provider in Settings."
+        ? "Enable an AI provider in Settings to generate Action code or branching proposals."
         : !resolved.provider || !resolved.model
           ? "Choose an AI provider and model in Settings."
           : resolved.provider.external_processing && !resolved.allowExternal
-            ? "Allow external AI processing for Action Nodes in Settings."
+            ? "Allow external AI processing in Settings to use AI generation."
             : "";
   return {
     ...resolved,
@@ -131,9 +131,8 @@ export function AiSettingsPage() {
             <div>
               <strong>No AI provider is enabled</strong>
               <p>
-                AI is required to build Action and Connection Nodes. Set a
-                supported provider key such as <code>OPENAI_API_KEY</code>,{" "}
-                <code>ANTHROPIC_API_KEY</code>, or <code>GEMINI_API_KEY</code>{" "}
+                Set a supported provider key such as <code>OPENAI_API_KEY</code>
+                , <code>ANTHROPIC_API_KEY</code>, or <code>GEMINI_API_KEY</code>{" "}
                 in the app’s environment and restart the app.
               </p>
             </div>

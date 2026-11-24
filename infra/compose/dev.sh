@@ -10,6 +10,9 @@ fi
 openai_profile=
 
 compose() {
+    if [ -n "${CFA_DEV_AI_NODE_MODEL:-}" ]; then
+        set -- -f infra/compose/contributor-ai-node.yml "$@"
+    fi
     if [ "$openai_profile" = enabled ]; then
         set -- --profile openai "$@"
     fi
@@ -23,7 +26,7 @@ compose_python() {
 start() {
     compose_command=$1
     shift
-    if [ "$openai_profile" = enabled ]; then
+    if [ "$openai_profile" = enabled ] || [ -n "${CFA_DEV_AI_NODE_MODEL:-}" ]; then
         # Use Compose's .env parsing and shell precedence without printing the key.
         # Only the digest enters the running service's configuration.
         credential_hash=$(docker compose --env-file "$dotenv" -f - config --hash=credential <<'EOF'
@@ -36,7 +39,8 @@ EOF
         )
         CFA_DEV_OPENAI_KEY_REVISION=${credential_hash#credential }
         export CFA_DEV_OPENAI_KEY_REVISION
-    else
+    fi
+    if [ "$openai_profile" != enabled ]; then
         # Compose can retain services that are defined under an inactive profile.
         compose --profile openai rm --stop --force planning
     fi
@@ -72,6 +76,11 @@ case "$action" in
     up|up-python|logs|ps|restart)
         # The rendered API configuration contains only the public marker.
         config=$(compose config --format json)
+        if [ -n "${CFA_DEV_AI_NODE_MODEL:-}" ] &&
+            ! printf '%s\n' "$config" | grep -Eq '"OPENAI_API_KEY"[[:space:]]*:[[:space:]]*"worker-only"'; then
+            printf 'Set OPENAI_API_KEY in the root .env to run AI Nodes.\n' >&2
+            exit 1
+        fi
         if printf '%s\n' "$config" | grep -Eq '"OPENAI_API_KEY"[[:space:]]*:[[:space:]]*"worker-only"' &&
             ! printf '%s\n' "$config" |
                 grep -Eiq '"PLANNING_(ENABLED|EXTERNAL_PROCESSING_ALLOWED)"[[:space:]]*:[[:space:]]*"(0|false|f|no|n|off)"'; then

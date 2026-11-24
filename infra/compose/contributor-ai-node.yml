@@ -1,0 +1,28 @@
+services:
+  api:
+    environment:
+      AI_NODE_MODEL: ${CFA_DEV_AI_NODE_MODEL:?Set a dated OpenAI Responses model ID}
+
+  runtime:
+    # Read the secret before switching to the normal runtime UID.
+    user: root
+    labels:
+      org.conceptflowai.openai-key-revision: ${CFA_DEV_OPENAI_KEY_REVISION:-}
+    command:
+      - sh
+      - -ec
+      - |
+        AI_NODE_API_KEY=$$(cat /run/secrets/openai_api_key)
+        if [ -z "$$AI_NODE_API_KEY" ] || [ "$$AI_NODE_API_KEY" = worker-only ]; then
+          echo "Set OPENAI_API_KEY to a real credential in the root .env." >&2
+          exit 1
+        fi
+        export AI_NODE_API_KEY
+        exec setpriv --reuid=10001 --regid=10001 --clear-groups \
+          --bounding-set=-all python infra/compose/reload-worker.py conceptflowai.runtime.worker
+    environment:
+      AI_NODE_MODEL: ${CFA_DEV_AI_NODE_MODEL:?Set a dated OpenAI Responses model ID}
+      PLANNING_EXTERNAL_PROCESSING_ALLOWED:
+      PLANNING_EXTERNAL_WORKSPACE_DENYLIST:
+    secrets:
+      - openai_api_key

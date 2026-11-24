@@ -39,40 +39,32 @@ folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 
 ## Build and run your first workflow
 
-1. In **Workflow library**, choose **Start blank workflow**. Select **Add
-   connector node**, **Add Action Node**, or **Add AI Node**.
-2. For a connector, choose an approved HTTPS account and enter its exact JSON
-   endpoint URL. Choose **Save node**. For an Action, describe what it should
-   do and what result you need. Answer any plain-language questions in **Action
-   chatbot**, then choose **Generate code**. The AI infers key names and matches
-   the Action's input to the preceding step. Review **Generated Python code**
-   in **Review Action** and choose **Save node** to approve and save it.
-   To try the code first, expand **Test Action (optional)**, enter a JSON input,
-   and choose **Test**. Choose **Back to chatbot** to refine the requirements.
-   Select a saved Action on the canvas to see its code again.
-   For an AI Node, enter **Instructions** for analyzing the input and choose
-   **Save AI Node**. It uses workflow input when first in the chain, or the
-   preceding step’s output. Its text result can feed the next step.
-3. Follow checks and run progress in **Concept Flow AI Bot**. When the checks
-   pass, choose **Run Workflow** to try the saved draft with workflow inputs.
-   The preview can run isolated Actions, fetch from approved read endpoints,
-   and analyze input with the configured OpenAI model.
-4. Choose **Save and publish** when validation passes. Open **Workflows** for
-   published versions and **Draft Workflows** for unpublished work, including
-   edits to an already published workflow.
+1. In **Workflow library**, choose **Start blank workflow** to open the graph
+   editor. Choose a node under **Available steps**. Select a node to configure
+   it and drag between compatible ports to connect steps.
+2. For an Action, [configure an AI provider](#configure-ai-assistance), save
+   the draft, and describe what the Action should do. Generate the Python
+   function, then open **Step settings** to test it and approve the reviewed
+   source. For a Connection Node, choose an operation and an approved account
+   and select **Apply connection**. For an AI Node, enter **Instructions** and
+   choose **Save AI Node**.
+3. Choose **Save draft**. Once validation passes, use **Run draft preview** to
+   test the draft or choose **Publish saved draft** to create a fixed version.
+   Choose **Open workflow and runs** to run the published version with typed
+   inputs. **Workflows** shows published workflows and **Draft Workflows**
+   shows unpublished drafts and edits.
 
-**Save draft** is available throughout the builder. The first save supplies
-`No Name - <count>` if you leave the name blank. You can publish with that name
-and rename the workflow later from **Edit**.
-Drag nodes or connect compatible ports on the canvas. Use **Fit View** to bring
-the whole workflow into view. On desktop, choose **Hide sidebar** to give the
-canvas more space, or **Full screen** to expand the builder.
-Action generation requires an [AI provider](#configure-ai-assistance). Connector
-credentials are kept in [approved account grants](docs/connectors.md), and the
-guided connector accepts an approved HTTPS endpoint that returns JSON.
-Choose **Open graph editor** in the builder to save the draft and configure
-database operations or outgoing webhooks. Each operation uses an approved
-account grant, and writes require approval in the run.
+The first save assigns `No Name - <count>` if you leave the name blank. Use
+**Fit View** to bring the whole workflow into view. On desktop, **Hide sidebar**
+gives the canvas more room and **Full screen** expands the builder. Connection
+operations use [approved account grants](docs/connectors.md). Writes require
+approval during the run.
+
+To generate a conditional workflow, save the draft and open **Generate branching
+workflow** in **AI activity**. Describe the input, branching rules and what each
+route should do. Review the steps and rules in the proposal and select
+**Apply to draft**. Generate and review the Python code for any new Actions
+before publishing.
 
 In the graph editor, select **Conditional Node** to choose between two paths in
 a JSON workflow. Set a condition on a workflow input or earlier step output,
@@ -82,13 +74,13 @@ Use **Multi-Conditions Node** for several exact values and a **Default** route.
 Use **Merge Node** to rejoin the routes and pass the selected branch’s output
 to the next step. [Configure branching and merges](docs/workflows.md#conditional-nodes)
 
-To edit a saved workflow, choose **Edit** on its library card. Saved graph
-workflows open in the graph editor.
+Choose **Edit** on a library card to open the saved draft in the graph editor.
+Drafts created in the guided builder can still use **Open guided editor** for
+their original linear editing and preview workflow.
 [Working with workflows](docs/workflows.md)
 
 Use **Workflow details** at the top of the editor to archive or delete a
-workflow. For a workflow created in the guided builder, find **Workflow details**
-on its overview. To manage an archived workflow, choose **Archived** in the
+workflow. To manage an archived workflow, choose **Archived** in the
 library and then **Open** on its card. [Archive or delete a workflow](docs/workflows.md#archive-a-workflow)
 
 ## More you can do
@@ -105,8 +97,7 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | Import, copy or archive a workflow | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
 | Permanently remove a workflow and its draft from the library | [Delete a workflow](docs/workflows.md#delete-a-workflow) |
 
-Choose **Open graph editor** from the workflow builder to save the draft and
-see all six node types under **Available steps**. The graph editor offers
+The graph editor shows all six node types under **Available steps**. It offers
 **Action Node**, **Connection Node**, **AI Node**, **Conditional Node**,
 **Multi-Conditions Node**, and **Merge Node**. Add a Conditional or
 Multi-Conditions Node to enable Merge. Configure Python, a connector broker,
@@ -182,7 +173,7 @@ JSON workflow if its execution pins are out of date.
 | A database connector reports `CONNECTOR_DRIVER_UNAVAILABLE` | Install the matching optional driver in the ConceptFlowAI environment and restart. [Database connector setup](docs/connectors.md#sql-databases--up-to-3-operations-each) |
 | **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
-| **Add AI Node** is disabled | Set a dated OpenAI model for AI Nodes and restart. Check that external model processing is enabled for the workspace. |
+| **AI Node** is disabled | [Set a dated OpenAI runtime model](#configure-ai-nodes) and restart. For contributor Compose, use the launch command below. |
 | No AI provider appears in **Settings** | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false`. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
 | **Generate code** reports `PYTHON_GENERATION_INVALID` | Retry **Generate code** on the same Action. If generation still fails, clarify what the Action should receive from the preceding step and what it should return. |
 | AI generation says the planning worker could not verify the request | Retry from the saved draft after the planning worker finishes reloading. If the update includes a database migration, first rerun `./infra/compose/dev.sh up-python` to apply it. |
@@ -210,10 +201,22 @@ the contributor project that are no longer used by the selected configuration.
 Run `./infra/compose/dev.sh check` to run contributor checks and
 `./infra/compose/dev.sh down` to stop the stack while keeping its data.
 
-For OpenAI-assisted Python generation in the development stack,
+For OpenAI-assisted Action code and branching proposals in the development stack,
 set `OPENAI_API_KEY` in the repo root's private `.env` and rerun
 `./infra/compose/dev.sh up-python`. The launcher starts the planning worker and
 the provider and model selectors list the OpenAI preset.
+
+To enable AI Nodes on this stack, use the same private `OPENAI_API_KEY` and
+start with a dated OpenAI Responses model ID available to your account.
+Replace the placeholder with that ID.
+
+```sh
+CFA_DEV_AI_NODE_MODEL=your-dated-model-id ./infra/compose/dev.sh up-python --no-build
+```
+
+The runtime worker reads the key from a Compose secret. External model
+processing must be allowed. Use the same model for later launches that need
+to run workflows pinned to it.
 
 For hot reload, troubleshooting, and building a wheel from source, see the
 [development guide](docs/development.md#start-with-docker-compose).

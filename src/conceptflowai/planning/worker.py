@@ -14,6 +14,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from conceptflowai.config import PlanningWorkerSettings
 from conceptflowai.db import RuntimeRoleError, create_database_engine
 from conceptflowai.nodes.registry import installed_kernel
+from conceptflowai.planning.branching import (
+    BRANCHING_PROMPT_HASH,
+    BRANCHING_VERSION,
+    branching_catalog,
+    branching_request,
+    compile_branching_candidate,
+)
 from conceptflowai.planning.configuration import ModelPolicy, ProviderPolicy
 from conceptflowai.planning.domain import (
     PlanningCompileError,
@@ -147,32 +154,46 @@ class PlanningWorker:
         model: ModelPolicy | None = None
         try:
             payload = claim.input_payload
-            if not is_function_job(payload):
+            branching = payload.get("purpose") == "branching_workflow"
+            if not branching and not is_function_job(payload):
                 raise PlanningCompileError("REPORT_PLANNING_RETIRED")
-            if (
+            if not branching and (
                 not self.settings.python_nodes_enabled
                 or ("python.function", "1.0.0") not in self.implementations
             ):
                 raise PlanningCompileError("PYTHON_GENERATION_CONTEXT_INVALID")
-            captured_function(payload)
+            if not branching:
+                captured_function(payload)
             provider_policy, model = self._policy(claim)
             if (
                 provider_policy.external_processing
                 and claim.job.workspace_id in self.settings.planning_external_workspace_denylist
             ):
                 raise PlanningCompileError("PLANNING_EXTERNAL_PROCESSING_DISABLED")
-            version = function_version(payload)
+            version = BRANCHING_VERSION if branching else function_version(payload)
+            catalog = (
+                branching_catalog(self.implementations)
+                if branching
+                else catalog_snapshot(self.implementations)
+            )
             if (
                 claim.job.prompt_version != version
-                or claim.job.prompt_hash != function_prompt_hash(version)
+                or claim.job.prompt_hash
+                != (BRANCHING_PROMPT_HASH if branching else function_prompt_hash(version))
                 or claim.job.schema_hash != canonical_hash(model_output_schema())
-                or claim.job.catalog_hash != catalog_snapshot(self.implementations)["registry_hash"]
+                or claim.job.catalog_hash != catalog["registry_hash"]
                 or claim.job.context_hash != canonical_hash(payload["context"])
                 or (
                     claim.job.input_hash != canonical_hash(payload)
-                    or payload["catalog"] != catalog_snapshot(self.implementations)
+                    or payload["catalog"] != catalog
                     or claim.job.workflow_id != UUID(payload["context"]["workflow_id"])
                     or claim.job.expected_draft_edit_token != payload["context"]["draft_edit_token"]
+                )
+                or branching
+                and (
+                    claim.job.consent_scope.get("workflow_structure_and_schemas") is not True
+                    or provider_policy.external_processing
+                    and claim.job.consent_scope.get("external_processing") is not True
                 )
                 or version in FUNCTION_REVIEW_VERSIONS
                 and (
@@ -184,7 +205,8 @@ class PlanningWorker:
                 raise PlanningCompileError("PLANNING_CONTEXT_CHANGED")
             checkpoint = claim.checkpoint or {}
             repairs = tuple(checkpoint.get("repairs", []))
-            request = function_request(
+            model_request = branching_request if branching else function_request
+            request = model_request(
                 payload,
                 model=model.id,
                 max_output_tokens=self.settings.planning_max_output_tokens,
@@ -214,7 +236,8 @@ class PlanningWorker:
                 return True
             # Guided Actions display the validated result after generation.
             if (
-                version != REQUIREMENTS_PROMPT_VERSION
+                not branching
+                and version != REQUIREMENTS_PROMPT_VERSION
                 and version not in BATCH_GUIDED_FUNCTION_VERSIONS
                 and provider.capabilities.native_streaming
             ):
@@ -241,7 +264,10 @@ class PlanningWorker:
                 reply.usage, model, request_id=reply.request_id, resolved_model=reply.model
             )
             try:
-                result = compile_function_candidate(reply.text, payload)
+                compile_candidate = (
+                    compile_branching_candidate if branching else compile_function_candidate
+                )
+                result = compile_candidate(reply.text, payload)
             except PlanningCompileError as error:
                 issues = [
                     {"code": issue.code, "path": issue.path} for issue in error.issues[:20]

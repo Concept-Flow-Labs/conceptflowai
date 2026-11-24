@@ -154,6 +154,14 @@ export function App() {
           path="builder/:workflowId?"
           element={
             <Suspense fallback={<Loading label="Loading workflow builder…" />}>
+              <GraphBuilderPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="builder/:workflowId/guided"
+          element={
+            <Suspense fallback={<Loading label="Loading workflow builder…" />}>
               <GuidedWorkflowPage />
             </Suspense>
           }

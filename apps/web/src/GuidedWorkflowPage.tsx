@@ -226,7 +226,7 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
       );
       client.setQueryData(["draft", created.value.workflow_id], created);
       if (isCurrent() && next.ui?.guided_builder !== false)
-        navigate(`/app/builder/${created.value.workflow_id}`, {
+        navigate(`/app/builder/${created.value.workflow_id}/guided`, {
           replace: true,
         });
       return created;
@@ -244,17 +244,14 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
   });
   function openGraphEditor() {
     const isCurrent = capture();
-    save.mutate(
-      { ...definition, ui: { ...definition.ui, guided_builder: false } },
-      {
-        onSuccess: (result) => {
-          if (isCurrent())
-            navigate(`/app/workflows/${result.value.workflow_id}/build`, {
-              replace: true,
-            });
-        },
+    save.mutate(definition, {
+      onSuccess: (result) => {
+        if (isCurrent())
+          navigate(`/app/workflows/${result.value.workflow_id}/build`, {
+            replace: true,
+          });
       },
-    );
+    });
   }
   const validation = useQuery({
     queryKey: ["guided-validation", workflowId, token],

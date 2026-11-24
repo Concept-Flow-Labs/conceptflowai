@@ -4,55 +4,48 @@ Use this guide after [installing and opening the app](../README.md#install-and-s
 
 ## Create a workflow
 
-Choose **Start blank workflow** in the library. The builder opens with **Add
-connector node**, **Add Action Node**, and **Add AI Node**. Use **Save draft** at
-any point.
-The first save assigns `No Name - <count>` if the name is blank.
+Choose **Start blank workflow** in the library or **Edit** on an existing
+workflow. Both open the graph editor. Choose a node under **Available steps**.
+Use **Save draft** at any point. The first save assigns `No Name - <count>` if
+the name is blank.
 
-Choose **Open graph editor** to save the draft and see the full node palette
-under **Available steps**, including [branching and merge nodes](#conditional-nodes).
+When draft validation passes, expand **Run draft preview** to test with typed
+inputs. The run page shows the output and which branch routes were skipped.
+Previews allow read-only connector operations. Choose **Publish saved draft**
+when you are ready to create a fixed version.
 
 Select a node on the canvas to open its setup. Use Tab to focus a node and
 Enter to select it. Drag nodes to arrange the canvas and connect compatible
-ports. Canvas controls provide zoom and **Fit View**.
-On desktop, use **Hide sidebar** to widen the canvas and **Show sidebar** to
-bring back the workspace navigation.
-Choose **Full screen** to expand the canvas and **Exit full screen** to return.
+ports. Canvas controls provide zoom and **Fit View**. On desktop, use
+**Hide sidebar** to widen the canvas. Choose **Full screen** to expand the
+canvas and **Exit full screen** to return.
 
-- For a connector, select an approved account, enter its approved HTTPS URL and
-  choose **Save node**. The response is available as JSON text for the next
-  Action. Create an account grant under **Connectors** if one is needed.
-- For an Action, [configure an AI provider](../README.md#configure-ai-assistance)
-  and describe the work and the result you want in **Action chatbot**. The
-  chatbot asks plain-language questions about decisions that affect the result.
-  Choose **Generate code** when it confirms the requirements. The generator
-  chooses key names and uses the preceding step's output to make the new
-  Action's input compatible. **Review Action** opens automatically and shows
-  **Generated Python code**. Choose **Save node** to approve and save the code.
-  To check the result first, expand **Test Action (optional)**, supply JSON,
-  and choose **Test**. Choose **Back to chatbot** to revise the requirements.
-  Select the Action on the canvas to view its code again.
-- For an AI Node, write **Instructions** and choose **Save AI Node**. The node
-  analyzes the workflow input or the previous step’s result and returns text.
-  [AI Node setup](#ai-nodes)
+### Generate a branching workflow
 
-**Concept Flow AI Bot** reports progress, graph validation errors and safe
-field-name mappings. A mapping can change key spelling, such as `customerId`
-to `customer_id`, while copying the value. The Bot reports incompatible
-types or ambiguous mappings that need revised requirements.
+[Configure an AI provider](../README.md#configure-ai-assistance) in **Settings**.
+Save the draft, then expand **Generate branching workflow** in **AI activity**.
+Describe the inputs, the conditions, and what should happen on each route.
+Choose **Generate proposal** and review the proposed steps, routes and rules.
+Choose **Apply to draft** to save the proposed graph edits. If the draft changes
+during generation, save your work and generate again against the updated draft.
 
-With validation clear, choose **Run Workflow** to try the saved draft. The
-typed form marks invalid inputs and shows a matching example. Draft runs can
-execute isolated Actions, approved connector reads, and configured AI Nodes.
-Previews have their own run history. Choose **Save and publish**
-to create a fixed version. You can keep the assigned name and rename the workflow
-later through **Edit**. **Workflows** lists published versions. **Draft
-Workflows** lists unpublished drafts and newer edits to published workflows.
+The planner can propose Conditional, Multi-Conditions and Merge nodes, wire
+them into the draft, and add Action placeholders. Generate and review source for
+each new Action separately. The planner receives your instructions and the saved
+draft’s step names, routes and schemas. Existing Python source and connector
+credentials stay out of the model request. Publication is a separate action.
+
+### Use the guided editor
+
+An existing linear draft created in the guided builder offers **Open guided
+editor**. There, **Action chatbot** gathers requirements, **Generate code**
+opens **Review Action**, and **Test Action (optional)** tests the generated
+function. Choose **Save node** to approve it. **Run Workflow** previews the saved
+draft and **Save and publish** creates a fixed version.
 
 ## AI Nodes
 
-[Configure an AI Node model](../README.md#configure-ai-nodes) to enable **Add AI
-Node**. In a blank workflow the builder creates a required `text` input. When
+[Configure an AI Node model](../README.md#configure-ai-nodes) to enable **AI Node**. In a blank workflow the builder creates a required `text` input. When
 you add the node after another step, it uses that step’s declared JSON output.
 The result is a string available to later nodes or as the workflow’s
 `result`. AI Nodes can share a JSON workflow with Actions and
@@ -75,7 +68,7 @@ worker. These settings govern model processing for AI Nodes.
 
 ## Edit a workflow in the graph editor
 
-Open the graph editor from the builder or by choosing **Edit** on a saved graph workflow.
+Choose **Edit** on a library card to open the saved draft directly in the graph editor.
 
 The editor appends new nodes in sequence until you add a branching node.
 To change connections manually, drag between compatible handles or select **From step** and **To
@@ -475,8 +468,7 @@ For an OAuth account, choose **Sign in with provider**. Review the exact account
 scope, check the review box, then choose **Activate account grant**. Credentials
 stay in a separate broker; never paste them into a workflow, prompt or function.
 
-In the guided builder, choose **Open graph editor** to save the draft and open
-the full operation picker. Add a **Connection Node** in the graph editor.
+Add a **Connection Node** in the graph editor to open the operation picker.
 Choose an operation in **Connector**, select the
 **Approved account** and choose **Apply connection**. The editor checks the
 schemas and can generate an Action to adapt mismatched data. Use **Connector

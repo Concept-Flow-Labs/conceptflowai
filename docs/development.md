@@ -68,8 +68,12 @@ a Compose secret. Keep `PLANNING_ENABLED` and
 To apply key changes, rerun the same startup command. Compose replaces the
 planning worker when the key changes and keeps it running on an unchanged startup.
 
-Open **Settings** to choose the provider and model for Action Nodes. Allow external Action processing in Settings to use OpenAI
-with the canvas. Use
+Open **Settings** to choose the provider and model for Action code and branching
+proposals. Allow external AI processing in Settings to use OpenAI with the
+canvas. AI Nodes run a separate dated model configured at startup.
+[Enable AI Nodes in Compose](../README.md#contributing)
+
+Use
 `./infra/compose/dev.sh logs -f planning` to inspect the worker's status.
 The API and planning worker reload Python source automatically. If a request
 failed with `PLANNING_CONTEXT_CHANGED`, submit a new request after the worker reloads.

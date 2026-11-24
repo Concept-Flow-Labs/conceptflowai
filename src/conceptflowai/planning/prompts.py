@@ -12,7 +12,9 @@ def catalog_snapshot(implementations: ImplementationRegistry) -> dict[str, Any]:
     available = {
         key: manifest
         for key, manifest in sorted(node_manifests().items())
-        if key in implementations and manifest["execution_class"] != "control"
+        if key in implementations
+        and manifest["execution_class"] != "control"
+        and key[0] != "ai.analyze"
     }
     snapshot = {
         "nodes": list(available.values()),

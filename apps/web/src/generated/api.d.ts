@@ -8106,7 +8106,7 @@ export interface operations {
                      * @default workflow
                      * @enum {string}
                      */
-                    purpose?: "workflow" | "python_function" | "python_source_review" | "python_requirements" | "guided_python_function";
+                    purpose?: "workflow" | "branching_workflow" | "python_function" | "python_source_review" | "python_requirements" | "guided_python_function";
                     /** Review Source */
                     review_source?: string | null;
                     /** Sheet Name */
