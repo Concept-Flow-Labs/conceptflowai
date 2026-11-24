@@ -182,7 +182,7 @@ JSON workflow if its execution pins are out of date.
 | **Add AI Node** is disabled | Set a dated OpenAI model for AI Nodes and restart. Check that external model processing is enabled for the workspace. |
 | No AI provider appears in **Settings** | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false`. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
 | **Generate code** reports `PYTHON_GENERATION_INVALID` | Retry **Generate code** on the same Action. If generation still fails, clarify what the Action should receive from the preceding step and what it should return. |
-| AI generation says the planning worker could not verify the request | Retry from the saved draft. If the contributor stack was running while you updated the code, run `./infra/compose/dev.sh restart planning`. If the update includes a database migration, first run `./infra/compose/dev.sh up-python --no-build` to apply it using existing images. |
+| AI generation says the planning worker could not verify the request | Retry from the saved draft after the planning worker finishes reloading. If the update includes a database migration, first rerun `./infra/compose/dev.sh up-python` to apply it. |
 
 This release supports single-user local workflows, including conditional
 routing in JSON workflows.
@@ -200,8 +200,10 @@ development stack with isolated Python functions enabled:
 Open [the development app](http://localhost:8000/app/) and sign in with `admin` /
 `admin`. Repeating `up-python` reuses the same Docker Compose project and checks
 the images with Docker's build cache. The contributor stack uses PostgreSQL and Redis. File services are configured separately for mailbox imports or historical downloads. Run `./infra/compose/dev.sh up-python --no-build`
-to skip image builds when the local images are up to date. Use
-`./infra/compose/dev.sh up` for development without the Python broker.
+to skip image builds when the local images are up to date. API, browser, and
+worker source edits reload in the running stack. Use `./infra/compose/dev.sh up`
+for development without the Python broker. Startup removes containers from
+the contributor project that are no longer used by the selected configuration.
 Run `./infra/compose/dev.sh check` to run contributor checks and
 `./infra/compose/dev.sh down` to stop the stack while keeping its data.
 

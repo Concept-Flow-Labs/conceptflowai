@@ -23,13 +23,15 @@ volumes under the `conceptflowai-contributor` project.
 ```
 
 Python API edits auto-reload, and Vite applies frontend edits in the browser.
-After editing worker code, run `./infra/compose/dev.sh restart runtime`.
-After changing dependencies, shared packages, configuration files or migrations, rerun
-`./infra/compose/dev.sh up`, or `./infra/compose/dev.sh up-python --no-build`
-when using the Python runner with existing images. A running worker keeps its
-loaded code after source files change. After an update that changes Action
-prompts or draft runs, run `./infra/compose/dev.sh restart planning runtime`
-before retrying a failed request. Container shutdown preserves named volumes.
+The runtime worker and the optional planning worker reload Python and JSON
+source under `src/` inside their existing containers. Check worker logs for
+the reload when retrying a request after an edit.
+
+After changing dependencies, shared packages, configuration files, migrations,
+or broker code, rerun the startup command for your mode (`up` or `up-python`).
+Startup reuses the project, removes orphaned services, and removes the planning
+worker when OpenAI planning is disabled. The migration container exits after
+applying migrations. `down` removes project containers and preserves named volumes.
 
 The contributor stack and the [host-process integration fixture](#integration-fixture-setup)
 use the same localhost ports. Stop a running host-process fixture before starting
@@ -69,10 +71,8 @@ planning worker when the key changes and keeps it running on an unchanged startu
 Open **Settings** to choose the provider and model for Action Nodes. Allow external Action processing in Settings to use OpenAI
 with the canvas. Use
 `./infra/compose/dev.sh logs -f planning` to inspect the worker's status.
-The API reloads Python source automatically. After changing shared planning
-code, prompts, or the node registry, run `./infra/compose/dev.sh restart planning`
-so the worker loads the same code. If a request already failed with
-`PLANNING_CONTEXT_CHANGED`, submit a new request after the restart.
+The API and planning worker reload Python source automatically. If a request
+failed with `PLANNING_CONTEXT_CHANGED`, submit a new request after the worker reloads.
 For custom provider policies or endpoints, see
 [the host-process integration setup](#configure-ai-providers).
 

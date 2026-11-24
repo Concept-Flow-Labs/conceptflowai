@@ -36,6 +36,9 @@ EOF
         )
         CFA_DEV_OPENAI_KEY_REVISION=${credential_hash#credential }
         export CFA_DEV_OPENAI_KEY_REVISION
+    else
+        # Compose can retain services that are defined under an inactive profile.
+        compose --profile openai rm --stop --force planning
     fi
     "$compose_command" up --no-build --wait --remove-orphans "$@"
     printf '\nOpen http://localhost:8000/app/\n'
@@ -66,7 +69,7 @@ case "$action" in
 esac
 
 case "$action" in
-    up-python|logs|ps|restart)
+    up|up-python|logs|ps|restart)
         # The rendered API configuration contains only the public marker.
         config=$(compose config --format json)
         if printf '%s\n' "$config" | grep -Eq '"OPENAI_API_KEY"[[:space:]]*:[[:space:]]*"worker-only"' &&
@@ -105,7 +108,7 @@ case "$action" in
         compose run --rm --no-deps checks
         ;;
     down)
-        compose down --remove-orphans "$@"
+        compose --profile openai --profile checks down --remove-orphans "$@"
         ;;
     *)
         compose "$action" "$@"

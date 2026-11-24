@@ -115,7 +115,7 @@ services:
 
   runtime:
     <<: *toolchain
-    command: [python, -m, conceptflowai.runtime.worker]
+    command: [python, infra/compose/reload-worker.py, conceptflowai.runtime.worker]
     depends_on: *workflows-ready
     environment:
       RUNTIME_DATABASE_URL: postgresql://conceptflowai_runtime_worker:conceptflowai-runtime-worker-local@postgres:5432/conceptflowai
@@ -141,7 +141,7 @@ services:
         fi
         export OPENAI_API_KEY
         exec setpriv --reuid=10001 --regid=10001 --clear-groups \
-          --bounding-set=-all python -m conceptflowai.planning.worker
+          --bounding-set=-all python infra/compose/reload-worker.py conceptflowai.planning.worker
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 DIGEST = "sha256:" + "0" * 64
@@ -36,6 +37,8 @@ elif args[0] == 'build' or (args[0] == 'compose' and 'build' in args):
 elif args[0] == 'compose' and 'up' in args:
     config_command = docker + args[:args.index('up')] + ['config', '--format', 'json']
     Path('startup.json').write_bytes(subprocess.check_output(config_command))
+elif args[0] == 'compose' and ('rm' in args or 'down' in args):
+    pass
 else:
     sys.exit(f'unexpected Docker command: {args}')
 """
@@ -74,7 +77,7 @@ def main() -> None:
         trace = fixture / "docker.jsonl"
         startup = fixture / "startup.json"
 
-        def run(*args: str) -> tuple[list[list[str]], dict]:
+        def run(*args: str) -> tuple[list[list[str]], dict[str, Any]]:
             trace.unlink(missing_ok=True)
             result = subprocess.run(
                 [launcher, *args], cwd=fixture, env=environment, capture_output=True, check=True
@@ -87,6 +90,7 @@ def main() -> None:
                 command for command in commands if command[0] == "compose" and "up" in command
             ]
             assert len(startup_commands) == 1
+            assert "--remove-orphans" in startup_commands[0]
             assert not any("--force-recreate" in command for command in commands)
             return commands, json.loads(rendered)
 
@@ -117,6 +121,23 @@ def main() -> None:
             first_revision,
             rotated["services"]["planning"]["labels"][REVISION_LABEL],
         )
+        assert not any("rm" in command for command in commands)
+
+        dotenv.write_text("PLANNING_ENABLED=false\n")
+        commands, disabled = run("up-python", "--no-build")
+        assert "planning" not in disabled["services"]
+        assert commands[-2][-6:] == ["--profile", "openai", "rm", "--stop", "--force", "planning"]
+
+        trace.unlink()
+        subprocess.run([launcher, "down"], cwd=fixture, env=environment, check=True)
+        assert json.loads(trace.read_text())[-6:] == [
+            "--profile",
+            "openai",
+            "--profile",
+            "checks",
+            "down",
+            "--remove-orphans",
+        ]
 
         environment["FIXTURE_IMAGES_PRESENT"] = "false"
         trace.unlink()
