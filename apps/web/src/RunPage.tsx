@@ -165,6 +165,11 @@ function RunDetails({ runId }: { runId: string }) {
   if (run.error || !run.data)
     return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
   const record = run.data.value;
+  const runToken = run.data.etag;
+  const isResumedRun = Boolean(record.resumed_from_run_id);
+  const hasControlNodes = definition?.nodes.some((node) =>
+    controlNode(node.type),
+  );
   const permissions = workflowPermissions(workspace.role, workflow.data);
   const canTestAction =
     workspace.id === record.workspace_id && permissions.canEdit;
@@ -172,8 +177,7 @@ function RunDetails({ runId }: { runId: string }) {
     record.state === "FAILED" &&
     functionWorkflow(definition) &&
     workspace.id === record.workspace_id &&
-    (record.revision ? permissions.canRun : permissions.canEdit) &&
-    !!run.data.etag;
+    (record.revision ? permissions.canRun : permissions.canEdit);
   const workflowUnavailable =
     workflow.error instanceof ApiError && workflow.error.status === 404;
   const metricValues = detail.data?.output?.metrics;
@@ -340,8 +344,8 @@ function RunDetails({ runId }: { runId: string }) {
               </button>
             )}
           </section>
-          {canResume && run.data.etag && (
-            <RunRecovery run={record} token={run.data.etag} />
+          {canResume && runToken && (
+            <RunRecovery run={record} token={runToken} />
           )}
           {record.state === "SUCCEEDED" &&
             output &&
@@ -370,74 +374,65 @@ function RunDetails({ runId }: { runId: string }) {
               )}
             </div>
             <ol className="step-list timeline">
-              {steps.data?.map((step, index) => (
-                <li
-                  className={`step-item timeline-${step.state.toLowerCase()}`}
-                  key={step.id}
-                >
-                  <span className="step-number" aria-hidden="true">
-                    {step.state === "SUCCEEDED" ? "✓" : index + 1}
-                  </span>
-                  <div>
-                    <h3>
-                      {definition?.nodes.find(
-                        (node) => node.id === step.node_id,
-                      )?.label ?? `Step ${step.ordinal + 1}`}
-                    </h3>
-                    <p>
-                      {step.error_code
-                        ? filterFailureMessage(step.error_code, selectedCounts)
-                        : step.state === "SUCCEEDED" &&
-                            !step.attempts &&
-                            record.resumed_from_run_id
-                          ? "Completed result reused from the source run."
-                          : step.state === "SKIPPED"
-                            ? "The condition selected another route."
-                            : step.id === filterStep?.id && selectedCounts
-                              ? `${selectedCounts.matched} of ${selectedCounts.input} rows kept; ${selectedCounts.excluded} excluded`
-                              : step.attempts
-                                ? `${step.attempts} ${step.attempts === 1 ? "attempt" : "attempts"}`
-                                : "Waiting for the previous step"}
-                    </p>
-                    {step.error_details && (
-                      <p className="danger-text">
-                        {errorLocation(step.error_details)}
+              {steps.data?.map((step, index) => {
+                const node = definition?.nodes.find(
+                  ({ id }) => id === step.node_id,
+                );
+                const isAction = node?.type === "python.function";
+                const reused =
+                  isResumedRun &&
+                  step.state === "SUCCEEDED" &&
+                  step.attempts === 0;
+                return (
+                  <li
+                    className={`step-item timeline-${step.state.toLowerCase()}`}
+                    key={step.id}
+                  >
+                    <span className="step-number" aria-hidden="true">
+                      {step.state === "SUCCEEDED" ? "✓" : index + 1}
+                    </span>
+                    <div>
+                      <h3>{node?.label ?? `Step ${step.ordinal + 1}`}</h3>
+                      <p>
+                        {step.error_code
+                          ? filterFailureMessage(
+                              step.error_code,
+                              selectedCounts,
+                            )
+                          : reused
+                            ? "Completed result reused from the source run."
+                            : step.state === "SKIPPED"
+                              ? "The condition selected another route."
+                              : step.id === filterStep?.id && selectedCounts
+                                ? `${selectedCounts.matched} of ${selectedCounts.input} rows kept; ${selectedCounts.excluded} excluded`
+                                : step.attempts
+                                  ? `${step.attempts} ${step.attempts === 1 ? "attempt" : "attempts"}`
+                                  : "Waiting for the previous step"}
                       </p>
-                    )}
-                    {step.state !== "SKIPPED" && (
-                      <AttemptHistory
-                        runId={runId}
-                        step={step}
-                        reused={
-                          step.state === "SUCCEEDED" &&
-                          !step.attempts &&
-                          !!record.resumed_from_run_id
-                        }
-                        actionWorkflowId={
-                          definition?.nodes.some(
-                            (node) =>
-                              node.id === step.node_id &&
-                              node.type === "python.function",
-                          )
-                            ? record.workflow_id
-                            : undefined
-                        }
-                        canTestAction={canTestAction}
-                        showOutput={
-                          !!record.resumed_from_run_id ||
-                          definition?.nodes.some(
-                            (node) =>
-                              controlNode(node.type) ||
-                              (node.id === step.node_id &&
-                                node.type === "python.function"),
-                          )
-                        }
-                      />
-                    )}
-                  </div>
-                  <Status state={step.state} />
-                </li>
-              ))}
+                      {step.error_details && (
+                        <p className="danger-text">
+                          {errorLocation(step.error_details)}
+                        </p>
+                      )}
+                      {step.state !== "SKIPPED" && (
+                        <AttemptHistory
+                          runId={runId}
+                          step={step}
+                          reused={reused}
+                          actionWorkflowId={
+                            isAction ? record.workflow_id : undefined
+                          }
+                          canTestAction={canTestAction}
+                          showOutput={
+                            isResumedRun || hasControlNodes || isAction
+                          }
+                        />
+                      )}
+                    </div>
+                    <Status state={step.state} />
+                  </li>
+                );
+              })}
             </ol>
           </section>
           {aggregateStep && (
