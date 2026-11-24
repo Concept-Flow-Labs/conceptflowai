@@ -212,4 +212,6 @@ the provider and model selectors list the OpenAI preset.
 For hot reload, troubleshooting, and building a wheel from source, see the
 [development guide](docs/development.md#start-with-docker-compose).
 
-ConceptFlowAI is available under the [MIT License](LICENSE).
+ConceptFlowAI is available under the [MIT License](LICENSE). Select
+**Third-party licenses** in the web app footer to view license terms and
+copyright notices for its dependencies.

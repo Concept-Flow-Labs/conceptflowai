@@ -104,9 +104,7 @@ export function AppFooter() {
   return (
     <footer className="app-footer">
       <span>ConceptFlow · Saved versions. Clear outcomes.</span>
-      <a href="/app/assets/THIRD_PARTY_NOTICES.txt">
-        Third-party software licenses
-      </a>
+      <a href="/app/assets/THIRD_PARTY_NOTICES.txt">Third-party licenses</a>
     </footer>
   );
 }

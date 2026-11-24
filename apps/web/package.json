@@ -7,7 +7,7 @@
     "node": ">=22.12 <23"
   },
   "scripts": {
-    "dev": "vite --host localhost --port 8000 --strictPort",
+    "dev": "node scripts/generate-notices.mjs --dev && vite",
     "build": "tsc --noEmit && vite build && node scripts/generate-notices.mjs",
     "preview": "vite preview --host localhost --port 8000 --strictPort",
     "typecheck": "tsc --noEmit",

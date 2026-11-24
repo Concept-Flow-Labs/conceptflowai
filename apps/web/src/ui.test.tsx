@@ -26,7 +26,7 @@ describe("compact navigation controls", () => {
     const html = renderToStaticMarkup(<AppFooter />);
     expect(html).toContain("<footer");
     expect(html).toContain('href="/app/assets/THIRD_PARTY_NOTICES.txt"');
-    expect(html).toContain("Third-party software licenses");
+    expect(html).toContain("Third-party licenses");
     expect(html).not.toContain('target="_blank"');
   });
 });

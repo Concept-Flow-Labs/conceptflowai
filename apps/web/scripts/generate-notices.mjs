@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   lstatSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -207,7 +208,12 @@ export function renderNotices(root, groups) {
     "NOTICE_APPLICATION_METADATA_INVALID",
   );
   const output = [
-    "ConceptFlowAI frontend: application and production dependency notices",
+    "ConceptFlowAI Third-Party Licenses",
+    "",
+    "The ConceptFlowAI web app includes third-party software and fonts.",
+    "Their license terms and copyright notices are provided below, along with",
+    "the MIT license for ConceptFlowAI.",
+    "",
     `Application version: ${application.version}`,
     `pnpm-lock.yaml SHA-256: ${sha256(readFileSync(path.join(root, "pnpm-lock.yaml")))}`,
     "Inventory scope: pnpm10 production dependency closure of @conceptflowai/web and its workspace dependencies.",
@@ -279,6 +285,7 @@ function pnpmResult(command, args, root) {
 export function generateNotices(
   root = ROOT,
   command = process.env.npm_execpath ?? "pnpm",
+  { development = false } = {},
 ) {
   const project = JSON.parse(readText(path.join(root, "package.json")).text);
   ensure(
@@ -303,8 +310,10 @@ export function generateNotices(
   const output = renderNotices(root, groups);
   const target = path.join(
     root,
-    "apps/web/dist/assets/THIRD_PARTY_NOTICES.txt",
+    development ? "apps/web/.vite/notices" : "apps/web/dist",
+    "assets/THIRD_PARTY_NOTICES.txt",
   );
+  if (development) mkdirSync(path.dirname(target), { recursive: true });
   ensure(lstatSync(path.dirname(target)).isDirectory(), "NOTICE_BUILD_MISSING");
   writeFileSync(target, output, { flag: "w", mode: 0o644 });
   return {
@@ -318,7 +327,9 @@ if (
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   try {
-    const result = generateNotices();
+    const result = generateNotices(ROOT, undefined, {
+      development: process.argv.includes("--dev"),
+    });
     process.stdout.write(
       `Generated frontend notices (${result.packages} production entries; ${result.bytes} bytes).\n`,
     );

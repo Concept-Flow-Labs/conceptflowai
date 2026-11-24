@@ -3,8 +3,9 @@ import { defineConfig } from "vite";
 
 const apiTarget = process.env.CFA_VITE_API_TARGET ?? "http://127.0.0.1:8001";
 
-export default defineConfig({
+export default defineConfig(({ command, isPreview }) => ({
   base: "/app/",
+  publicDir: command === "serve" && !isPreview ? ".vite/notices" : "public",
   plugins: [react()],
   server: {
     host: "localhost",
@@ -28,4 +29,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

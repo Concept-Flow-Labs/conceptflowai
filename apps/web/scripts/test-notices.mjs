@@ -297,8 +297,20 @@ test("generation uses pinned offline production metadata and writes the served a
     "apps/web/dist/assets/THIRD_PARTY_NOTICES.txt",
   );
   const contents = readFileSync(target, "utf8");
+  assert.match(contents, /^ConceptFlowAI Third-Party Licenses\n/);
   assert.deepEqual(generateNotices(root, executable), first);
   assert.equal(readFileSync(target, "utf8"), contents);
+  assert.deepEqual(
+    generateNotices(root, executable, { development: true }),
+    first,
+  );
+  assert.equal(
+    readFileSync(
+      path.join(root, "apps/web/.vite/notices/assets/THIRD_PARTY_NOTICES.txt"),
+      "utf8",
+    ),
+    contents,
+  );
   const observed = readFileSync(calls, "utf8")
     .trim()
     .split("\n")
