@@ -14,13 +14,17 @@ import {
 } from "./guidedWorkflow";
 import { valueIssues } from "./functionSchemas";
 
+const { features } = vi.hoisted(() => ({
+  features: { connectors: true, custom_python: true },
+}));
+
 vi.mock("./App", () => ({
   useWorkspace: () => ({
     session: { user_id: "user", csrf_token: "synthetic" },
     workspace: { id: "workspace", role: "builder" },
     capabilities: {
       executable_node_types: ["ai.analyze"],
-      features: { connectors: true, custom_python: true },
+      features,
       limits: { graph_max_nodes: 100 },
     },
   }),
@@ -79,6 +83,22 @@ describe("guided workflow creation", () => {
     expect(html).not.toContain("Save and publish");
     expect(html).not.toContain("Run Workflow");
     expect(html).not.toContain("Create workflow");
+  });
+
+  it("offers the graph editor for a saved draft with connectors disabled", () => {
+    features.connectors = false;
+    try {
+      const html = renderDraft(blankWorkflow("wf_guided", "Workflow"));
+      expect(html).toMatch(
+        /<button[^>]*disabled[^>]*>Add connector node<\/button>/,
+      );
+      expect(html).toMatch(/<button\b[^>]*>Open graph editor<\/button>/);
+      expect(html).not.toMatch(
+        /<button[^>]*disabled[^>]*>Open graph editor<\/button>/,
+      );
+    } finally {
+      features.connectors = true;
+    }
   });
 
   it("configures instructions and connects the text result to the next step", () => {

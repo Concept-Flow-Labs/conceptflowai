@@ -537,16 +537,14 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
           >
             {save.isPending ? "Saving…" : "Save draft"}
           </button>
-          {capabilities.features.connectors && (
-            <button
-              className="button button-secondary"
-              type="button"
-              disabled={busy || running}
-              onClick={openGraphEditor}
-            >
-              Open graph editor
-            </button>
-          )}
+          <button
+            className="button button-secondary"
+            type="button"
+            disabled={busy || running}
+            onClick={openGraphEditor}
+          >
+            Open graph editor
+          </button>
           <button
             ref={button}
             className="button button-secondary"

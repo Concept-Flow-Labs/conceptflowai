@@ -105,9 +105,12 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | Import, copy or archive a workflow | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
 | Permanently remove a workflow and its draft from the library | [Delete a workflow](docs/workflows.md#delete-a-workflow) |
 
-The graph editor supports **Action Node**, **Connection Node**, **AI Node**,
-**Conditional Node**, **Multi-Conditions Node**, and **Merge Node**. Configure
-Python, a connector broker, or a model as needed for your steps.
+Choose **Open graph editor** from the workflow builder to save the draft and
+see all six node types under **Available steps**. The graph editor offers
+**Action Node**, **Connection Node**, **AI Node**, **Conditional Node**,
+**Multi-Conditions Node**, and **Merge Node**. Add a Conditional or
+Multi-Conditions Node to enable Merge. Configure Python, a connector broker,
+or a model as needed for your steps.
 
 ## Configure AI assistance
 

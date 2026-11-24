@@ -9,6 +9,9 @@ connector node**, **Add Action Node**, and **Add AI Node**. Use **Save draft** a
 any point.
 The first save assigns `No Name - <count>` if the name is blank.
 
+Choose **Open graph editor** to save the draft and see the full node palette
+under **Available steps**, including [branching and merge nodes](#conditional-nodes).
+
 Select a node on the canvas to open its setup. Use Tab to focus a node and
 Enter to select it. Drag nodes to arrange the canvas and connect compatible
 ports. Canvas controls provide zoom and **Fit View**.
