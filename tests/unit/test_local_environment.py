@@ -46,7 +46,9 @@ def test_sample_lists_each_supported_setting_once(
 ) -> None:
     keys = re.findall(r"^(?:# *)?([A-Z][A-Z_0-9]*)=", sample.read_text(), re.MULTILINE)
     expected = [
-        str(field.validation_alias or name).upper() for name, field in settings.model_fields.items()
+        str(field.validation_alias or name).upper()
+        for name, field in settings.model_fields.items()
+        if name != "report_nodes_enabled"
     ]
     assert sorted(keys) == sorted(expected)
 
@@ -65,7 +67,7 @@ def test_initialization_copies_public_templates_with_planning_disabled(
     with patch.dict(os.environ, clear=True):
         api = Settings()
         worker = PlanningWorkerSettings()
-    assert api.artifacts_enabled and api.report_nodes_enabled
+    assert api.artifacts_enabled and not api.report_nodes_enabled
     for role in (api, worker):
         assert not role.planning_enabled and role.openai_api_key is None
         assert role.provider_policies() == ()

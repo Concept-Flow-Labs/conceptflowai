@@ -549,9 +549,6 @@ function CollectionDetail({ collectionId }: { collectionId: string }) {
               </button>
             )
           )}
-          <Link className="text-link" to="/app/schedules">
-            Open schedules
-          </Link>
         </div>
       </section>
       <section className="panel planning-form">

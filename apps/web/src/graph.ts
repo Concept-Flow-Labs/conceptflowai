@@ -19,7 +19,7 @@ import {
 export type GraphOperation = Patch["operations"][number];
 export type WorkflowNode = WorkflowDefinition["nodes"][number];
 export type Binding = WorkflowNode["inputs"][string];
-export const INSTALLED_NODE_TYPES = [
+const RETIRED_REPORT_NODE_TYPES = [
   "file.read_csv",
   "file.read_xlsx",
   "table.filter",
@@ -31,11 +31,10 @@ export function hasFileSteps(
   definition: WorkflowDefinition | undefined,
 ): boolean {
   return !!definition?.nodes.some((node) =>
-    INSTALLED_NODE_TYPES.some((type) => type === node.type),
+    RETIRED_REPORT_NODE_TYPES.some((type) => type === node.type),
   );
 }
 export const AUTHORABLE_NODE_TYPES = [
-  ...INSTALLED_NODE_TYPES,
   "python.function",
   "connector.operation",
   "ai.analyze",
@@ -55,20 +54,10 @@ export {
 } from "./functionSchemas";
 export const aiNodeOutputTokens = 1024;
 export type InstalledNodeType = (typeof AUTHORABLE_NODE_TYPES)[number];
-export interface FilterPredicate {
-  column: string;
-  type: "text" | "decimal";
-  operator: "eq" | "ne" | "contains" | "lt" | "lte" | "gt" | "gte";
-  value: string;
-}
-export interface FilterConfig {
-  mode: "all" | "any";
-  predicates: FilterPredicate[];
-}
 export interface GraphPort {
   id: string;
   name: string;
-  kind: "artifact" | "table" | "metrics" | "json" | "control";
+  kind: "json" | "control";
   schema?: JsonSchema;
 }
 
@@ -150,142 +139,11 @@ export class GraphError extends Error {
 
 const identifier = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
 const pointer = /^(?:\/(?:[^~/]|~[01])*)*$/;
-const connections: {
-  source: InstalledNodeType;
-  target: InstalledNodeType;
-  output: string;
-  input: string;
-}[] = [
-  {
-    source: "file.read_xlsx",
-    target: "table.filter",
-    output: "table_artifact",
-    input: "table_artifact",
-  },
-  {
-    source: "file.read_csv",
-    target: "table.filter",
-    output: "table_artifact",
-    input: "table_artifact",
-  },
-  {
-    source: "table.filter",
-    target: "table.aggregate",
-    output: "table_artifact",
-    input: "table_artifact",
-  },
-  {
-    source: "file.read_xlsx",
-    target: "table.aggregate",
-    output: "table_artifact",
-    input: "table_artifact",
-  },
-  {
-    source: "file.read_csv",
-    target: "table.aggregate",
-    output: "table_artifact",
-    input: "table_artifact",
-  },
-  {
-    source: "table.aggregate",
-    target: "table.aggregate",
-    output: "table_artifact",
-    input: "table_artifact",
-  },
-  {
-    source: "table.aggregate",
-    target: "report.render_pdf",
-    output: "metrics",
-    input: "metrics",
-  },
-  {
-    source: "report.render_pdf",
-    target: "artifact.output",
-    output: "artifact_id",
-    input: "artifact_id",
-  },
-];
-
 function fail(code: string, message: string): never {
   throw new GraphError(code, message);
 }
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-export function workflowHasFilter(definition: unknown): boolean {
-  return (
-    object(definition) &&
-    Array.isArray(definition.nodes) &&
-    definition.nodes.some(
-      (node) => object(node) && node.type === "table.filter",
-    )
-  );
-}
-const filterWhitespace = new Set(
-  Array.from(
-    "\u0009\u000a\u000b\u000c\u000d\u001c\u001d\u001e\u001f\u0020" +
-      "\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006" +
-      "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000",
-  ),
-);
-const filterDecimal = /^[+-]?0*[0-9]{1,40}(?:\.[0-9]{1,25})?$(?![\s\S])/u;
-function contractText(value: string): boolean {
-  return !Array.from(value).some((character) => {
-    const code = character.codePointAt(0)!;
-    return code === 0 || (code >= 0xd800 && code <= 0xdfff);
-  });
-}
-/** Closed filter configuration; comparisons retain decimal constants as text. */
-export function filterConfigValid(value: unknown): value is FilterConfig {
-  if (
-    !object(value) ||
-    Object.keys(value).length !== 2 ||
-    !Object.hasOwn(value, "mode") ||
-    !Object.hasOwn(value, "predicates") ||
-    typeof value.mode !== "string" ||
-    !["all", "any"].includes(value.mode) ||
-    !Array.isArray(value.predicates) ||
-    value.predicates.length < 1 ||
-    value.predicates.length > 20
-  )
-    return false;
-  for (const item of value.predicates) {
-    if (
-      !object(item) ||
-      Object.keys(item).length !== 4 ||
-      !["column", "type", "operator", "value"].every(
-        (key) => Object.hasOwn(item, key) && typeof item[key] === "string",
-      )
-    )
-      return false;
-    const column = item.column as string;
-    const constant = item.value as string;
-    if (
-      !contractText(column) ||
-      !contractText(constant) ||
-      Array.from(column).length < 1 ||
-      Array.from(column).length > 200 ||
-      !Array.from(column).some((character) => !filterWhitespace.has(character))
-    )
-      return false;
-    if (item.type === "text") {
-      if (
-        !["eq", "ne", "contains"].includes(String(item.operator)) ||
-        Array.from(constant).length > 10000
-      )
-        return false;
-    } else if (item.type === "decimal") {
-      if (
-        !["eq", "ne", "lt", "lte", "gt", "gte"].includes(
-          String(item.operator),
-        ) ||
-        constant.length > 80 ||
-        !filterDecimal.test(constant)
-      )
-        return false;
-    } else return false;
-  }
-  return new TextEncoder().encode(JSON.stringify(value)).length <= 1_048_576;
 }
 function validId(value: string): void {
   if (!identifier.test(value))
@@ -455,20 +313,8 @@ function connectionPorts(
       input: "value",
     };
   }
-  const pair = connections.find(
-    (item) => item.source === from.type && item.target === to.type,
-  );
-  if (
-    !pair ||
-    pair.target !== to.type ||
-    !installedVersion(from.type, from.type_version) ||
-    !installedVersion(to.type, to.type_version)
-  )
-    fail(
-      "INCOMPATIBLE_PORTS",
-      "Connect matching table, metrics or PDF artifact ports.",
-    );
-  return pair;
+
+  fail("INCOMPATIBLE_PORTS", "Connect two compatible workflow steps.");
 }
 function checkConnection(
   definition: WorkflowDefinition,
@@ -508,26 +354,6 @@ function checkConnection(
       "MULTIPLE_INPUTS",
       "Disconnect the step's existing incoming connection first.",
     );
-}
-
-export function fileInputName(
-  schema: JsonSchema,
-): "source_file" | "sales_file" {
-  const properties = schema.properties;
-  return object(properties) &&
-    !Object.hasOwn(properties, "source_file") &&
-    Object.hasOwn(properties, "sales_file")
-    ? "sales_file"
-    : "source_file";
-}
-
-export function fileInputSchema(name = "source_file") {
-  return {
-    type: "object",
-    properties: { [name]: { type: "string", minLength: 1, maxLength: 200 } },
-    required: [name],
-    additionalProperties: false,
-  };
 }
 
 function validateMetadata(name?: string | null, description?: string | null) {
@@ -579,38 +405,12 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
   const manifest = manifests.nodes.find(
     (entry) =>
       entry.type === type &&
-      entry.type_version === (type === "table.aggregate" ? "1.1.0" : "1.0.0") &&
+      entry.type_version === "1.0.0" &&
       entry.enabled_for_execution,
   );
   if (!manifest || !installed(type))
     fail("UNSUPPORTED_NODE", "Choose an installed step.");
   const configs: Record<InstalledNodeType, WorkflowNode["config"]> = {
-    "file.read_xlsx": {
-      sheet_name: "",
-      header_row: 1,
-      required_columns: [],
-      max_rows: 10000,
-    },
-    "file.read_csv": {
-      required_columns: [],
-      max_rows: 10000,
-    },
-    "table.aggregate": {
-      group_by: [],
-      metrics: [{ column: "", operation: "sum", output: "metric_1" }],
-      decimal_mode: "decimal",
-      inline_metrics_required: true,
-      null_policy: "reject",
-      invalid_value_policy: "reject",
-      max_output_rows: 1000,
-      preview_rows: 20,
-    },
-    "table.filter": {
-      mode: "all",
-      predicates: [{ column: "", type: "text", operator: "eq", value: "" }],
-    },
-    "report.render_pdf": { template_id: "sales_digest_v1" },
-    "artifact.output": {},
     "logic.if": {},
     "logic.match": {},
     "logic.merge": {},
@@ -659,35 +459,10 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
         ? "Action Node"
         : type === "connector.operation"
           ? "Connection Node"
-          : type === "file.read_csv"
-            ? "Read CSV"
-            : type === "report.render_pdf"
-              ? "Create PDF"
-              : manifest.label,
-    inputs: jsonNode(type)
-      ? { value: { source: "input", pointer: "" } }
-      : ["file.read_csv", "file.read_xlsx"].includes(type)
-        ? { artifact_id: { source: "input", pointer: "/source_file" } }
-        : {},
+          : manifest.label,
+    inputs: jsonNode(type) ? { value: { source: "input", pointer: "" } } : {},
     config: configs[type],
   };
-}
-
-/** An explicit draft upgrade preserves authored settings and graph identity. */
-export function upgradeAggregate(
-  definition: WorkflowDefinition,
-  id: string,
-): WorkflowDefinition {
-  const result = clone(definition);
-  const target = node(result, id);
-  if (
-    target.type !== "table.aggregate" ||
-    !["1.0.0", "1.1.0"].includes(target.type_version) ||
-    !installedVersion(target.type, "1.1.0")
-  )
-    fail("UNSUPPORTED_NODE", "This calculation cannot be upgraded here.");
-  target.type_version = "1.1.0";
-  return result;
 }
 
 export function nodePorts(value: WorkflowNode): {
@@ -739,31 +514,8 @@ export function nodePorts(value: WorkflowNode): {
         },
       ],
     };
-  const port = (name: string): GraphPort => ({
-    id: name,
-    name,
-    kind:
-      name === "metrics"
-        ? "metrics"
-        : name === "table_artifact"
-          ? "table"
-          : "artifact",
-  });
-  const manifest = manifests.nodes.find(
-    (item) =>
-      item.type === value.type && item.type_version === value.type_version,
-  );
-  return manifest
-    ? {
-        inputs: manifest.input_schema.required.map(port),
-        outputs: manifest.output_schema.required
-          .filter(
-            (name) =>
-              value.type !== "table.filter" || name === "table_artifact",
-          )
-          .map(port),
-      }
-    : { inputs: [], outputs: [] };
+
+  return { inputs: [], outputs: [] };
 }
 
 /** Each visual connection changes both canonical control flow and data binding. */
@@ -1322,48 +1074,6 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
         });
     }
   }
-  const filters = definition.nodes.filter(
-    (item) => item.type === "table.filter",
-  );
-  if (filters.length) {
-    const ordered = orderedNodes(definition);
-    if (
-      filters.length !== 1 ||
-      !["file.read_csv", "file.read_xlsx"].includes(ordered[0]?.type) ||
-      ordered[1]?.id !== filters[0].id ||
-      ordered[2]?.type !== "table.aggregate"
-    )
-      issues.push({
-        code: "FILTER_PROFILE_UNSUPPORTED",
-        message:
-          "Use one filter immediately after the first file reader and before a calculation.",
-      });
-    for (const item of filters) {
-      if (!filterConfigValid(item.config))
-        issues.push({
-          code: "FILTER_CONFIG_INVALID",
-          message:
-            "Review the filter's exact column names, comparison types and values.",
-          nodeId: item.id,
-        });
-      else {
-        const required = ordered[0]?.config.required_columns;
-        if (
-          !Array.isArray(required) ||
-          required.length > 100 ||
-          new Set(required).size !== required.length ||
-          required.some((name) => typeof name !== "string") ||
-          rawSourceColumns(definition).some((name) => !required.includes(name))
-        )
-          issues.push({
-            code: "FILTER_COLUMN_REQUIRED",
-            message:
-              "Declare filter and first-calculation source columns in the reader (at most 100).",
-            nodeId: item.id,
-          });
-      }
-    }
-  }
   const ids = new Set(definition.nodes.map((item) => item.id));
   if (!definition.nodes.length)
     issues.push({
@@ -1479,35 +1189,6 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
   return issues;
 }
 
-/** Derived aggregate outputs are not raw upload-column requirements. */
-export function rawSourceColumns(definition: WorkflowDefinition): string[] {
-  const ordered = orderedNodes(definition);
-  const reader = ordered.find((node) =>
-    ["file.read_csv", "file.read_xlsx"].includes(node.type),
-  );
-  const aggregate = ordered.find((node) => node.type === "table.aggregate");
-  const filter = ordered.find((node) => node.type === "table.filter");
-  const names = (value: unknown): string[] =>
-    Array.isArray(value)
-      ? value.filter((name): name is string => typeof name === "string")
-      : [];
-  const fromRecords = (value: unknown): string[] =>
-    Array.isArray(value)
-      ? value.flatMap((item) =>
-          object(item) && typeof item.column === "string" ? [item.column] : [],
-        )
-      : [];
-  return [
-    ...new Set([
-      ...names(reader?.config.required_columns),
-      ...fromRecords(filter?.config.predicates),
-      ...names(aggregate?.config.group_by),
-      ...fromRecords(aggregate?.config.metrics),
-    ]),
-  ];
-}
-
-/** Follow explicit control order; disconnected draft steps keep document order. */
 export function orderedNodes(definition: WorkflowDefinition): WorkflowNode[] {
   const result: WorkflowNode[] = [];
   const visited = new Set<string>();
@@ -1593,10 +1274,6 @@ export function editorProjection(
       const to = definition.nodes.find((item) => item.id === edge.to);
       const control =
         (!!from && controlNode(from.type)) || (!!to && controlNode(to.type));
-      const pair = connections.find(
-        (item) => item.source === from?.type && item.target === to?.type,
-      );
-      const compatible = pair?.target === to?.type;
       return {
         id: edgeKey(edge),
         source: edge.from,
@@ -1613,9 +1290,7 @@ export function editorProjection(
             }
           : from && to && jsonNode(from.type) && jsonNode(to.type)
             ? { sourceHandle: "value", targetHandle: "value" }
-            : compatible
-              ? { sourceHandle: pair!.output, targetHandle: pair!.input }
-              : {}),
+            : {}),
       };
     }),
     issues,

@@ -269,7 +269,7 @@ def test_profile_rejects_report_nodes_even_if_a_kernel_would_accept() -> None:
 
 
 def test_real_snapshot_preflight_refuses_unapproved_source_and_changed_sandbox_pins() -> None:
-    kernel = installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    kernel = installed_kernel(python_image_digest=IMAGE)
     snapshot = publication_snapshot(definition(), 1, kernel.installed_implementations())
     published = WorkflowRevision(
         definition=copy.deepcopy(snapshot.definition),
@@ -278,9 +278,7 @@ def test_real_snapshot_preflight_refuses_unapproved_source_and_changed_sandbox_p
         pinned_dependencies=snapshot.pinned_dependencies,
     )
     persistence._check_revision(published, kernel)
-    changed_kernel = installed_kernel(
-        python_image_digest="sha256:" + "2" * 64, include_reports=False
-    )
+    changed_kernel = installed_kernel(python_image_digest="sha256:" + "2" * 64)
     with pytest.raises(JsonTriggerError, match="JSON_TRIGGER_PINS_UNAVAILABLE"):
         persistence._check_revision(published, changed_kernel)
     published.definition["nodes"][0]["config"]["approved_source_hash"] = ""

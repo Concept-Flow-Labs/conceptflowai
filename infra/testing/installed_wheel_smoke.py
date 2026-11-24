@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import selectors
@@ -133,7 +132,7 @@ class LocalApp:
         assert file.content == b"Ready"
         print("Published Python workflow completed and all three result downloads passed.")
 
-    def run_report(self, workspace: str) -> None:
+    def check_retired_reports(self, workspace: str) -> None:
         assert self.request("GET", "/api/v1/templates", 200).json() == []
         fixture = (
             Path(__file__).resolve().parents[2]
@@ -151,56 +150,13 @@ class LocalApp:
             },
         )
         assert retired.json()["error"]["code"] == "TEMPLATE_NOT_FOUND"
-        draft = self.request(
+        response = self.request(
             "POST",
             f"/api/v1/workspaces/{workspace}/workflows",
-            201,
-            json={"name": "Wheel check", "definition": package["definition"]},
+            422,
+            json={"name": "Retired report", "definition": package["definition"]},
         )
-        workflow = "/api/v1/workflows/" + draft.json()["workflow"]["id"]
-        revision = self.request(
-            "POST", workflow + "/publish", 201, headers={"If-Match": draft.headers["etag"]}
-        ).json()["revision"]
-        data = b"region,product,revenue\nNorth,Apples,0.10\nNorth,,0.20\n"
-        upload = self.request(
-            "POST",
-            "/api/v1/artifacts/uploads",
-            201,
-            json={
-                "workspace_id": workspace,
-                "file_name": "wheel-check.csv",
-                "media_type": "text/csv",
-                "size_bytes": len(data),
-                "sha256": hashlib.sha256(data).hexdigest(),
-            },
-        ).json()
-        self.request(
-            "PUT", upload["upload_url"], 204, headers=upload["upload_headers"], content=data
-        )
-        artifact = "/api/v1/artifacts/" + upload["artifact"]["id"]
-        self.request("POST", artifact + "/complete", 202)
-        self.wait_for(artifact, "READY", {"SCAN_PENDING", "SCANNING"})
-        run = self.request(
-            "POST",
-            workflow + "/runs",
-            202,
-            json={"revision": revision, "inputs": {"sales_file": upload["artifact"]["id"]}},
-        ).json()
-        run_path = "/api/v1/runs/" + run["id"]
-        result = self.wait_for(run_path, "SUCCEEDED", {"ACCEPTED", "RUNNING", "QUEUED"})
-        steps = self.request("GET", run_path + "/steps", 200).json()
-        assert len(steps) == 4 and all(step["state"] == "SUCCEEDED" for step in steps)
-        aggregate = next(step for step in steps if step["node_id"] == "aggregate")
-        detail = self.request("GET", run_path + "/steps/" + aggregate["id"], 200).json()
-        assert detail["output"]["metrics"] == [{"revenue_total": "0.30", "product_count": 1}]
-        download = self.request(
-            "GET", "/api/v1/artifacts/" + result["outputs"]["report"] + "/download", 200
-        )
-        downloaded = self.request("GET", download.json()["url"], 200)
-        assert downloaded.content.startswith(b"%PDF-")
-        assert downloaded.headers["content-disposition"].endswith(
-            "filename*=UTF-8''workflow-report.pdf"
-        )
+        assert response.json()["error"]["code"] == "WORKFLOW_NODE_RETIRED"
 
 
 def smoke(directory: Path) -> None:
@@ -253,7 +209,7 @@ def smoke(directory: Path) -> None:
             app = LocalApp(client, origin)
             assert "text/html" in app.request("GET", "/app/", 200).headers["Content-Type"]
             workspace = app.login()
-            app.run_report(workspace)
+            app.check_retired_reports(workspace)
             if ready["python"]:
                 app.run_function_download(workspace)
         if ready["python"]:

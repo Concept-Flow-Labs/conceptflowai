@@ -44,18 +44,16 @@ ROLES = {
     "DATABASE_URL": "conceptflowai_app",
     "ARTIFACT_DATABASE_URL": "conceptflowai_artifact_worker",
     "RUNTIME_DATABASE_URL": "conceptflowai_runtime_worker",
-    "SCHEDULER_DATABASE_URL": "conceptflowai_scheduler_worker",
     "CONNECTION_DATABASE_URL": "conceptflowai_connection_worker",
     "PLANNING_DATABASE_URL": "conceptflowai_planning_worker",
     "DELIVERY_DATABASE_URL": "conceptflowai_delivery_worker",
     "OPERATIONS_DATABASE_URL": "conceptflowai_purge_operator",
 }
-PROCESS_ROLES = ("api", "artifact", "runtime", "scheduler")
+PROCESS_ROLES = ("api", "artifact", "runtime")
 CHILD_ROLES = (*PROCESS_ROLES, "relay")
 WORKER_MODULES = {
     "artifact": "conceptflowai.artifacts.worker",
     "runtime": "conceptflowai.runtime.worker",
-    "scheduler": "conceptflowai.scheduling.worker",
 }
 RELAY_PORTS = {"postgres": 5432, "redis": 56379, "silo": 9000}
 MAX_RELAY_CONNECTIONS = MAX_CONNECTIONS
@@ -584,8 +582,6 @@ def role_environments(
             "OIDC_ISSUER_URL": "http://localhost:8081/realms/conceptflowai",
             "OIDC_CLIENT_ID": "conceptflowai-local",
             "ARTIFACTS_ENABLED": "true",
-            "REPORT_NODES_ENABLED": "true",
-            "SCHEDULES_ENABLED": "true",
             "CONNECTIONS_ENABLED": "true",
             "CONNECTION_PROVIDERS": "[]",
             "WORKSPACE_DELETION_REQUESTS_ENABLED": "true",
@@ -611,15 +607,8 @@ def role_environments(
         | {
             "RUNTIME_DATABASE_URL": urls["RUNTIME_DATABASE_URL"],
             "REDIS_URL": redis,
-            "REPORT_NODES_ENABLED": "true",
             "OBJECT_STORE_RUNTIME_ACCESS_KEY": storage["runtime_user"],
             "OBJECT_STORE_RUNTIME_SECRET_KEY": storage["runtime_secret"],
-        },
-        "scheduler": base
-        | {
-            "SCHEDULER_DATABASE_URL": urls["SCHEDULER_DATABASE_URL"],
-            "SCHEDULES_ENABLED": "true",
-            "REPORT_NODES_ENABLED": "true",
         },
         "migration": base
         | {
@@ -723,7 +712,6 @@ def validate_process_environment(
         "api": "DATABASE_URL",
         "artifact": "ARTIFACT_DATABASE_URL",
         "runtime": "RUNTIME_DATABASE_URL",
-        "scheduler": "SCHEDULER_DATABASE_URL",
     }[role]
     for key, value in environment.items():
         if key == role_url:
@@ -1539,7 +1527,7 @@ def start(source: Path, assets: Path, transport: str = "relay") -> dict[str, Any
         bootstrap_database(
             source, environments["migration"] | {"CFA_BROWSER_WORKDIR": str(private)}, passwords
         )
-        for role in ("artifact", "runtime", "scheduler", "api"):
+        for role in ("artifact", "runtime", "api"):
             state["processes"].append(start_process(role, identifier, private, listeners))
             persist()
         deadline = time.monotonic() + 30

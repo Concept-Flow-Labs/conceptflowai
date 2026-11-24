@@ -42,13 +42,13 @@ def test_scheduler_settings_reject_unbounded_values(
 
 
 def test_scheduler_enablement_requires_an_installed_execution_profile() -> None:
-    with pytest.raises(ValidationError, match="installed report or Python/JSON trigger profile"):
+    with pytest.raises(ValidationError, match="Schedules require JSON triggers"):
         SchedulerWorkerSettings(
             _env_file=None,
             scheduler_database_url="postgresql://fixture:fixture@localhost/fixture",
             schedules_enabled=True,
         )
-    with pytest.raises(ValidationError, match="installed report or Python/JSON trigger profile"):
+    with pytest.raises(ValidationError, match="Schedules require JSON triggers"):
         Settings(
             _env_file=None,
             database_url="postgresql://fixture:fixture@localhost/fixture",

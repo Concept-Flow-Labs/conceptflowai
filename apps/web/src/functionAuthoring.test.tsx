@@ -319,13 +319,12 @@ describe("function canvas commands", () => {
     ]);
     expect(after.outputs.result).toMatchObject({ node_id: "second" });
   });
-  it("rejects mixing report nodes or incompatible function ports", () => {
+  it("rejects incompatible function ports", () => {
     const before = blankWorkflow("functions", "Function");
     const first = applyCanvasOperations(
       before,
       addNodeOperations(before, "python.function", "first"),
     );
-    expect(() => addNodeOperations(first, "file.read_csv", "csv")).toThrow();
     const second = applyCanvasOperations(
       first,
       addNodeOperations(first, "python.function", "second"),

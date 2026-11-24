@@ -12,16 +12,13 @@ from conceptflowai.runtime.kernel import ExecutionKernel
 from conceptflowai.scheduling.recurrence import Recurrence, next_occurrences
 from conceptflowai.scheduling.repository import (
     BindingRecord,
-    BindingSpec,
     CollectionRecord,
     CollectionSpec,
     InputItemRecord,
     SchedulingInputError,
     SchedulingLimits,
-    SchedulingNotFoundError,
     SchedulingRepository,
 )
-from conceptflowai.workflows.repository import WorkflowRepository
 from conceptflowai.workflows.service import command_hash
 
 
@@ -118,20 +115,19 @@ class PreviewView(BaseModel):
 
 class SchedulingService:
     def __init__(
-        self, settings: Settings, repository: SchedulingRepository, kernel: ExecutionKernel
+        self, settings: Settings, repository: SchedulingRepository, _kernel: ExecutionKernel
     ) -> None:
-        self.settings, self.repository, self.kernel = settings, repository, kernel
-        self.workflows = WorkflowRepository(repository.engine)
+        self.settings, self.repository = settings, repository
         self.limits = SchedulingLimits(
             settings.scheduler_max_bindings_per_workspace,
             settings.input_collection_max_items,
             settings.scheduler_misfire_grace_seconds,
         )
 
-    def _enabled(self) -> None:
-        if not self.settings.schedules_enabled or not self.settings.report_nodes_enabled:
+    def _collections_enabled(self) -> None:
+        if not (self.settings.artifacts_enabled and self.settings.connections_enabled):
             raise SchedulingServiceError(
-                "SCHEDULES_DISABLED", "Recurring reports are disabled for this deployment.", 503
+                "INPUT_COLLECTIONS_DISABLED", "Mailbox input collections are disabled.", 503
             )
 
     def preview(self, request: PreviewRequest) -> PreviewView:
@@ -151,7 +147,7 @@ class SchedulingService:
     def create_collection(
         self, user_id: UUID, workspace_id: UUID, request: CollectionRequest, key: str
     ) -> CollectionRecord:
-        self._enabled()
+        self._collections_enabled()
         if request.max_size_bytes > self.settings.upload_max_bytes:
             raise SchedulingInputError("COLLECTION_SIZE_LIMIT_INVALID")
         return self.repository.create_collection(
@@ -166,7 +162,7 @@ class SchedulingService:
     def enroll(
         self, user_id: UUID, collection_id: UUID, request: EnrollRequest, key: str
     ) -> InputItemRecord:
-        self._enabled()
+        self._collections_enabled()
         return self.repository.attach_item(
             user_id,
             collection_id,
@@ -179,68 +175,19 @@ class SchedulingService:
     def resume_collection(
         self, user_id: UUID, collection_id: UUID, version: int
     ) -> CollectionRecord:
-        self._enabled()
+        self._collections_enabled()
         return self.repository.resume_collection(user_id, collection_id, version)
-
-    def _verify_revision(
-        self,
-        user_id: UUID,
-        workspace_id: UUID,
-        workflow_id: UUID,
-        revision: int,
-        execution_hash: str,
-    ) -> None:
-        published = self.workflows.get_revision(user_id, workflow_id, revision)
-        if published.workspace_id != workspace_id:
-            raise SchedulingNotFoundError
-        if published.execution_hash != execution_hash:
-            raise SchedulingInputError("SCHEDULE_REVISION_CHANGED")
-        self.kernel.verify_snapshot(
-            published.definition,
-            published.definition_hash,
-            published.execution_hash,
-            published.pinned_dependencies,
-        )
 
     def create_binding(
         self, user_id: UUID, workspace_id: UUID, request: BindingRequest, key: str
     ) -> BindingRecord:
-        self._enabled()
-        self._verify_revision(
-            user_id, workspace_id, request.workflow_id, request.revision, request.execution_hash
-        )
-        # Validate a first future slot before retaining authority, including horizon.
-        next_occurrences(request.recurrence, datetime.now(UTC), 1)
-        return self.repository.create_binding(
-            user_id,
-            workspace_id,
-            BindingSpec(
-                workflow_id=request.workflow_id,
-                revision=request.revision,
-                execution_hash=request.execution_hash,
-                collection_id=request.collection_id,
-                collection_policy_version=request.collection_policy_version,
-                recurrence=request.recurrence.model_dump(mode="json"),
-                run_timeout_seconds=self.settings.run_active_timeout_seconds,
-                max_active_runs=self.settings.runtime_max_active_runs,
-                max_artifact_bytes=self.settings.run_artifact_max_bytes,
-                misfire_grace_seconds=self.settings.scheduler_misfire_grace_seconds,
-            ),
-            key,
-            command_hash(request.model_dump(mode="json")),
-            self.limits,
+        raise SchedulingServiceError(
+            "REPORT_SCHEDULES_RETIRED", "Recurring file reports have been retired.", 410
         )
 
     def activate(
         self, user_id: UUID, binding_id: UUID, version: int, request: ActivationRequest
     ) -> BindingRecord:
-        self._enabled()
-        binding = self.repository.get_binding(user_id, binding_id)
-        self._verify_revision(
-            user_id,
-            binding.workspace_id,
-            binding.workflow_id,
-            binding.revision,
-            binding.execution_hash,
+        raise SchedulingServiceError(
+            "REPORT_SCHEDULES_RETIRED", "Recurring file reports have been retired.", 410
         )
-        return self.repository.activate_binding(user_id, binding_id, version, request.scope_hash)

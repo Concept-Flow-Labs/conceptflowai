@@ -15,7 +15,6 @@ from uuid import UUID
 
 from jsonschema import Draft202012Validator
 
-from conceptflowai.runtime.context import ArtifactIO
 from conceptflowai.workflows.conditions import (
     MISSING,
     ConditionError,
@@ -96,7 +95,6 @@ class NodeContext:
     attempt_id: UUID
     cancelled: Callable[[], bool] = field(default=_not_cancelled, repr=False)
     heartbeat: Callable[[], bool] = field(default=_heartbeat_ok, repr=False)
-    artifacts: ArtifactIO | None = field(default=None, repr=False)
 
     def checkpoint(self) -> None:
         if self.cancelled():

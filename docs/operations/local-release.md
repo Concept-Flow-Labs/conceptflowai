@@ -80,7 +80,7 @@ Run it as your ordinary user, without `sudo`.
 
 ### Configure an integration
 
-Core report processing, private files, scheduling, connector catalog and JSON
+Private file retention, JSON timers, connector catalog and JSON
 triggers start automatically. Python functions start only when the native
 confinement probe succeeds; `--python disabled` explicitly leaves them unavailable.
 AI and IMAP intake require configuration.
@@ -201,7 +201,7 @@ Run `conceptflowai doctor` to check availability on your computer.
 | Area            | Default boundary                                                                                                                                                            |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Reports         | Manual/activated linear CSV or selected XLSX worksheet → optional text/decimal filter → exact aggregates → PDF; no arbitrary Python, branches, loops or email workflow node |
-| JSON workflows  | Separate from report workflows. Supports typed inputs and results, Python Actions, connector operations, AI Nodes, and conditions with paired merges. Python Actions run in a sandbox and connectors use the scoped broker. See [JSON workflows](../workflows.md). |
+| JSON workflows  | Supports typed inputs and results, Python Actions, connector operations, AI Nodes, and conditions with paired merges. Python Actions run in a sandbox and connectors use the scoped broker. See [JSON workflows](../workflows.md). |
 | Recovery        | Eligible failed JSON workflows can be resumed manually from saved checkpoints. See [Resume a failed workflow](../workflows.md#resume-a-failed-workflow) for eligibility and write safeguards. |
 | Connectors      | Versioned operations with exact account, resource, and field policies. One explicit page, 256 KiB JSON or 96 KiB binary, up to 30 seconds and 3 requests. Writes require exact approval and automatic replay is disabled. See the [connector catalog](../connectors.md). |
 | Function bounds | 64 KiB source, 256 KiB input/output each, depth 32 and 10,000 values. The native runner monitors a 256 MiB memory limit and a 16-thread limit.                               |

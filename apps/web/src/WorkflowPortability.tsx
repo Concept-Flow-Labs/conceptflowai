@@ -123,7 +123,14 @@ function PortabilityEditor({ source }: { source?: SavedSource }) {
     }
   }
   async function create() {
-    if (!allowed || busy || !captured || !preview || !importNameValid(name))
+    if (
+      !allowed ||
+      busy ||
+      !captured ||
+      !preview ||
+      !importNameValid(name) ||
+      preview.issues.some((issue) => issue.code === "WORKFLOW_NODE_RETIRED")
+    )
       return;
     if (!command.current) {
       const payload = {
@@ -151,10 +158,7 @@ function PortabilityEditor({ source }: { source?: SavedSource }) {
       );
       if (!current()) return;
       await client.invalidateQueries({ queryKey: ["library", workspace.id] });
-      if (current())
-        navigate(
-          `/app/workflows/${result.workflow.id}${preview.ready_for_report_editor ? "" : "/build"}`,
-        );
+      if (current()) navigate(`/app/workflows/${result.workflow.id}/build`);
     } catch (failure) {
       if (current()) {
         setError(failure);
@@ -360,7 +364,14 @@ export function ImportReview({
         <button
           className="button"
           type="button"
-          disabled={pending || (disabled && !retry) || !importNameValid(name)}
+          disabled={
+            pending ||
+            (disabled && !retry) ||
+            !importNameValid(name) ||
+            preview.issues.some(
+              (issue) => issue.code === "WORKFLOW_NODE_RETIRED",
+            )
+          }
           onClick={onImport}
         >
           {pending

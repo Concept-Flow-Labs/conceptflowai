@@ -9,7 +9,10 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from conceptflowai.workflows import validate_workflow, workflow_definition_hash
-from conceptflowai.workflows.validation import node_manifests, workflow_schema
+from conceptflowai.workflows.validation import (
+    node_manifests,
+    workflow_schema,
+)
 
 FIXTURE = (
     Path(__file__).resolve().parents[2]

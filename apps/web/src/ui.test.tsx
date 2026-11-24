@@ -155,16 +155,12 @@ describe("workspace sidebar", () => {
     const [mainLinks, tools] = sidebar.split(
       '<details class="workspace-tools">',
     );
-    for (const route of [
-      "workflows",
-      "runs",
-      "connectors",
-      "inputs",
-      "schedules",
-    ]) {
+    for (const route of ["workflows", "runs", "connectors"]) {
       expect(mainLinks).toContain(`href="/app/${route}"`);
     }
     expect(mainLinks).not.toContain('href="/app/usage"');
+    expect(mainLinks).not.toContain('href="/app/inputs"');
+    expect(mainLinks).not.toContain('href="/app/schedules"');
     expect(tools).toContain(
       '<summary class="nav-item">Workspace tools</summary>',
     );

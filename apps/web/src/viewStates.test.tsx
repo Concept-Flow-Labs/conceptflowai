@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type StepDetail } from "./api";
-import { PublishedExecutionNotice, ReportSettings } from "./ReportSettings";
 import { AttemptHistoryContent, MetricResults } from "./RunPage";
 
 import { GraphStepList } from "./GraphBuilderPage";
@@ -98,118 +97,12 @@ describe("graph inspection", () => {
       const list = renderToStaticMarkup(
         <GraphStepList
           {...props}
-          nodes={[createNode("file.read_csv", "source")]}
+          nodes={[createNode("python.function", "source")]}
         />,
       );
       expect(list).toContain(canEdit ? "Configure" : "Inspect");
     },
   );
-});
-
-describe("report settings during a save or publication", () => {
-  it("offers republish guidance only when the published execution is unavailable", () => {
-    const unavailable = renderToStaticMarkup(
-      <PublishedExecutionNotice available={false} />,
-    );
-    expect(unavailable).toContain('role="status"');
-    expect(unavailable).toContain("Review the");
-    expect(unavailable).toContain("saved draft and publish again");
-    expect(renderToStaticMarkup(<PublishedExecutionNotice available />)).toBe(
-      "",
-    );
-  });
-  it("keeps grouping columns authored in the graph visible and selected", () => {
-    const html = renderToStaticMarkup(
-      <ReportSettings
-        value={{ name: "Custom", groups: ["department"], maxRows: 100 }}
-        columns={["location"]}
-        disabled={false}
-        onChange={vi.fn()}
-      />,
-    );
-    expect(html).toContain("department");
-    expect(html).toContain("location");
-    expect(html).not.toContain("product");
-    expect(html).toContain('type="checkbox" checked=""');
-  });
-  it("locks all editable controls while a server mutation can replace the saved form", () => {
-    const html = renderToStaticMarkup(
-      <ReportSettings
-        value={{ name: "Saved report", groups: ["department"], maxRows: 10000 }}
-        columns={["project", "owner"]}
-        disabled
-        onChange={vi.fn()}
-      />,
-    );
-    const controls = html.match(/<(?:input|select)\b[^>]*>/g) ?? [];
-    expect(controls.length).toBeGreaterThanOrEqual(8);
-    expect(controls.every((control) => control.includes('disabled=""'))).toBe(
-      true,
-    );
-    expect(html).toContain('for="report-name"');
-    expect(html).toContain('for="max-rows"');
-    expect(html).toContain("<legend>Group source data by</legend>");
-    expect(html).toContain('for="report-grouping-mode"');
-    expect(html).toContain("Enable whole-file totals and Count nonempty");
-  });
-  it("requires an explicit legacy upgrade before enabling whole-file mode", () => {
-    const value = {
-      name: "Legacy",
-      groups: ["region"],
-      maxRows: 100,
-      aggregateVersion: "1.0.0",
-    };
-    const legacy = renderToStaticMarkup(
-      <ReportSettings value={value} disabled={false} onChange={vi.fn()} />,
-    );
-    const reviewed = renderToStaticMarkup(
-      <ReportSettings
-        value={{ ...value, upgradeAggregation: true }}
-        disabled={false}
-        onChange={vi.fn()}
-      />,
-    );
-    expect(legacy).toContain('value="whole_file" disabled=""');
-    expect(reviewed).not.toContain('value="whole_file" disabled=""');
-    expect(reviewed).toContain('type="checkbox" checked=""');
-  });
-  it("shows whole-file settings without selecting a grouping column on the expanded contract", () => {
-    const html = renderToStaticMarkup(
-      <ReportSettings
-        value={{
-          name: "Whole file",
-          groups: [],
-          groupingMode: "whole_file",
-          aggregateVersion: "1.1.0",
-          maxRows: 100,
-        }}
-        disabled={false}
-        onChange={vi.fn()}
-      />,
-    );
-    expect(html).toContain('value="whole_file" selected=""');
-    expect(html).toContain("Empty input and mixed");
-    expect(html).not.toContain("<legend>Group source data by</legend>");
-    expect(html).not.toContain(
-      "Enable whole-file totals and Count nonempty in this draft",
-    );
-  });
-
-  it("restores the controls for the next edit after the mutation completes", () => {
-    const html = renderToStaticMarkup(
-      <ReportSettings
-        value={{ name: "Saved report", groups: ["region"], maxRows: 10000 }}
-        disabled={false}
-        onChange={vi.fn()}
-      />,
-    );
-    const editable = html.match(/<(?:input|select|fieldset)\b[^>]*>/g) ?? [];
-    expect(editable.every((control) => !control.includes('disabled=""'))).toBe(
-      true,
-    );
-    expect(html).toContain('value="whole_file" disabled=""');
-    expect(html).toContain('value="Saved report"');
-  });
 });
 
 describe("safe attempt details", () => {

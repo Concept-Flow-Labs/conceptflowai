@@ -53,7 +53,7 @@ Node**. In a blank workflow the builder creates a required `text` input. When
 you add the node after another step, it uses that step’s declared JSON output.
 The result is a string available to later nodes or as the workflow’s
 `result`. AI Nodes can share a JSON workflow with Actions and
-connectors. File-report workflows use a separate execution profile.
+connectors.
 
 Enter up to 4,000 characters of instructions. Each run sends the bound JSON
 value and instructions to the pinned OpenAI Responses model. The runtime
@@ -76,10 +76,8 @@ Open the graph editor from the builder or by choosing **Edit** on a saved graph 
 
 The editor appends new nodes in sequence until you add a branching node.
 To change connections manually, drag between compatible handles or select **From step** and **To
-step**, then choose **Connect**. To build a file-based report, describe your
-input and desired result in [AI planning](#use-ai-assistance) or
-[import a compatible workflow](#reuse-a-workflow). You can edit saved report
-steps in the graph editor.
+step**, then choose **Connect**. Choose steps from **Available steps**. Action, Connection and AI
+steps require their corresponding deployment capability.
 
 **Save draft** preserves settings and node positions, including incomplete work.
 **Draft validation** lists issues to resolve before publication, such as a
@@ -206,7 +204,6 @@ For binary data, use a string field named `content_base64` in place of
 Spaces, dots, underscores and hyphens are allowed inside the name. The encoded
 result must fit the workflow’s inline output limit. The run page builds the
 download on demand from the saved value and also offers the original JSON.
-The spreadsheet **Create PDF** step is for rendering calculated table reports.
 
 No input file is needed for this profile. Missing optional fields, null, false,
 zero and empty text are distinct values. Numbers use JSON numeric semantics;
@@ -275,29 +272,6 @@ case; every real step checks its actual input and output again. Invalid output,
 timeouts and cancellation fail safely with bounded diagnostics. Python nodes do
 not retry automatically.
 
-## Filter report rows
-
-With the reader already connected to the first calculation, select the reader
-and choose **Add report filter**
-to insert a single filter between them. Choose **All conditions** (every condition
-must match) or **Any condition** (at least one must match). Use an exact column
-name, comparison and literal value.
-
-Review and apply the settings, save, publish and run again. A filtered
-PDF states the retained/source row counts and that no temporal filter was used.
-
-Text comparisons preserve spaces and case; `A` and `a` differ. Empty text
-can be matched explicitly. Decimal comparisons accept plain exact numbers and
-fail on a blank or malformed compared cell anywhere in the source, including
-rows that another condition would exclude. Date/time comparisons and automatic
-cleaning or skipping of invalid numbers are not included.
-
-If no rows match, the filter succeeds with an empty table, then the calculation
-fails with `TABLE_EMPTY`; no PDF is produced. Adding/removing the filter in the
-supported report editor reconnects adjacent report steps. Filter values remain
-private: filtered workflows currently cannot be exported, duplicated or sent as
-context for AI suggestions. Edit an existing filter directly in the graph.
-
 ## Save, publish and run
 
 For workflows in the graph editor, use the steps below. The guided builder uses
@@ -311,11 +285,6 @@ Choose **Open workflow and runs** to run the current published version.
 - **Typed inputs.** Fill in the form for that revision. Choose **Validate before
   Run**, then **Run validated version**. A successful run displays the selected
   **JSON result**.
-- **File inputs.** Use **Select a CSV or XLSX file**, wait for **File validated**,
-  and inspect the preview. Its format and worksheet/header must match the
-  published reader. Choose **Run report**. On success you can inspect the
-  calculated metrics and choose **Download PDF**.
-
 The run page shows step states and attempts. **Cancel run** requests
 cancellation and preserves completed steps in history.
 
@@ -323,21 +292,13 @@ To revisit a run, open **Run history** and select its workflow. The picker lists
 up to 100 workflows and shows up to 100 runs for the selected workflow. You can
 also return to a specific run using its saved URL while signed in.
 
-The report page also provides quick settings. For XLSX, change **Source format**
-to **Excel workbook (.xlsx)**, enter **Exact worksheet name** and **Header row
-(1–20)**, then choose **Save changes** and publish the changed draft. Uploading an
-XLSX file by itself does not change the saved reader. The report page's publish
-button is **Publish workflow** or **Publish current draft**, depending on history.
-
 **Save → publish → run** are separate actions. Saved edits do not change published
 revisions or start work. Moving a node changes layout, not execution order.
 Schedules retain their exact revision; to use a new one, create and activate a
 new schedule, then pause the old one.
 
-Saved drafts survive reloads. If the workflow uses a file, select it again after
-reloading the editor. A conflicting edit from another tab requires **Reload saved draft** and
-review before replacing local changes. Downloads are private, links are issued
-on demand, and artifacts expire (seven days by default). Keep the terminal running
+Saved drafts survive reloads. A conflicting edit from another tab requires
+**Reload saved draft** and review before replacing local changes. Keep the terminal running
 `conceptflowai start` open while using the app.
 
 ## Debug an Action from a run
@@ -376,51 +337,11 @@ to check the destination and review the original effect before starting new work
 Any later write still requires its own approval. Resume rechecks permissions,
 account grants, and the original node implementations. When a change to inputs,
 code, or an installed implementation requires a different snapshot, use a new
-validated run. File-report recovery uses new validated input and a new run.
+validated run.
 
 Operators can use `POST /api/v1/runs/{run_id}/resume` with the source run’s exact
 `If-Match` ETag, an `Idempotency-Key`, and the usual session and CSRF headers.
 The response identifies the continuation in `Location`.
-
-## Calculations and data rules
-
-For a file workflow, **Calculate metrics** accepts the table from **Read CSV**,
-**Read XLSX**, **Filter rows** or a preceding calculation. Select the grouping
-columns, metric columns, calculation and output names. **Create PDF** uses the
-resulting metrics. **Report result** selects the private PDF output.
-
-Use exact source column names, including their case. CSV uses UTF-8, commas and a
-first-row header. XLSX uses `.xlsx`, one exact worksheet and a physical header row
-from 1–20. Select the sheet/header and inspect the preview before publishing.
-Formulas (including cached results), error cells, macros and active workbook
-content are rejected; use a workbook containing stored values. `.xls` and `.xlsm`
-are not supported. See [file details](development.md#files-versions-and-api-contracts) for bounds.
-
-| Calculation                    | Behavior                                                                                      |
-| ------------------------------ | --------------------------------------------------------------------------------------------- |
-| Sum                            | Adds exact decimal values                                                                     |
-| Count (reject empty)           | Counts values in its selected column; blank required cells fail                               |
-| Count nonempty                 | Skips empty/whitespace cells in its selected column; counts zero                              |
-| Min / Max                      | Returns the smallest/largest exact decimal                                                    |
-| Average (exact finite decimal) | Returns an exact finite decimal; a repeating/unbounded result fails rather than being rounded |
-
-Select one or more grouping columns for per-group results, or **All input rows
-(one totals row)** for a single total. With a filter, only retained rows enter the
-calculation. Count nonempty can return zero for an existing all-blank group; it
-does not clean data for other metrics. An empty source/table still fails.
-The fixed PDF template supports at most 12 grouping and metric columns combined.
-
-Numbers must be plain decimal values such as `12`, `-0.10` or `1234.56`, without
-currency symbols, thousands separators or exponents. Required numeric blanks or
-malformed cells fail with a safe row/column error. Calculations include negative
-values and duplicate rows. If a `currency` column is present, values must use three uppercase
-letters; multiple currencies require currency grouping. No conversion occurs.
-
-Decimals are preserved without floating-point rounding. New drafts use `table.aggregate@1.1.0`, which adds whole-table grouping and Count
-nonempty. Legacy 1.0.0 remains available; upgrading requires explicit review.
-Changes to a name, row limit or file format do not silently upgrade calculations.
-If installed code changes, an old publication can become unavailable: review and
-publish a new revision, then separately review any affected schedule.
 
 ## Reuse a workflow
 
@@ -434,9 +355,8 @@ to create your own graph, or **Import workflow** to reuse a compatible definitio
 Installations with a curated catalog also show **Browse templates**. Review an
 exact version there before creating an editable draft.
 
-For supported report definitions without private filter constants or custom code,
-export a workflow as portable JSON, use **Import
-workflow** to preview it, enter a new name and choose **Import as draft**.
+To reuse a supported definition, export it as portable JSON. Use **Import workflow**
+to preview it, enter a new name and choose **Import as draft**.
 **Duplicate saved draft** uses that same reviewed process. Copies preserve supported
 settings and node versions, but omit private files, account permissions, layout,
 publications, runs and schedules. Select fresh inputs, review and publish yourself.
@@ -471,55 +391,6 @@ existing run links to view results while those results are retained. The
 deleted workflow identity and published snapshots are retained internally for
 historical records. Uploaded inputs remain available under their usual access
 and retention rules.
-
-## Use AI assistance
-
-When configured by your operator, choose **Describe a workflow** from the library,
-or **Suggest saved-draft changes** on a saved unfiltered draft. You can attach
-**Optional CSV or XLSX context**; for XLSX, select its worksheet/header. Describe
-your columns, grouping and desired result. New proposals use your request and
-the selected headers. The planner can ask for field names or other details.
-Review what information will be sent and explicitly submit the request.
-Answer any clarification questions, then inspect the proposed steps and settings.
-Apply only a proposal you accept; save, publish and run remain separate actions.
-
-Describe the intended input columns, conditions, calculations and output. Use
-explicit literal values when requesting a filter. Existing filtered definitions
-are edited directly in the graph and are not sent as planning context.
-
-An AI proposal can be wrong. Review its source, columns, exact filter values and
-calculations. The planner supports the installed report steps; asking for an
-unimplemented connector, branch or email node does not install it. Provider keys
-belong in private operator configuration, never in the browser. See
-[AI configuration and provider coverage](operations/local-release.md#configure-an-integration).
-
-## Send a report by email
-
-Report email requires a verified recipient address. The standalone owner account
-has no verified email address, so report notices are unavailable. Open the
-successful run and download its PDF to share it yourself.
-
-## Set up recurring reports
-
-Start with a published report. The local app handles scheduling while it is running.
-
-1. Open **Inputs** and create a collection with an explicit CSV/XLSX format and
-   required columns. XLSX policies also need an exact worksheet/header selection.
-2. Upload a matching file, wait for validation, and choose **Add validated file to
-   collection**. Enrollment requires this separate action after upload.
-3. Open **Schedules**, choose the workflow's exact published revision and the
-   compatible collection, then set an interval or daily/weekly/monthly recurrence
-   and an IANA timezone. Review **Preview next occurrences** and save the schedule.
-4. Review its activation scope and explicitly choose **Activate reviewed schedule**.
-   Saving the schedule alone does not activate it.
-5. Add a fresh eligible file for each occurrence. Inspect schedule history and
-   attention messages; pause it when needed.
-
-A successful source parse consumes its file even if a later calculation fails.
-Empty queues and overlapping runs do not reuse the last file. Editing/publishing
-a workflow does not redirect an existing schedule to the new revision. Archiving
-pauses all its schedules and JSON triggers; restoring leaves them paused. Scheduled reports do not
-automatically email their output.
 
 ## Start from a webhook or JSON timer
 

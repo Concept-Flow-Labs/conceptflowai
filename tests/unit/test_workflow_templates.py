@@ -10,7 +10,6 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
-from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.workflows import templates
 from conceptflowai.workflows.documents import (
     InstalledImplementation,
@@ -29,7 +28,13 @@ TOTALS = UUID("4e9e88f0-62d2-5d39-9260-fc675b31d31c")
 
 @pytest.fixture
 def implementations() -> dict[tuple[str, str], InstalledImplementation]:
-    return installed_kernel().installed_implementations()
+    return {
+        key: InstalledImplementation(
+            "1" * 64,
+            {"template:sales_digest_v1": "2" * 64} if key[0] == "report.render_pdf" else {},
+        )
+        for key in node_manifests()
+    }
 
 
 @pytest.fixture

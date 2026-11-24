@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 
-from conceptflowai.config import PlanningWorkerSettings
+from conceptflowai.config import PlanningWorkerSettings, Settings
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.domain import PlanningCompileError, model_output_schema, result_hash
 from conceptflowai.planning.functions import (
@@ -28,20 +28,35 @@ from conceptflowai.planning.functions import (
     SCHEMA_INFERENCE_VERSION,
     compile_function_candidate,
     function_prompt_hash,
+    function_request,
     function_version,
     partial_function_source,
 )
-from conceptflowai.planning.prompts import request_for
 from conceptflowai.planning.provider_types import ModelReply, Usage
-from conceptflowai.planning.repository import PlanningClaim, PlanningJobRecord, PlanningJobs
-from conceptflowai.planning.service import ClarificationRequest, PlanningServiceError
+from conceptflowai.planning.repository import (
+    PlanningClaim,
+    PlanningJobRecord,
+    PlanningJobs,
+    PlanningRepository,
+    PlanningSubmission,
+)
+from conceptflowai.planning.service import (
+    ClarificationRequest,
+    PlanningRequest,
+    PlanningService,
+    PlanningServiceError,
+)
 from conceptflowai.planning.worker import PlanningWorker
-from conceptflowai.workflows.documents import admit_draft, canonical_hash, publication_issues
+from conceptflowai.workflows.documents import (
+    admit_draft,
+    canonical_hash,
+    empty_definition,
+    publication_issues,
+)
+from conceptflowai.workflows.repository import WorkflowRepository
 from conceptflowai.workflows.validation import workflow_definition_hash
 from tests.unit.test_connector_workflow import definition as connector_definition
-from tests.unit.test_filter_planning import envelope
-from tests.unit.test_planning_domain import definition
-from tests.unit.test_planning_xlsx_service import draft, harness, request, submit
+from tests.unit.test_planning_configuration import planning_configuration, synthetic_policy
 
 IMAGE = "sha256:" + "a" * 64
 SOURCE = "def main(**kwargs):\n    return kwargs['x'] + 1\n"
@@ -58,15 +73,51 @@ GENERATED_CONFIG = {"source": SOURCE, "input_schema": SCHEMA, "output_schema": {
 CANDIDATE = {**GENERATED_CONFIG, "label": LABEL}
 
 
+def envelope(candidate: Any, *, mode: str = "create", token: str | None = None) -> dict[str, Any]:
+    return {
+        "response_schema_version": "1.0",
+        "kind": "proposal",
+        "summary": "Update the selected Action.",
+        "questions": [],
+        "blockers": [],
+        "assumptions": ["Manual review before application."],
+        "capabilities_needed": ["model.permission.is.not.authority"],
+        "proposed_change": {
+            "mode": mode,
+            "payload_json": json.dumps(candidate),
+            "draft_edit_token": token,
+        },
+    }
+
+
+def submit(state: Any, value: PlanningRequest | None = None) -> PlanningSubmission:
+    state.service.accept(state.user_id, state.workspace_id, value or state.value, "synthetic-key")
+    return cast(PlanningSubmission, state.repository.accept.call_args.args[4])
+
+
 def state_with_function() -> Any:
-    state: Any = harness()
+    configuration = planning_configuration(planning_providers=(synthetic_policy(),))
+    repository = MagicMock(spec=PlanningRepository)
+    repository.replay.return_value = None
+    workflows = MagicMock(spec=WorkflowRepository)
+    settings = SimpleNamespace(
+        **configuration.model_dump(),
+        provider_policies=configuration.provider_policies,
+    )
+    state = SimpleNamespace(
+        service=PlanningService(cast(Settings, settings), repository, workflows, {}),
+        repository=repository,
+        workflows=workflows,
+        user_id=uuid4(),
+        workspace_id=uuid4(),
+    )
     state.service.settings.python_nodes_enabled = True
     state.service.settings.sandbox_image_digest = IMAGE
     state.service.implementations = installed_kernel(
         python_image_digest=IMAGE
     ).installed_implementations()
-    state.workflow_id, state.token, _ = draft(state, xlsx=False)
-    graph = definition()
+    state.workflow_id, state.token = uuid4(), str(uuid4())
+    graph = empty_definition(state.workflow_id, "Synthetic workflow", "")
     graph["description"] = "PRIVATE_SURROUNDING_DESCRIPTION"
     graph["input_schema"] = {
         "type": "object",
@@ -93,9 +144,14 @@ def state_with_function() -> Any:
     graph["outputs"] = {"result": {"source": "node", "node_id": "code", "pointer": "/value"}}
     graph["ui"] = {"positions": {"code": {"x": 23, "y": 42}}}
     state.current = admit_draft(graph, state.workflow_id)
-    state.workflows.get.return_value[1].definition = state.current
-    state.value = request(
-        state,
+    state.workflows.get.return_value = (
+        SimpleNamespace(workspace_id=state.workspace_id),
+        SimpleNamespace(definition=state.current, draft_edit_token=state.token),
+    )
+    state.value = PlanningRequest(
+        provider="openai",
+        model="exact-synthetic-model",
+        allow_external_processing=True,
         purpose="python_function",
         node_id="code",
         workflow_id=state.workflow_id,
@@ -172,7 +228,9 @@ def test_generation_wire_contains_only_approved_description_schemas_and_token() 
             "answers": {"behavior": "Increment once"},
         }
     ]
-    outgoing = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    outgoing = function_request(
+        payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10
+    )
     packet = json.loads(outgoing.messages[0].content)
     assert set(packet) == {
         "description",
@@ -188,7 +246,6 @@ def test_generation_wire_contains_only_approved_description_schemas_and_token() 
     assert packet["connections"] == {"input": SCHEMA, "outputs": [], "workflow_input": False}
     assert "PRIVATE_" not in str(outgoing)
     assert "node_id" not in packet and "definition" not in packet
-    state.artifacts.get.assert_not_called()
     submission = state.repository.accept.call_args.args[4]
     assert submission.prompt_version == FUNCTION_PROMPT_VERSION
     assert submission.prompt_hash == function_prompt_hash()
@@ -222,7 +279,7 @@ def review_state() -> Any:
 def test_review_only_sends_submitted_code_and_declared_schemas() -> None:
     state = review_state()
     submission = submit(state, state.value)
-    outgoing = request_for(
+    outgoing = function_request(
         submission.input_payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10
     )
     assert json.loads(outgoing.messages[0].content) == {
@@ -239,7 +296,6 @@ def test_review_only_sends_submitted_code_and_declared_schemas() -> None:
     assert submission.consent_scope["function_description_and_schemas"] is False
     assert submission.consent_scope["prompt"] is False
     assert submission.consent_scope["current_draft"] is False
-    state.artifacts.get.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -406,7 +462,6 @@ def test_generation_rejects_wrong_scope_before_file_capture_or_budget(
     value = state.value.model_copy(update=change)
     with pytest.raises(PlanningServiceError):
         submit(state, value)
-    state.artifacts.get.assert_not_called()
     state.repository.accept.assert_not_called()
 
 
@@ -458,16 +513,6 @@ def test_action_can_report_an_unsupported_capability_without_questions() -> None
     result = compile_function_candidate(json.dumps(candidate), payload)
     assert result.kind == "unsupported" and not result.questions
     assert result.blockers == candidate["blockers"]
-
-
-def test_report_planning_rejects_private_code_before_context_or_budget() -> None:
-    state = state_with_function()
-    value = state.value.model_copy(update={"purpose": "workflow", "node_id": None})
-    with pytest.raises(PlanningServiceError) as failure:
-        submit(state, value)
-    assert failure.value.code == "PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED"
-    state.repository.accept.assert_not_called()
-    state.artifacts.get.assert_not_called()
 
 
 def test_partial_source_decodes_only_the_nested_python_string() -> None:
@@ -688,28 +733,6 @@ def test_worker_repairs_invalid_function_proposal(failure: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "checkpoint", [None, {"repairs": [{"candidate": "PRIVATE_REPAIR", "issues": []}]}]
-)
-def test_report_worker_blocks_private_code_before_policy_or_repairs(checkpoint: Any) -> None:
-    state = state_with_function()
-    payload = {"context": {"definition": state.current}}
-    jobs = MagicMock(spec=PlanningJobs)
-    job = cast(PlanningJobRecord, SimpleNamespace(id=uuid4()))
-    claim = PlanningClaim(job, uuid4(), uuid4(), 1, payload, checkpoint)
-    jobs.claim.return_value = claim
-    factory = MagicMock(side_effect=AssertionError("Must not create provider"))
-    worker = PlanningWorker(
-        cast(PlanningWorkerSettings, SimpleNamespace(planning_lease_seconds=90)),
-        jobs,
-        provider_factory=factory,
-    )
-    assert worker.once()
-    assert jobs.fail.call_args.args[2] == "PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED"
-    factory.assert_not_called()
-    jobs.mark_dispatched.assert_not_called()
-
-
-@pytest.mark.parametrize(
     "field", [None, "prompt_hash", "input_hash", "context_hash", "catalog_hash"]
 )
 def test_function_clarification_keeps_purpose_and_exact_captured_schema_pins(
@@ -740,7 +763,7 @@ def test_function_clarification_keeps_purpose_and_exact_captured_schema_pins(
         state.service.clarify(state.user_id, state.job_id, value, "followup")
         submission = state.repository.accept.call_args.args[4]
         assert submission.prompt_version == CONNECTED_FUNCTION_VERSION
-        outgoing = request_for(
+        outgoing = function_request(
             submission.input_payload,
             model=state.job.model,
             max_output_tokens=1000,
@@ -820,26 +843,6 @@ def test_worker_reports_unknown_action_prompt_before_contacting_a_provider() -> 
     jobs.mark_dispatched.assert_not_called()
 
 
-def test_report_submission_boundary_rejects_private_code_before_wire_construction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    state = state_with_function()
-    submission = submit(state, state.value)
-    payload = copy.deepcopy(submission.input_payload)
-    payload.pop("purpose")
-    from conceptflowai.planning import service as service_module
-
-    build = MagicMock(side_effect=AssertionError("No report provider packet may be built"))
-    monkeypatch.setattr(service_module, "request_for", build)
-    provider, model = state.service.provider("openai", "exact-synthetic-model")
-    with pytest.raises(PlanningServiceError) as failure:
-        state.service._submit(
-            state.user_id, state.workspace_id, "blocked", {}, provider, model, payload, None
-        )
-    assert failure.value.code == "PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED"
-    build.assert_not_called()
-
-
 @pytest.mark.parametrize("unfinished_connector", [False, True])
 def test_inferred_entry_fields_populate_a_blank_manual_run_form(
     unfinished_connector: bool,
@@ -890,7 +893,7 @@ def test_preexisting_schema_inference_job_keeps_its_provider_packet() -> None:
     del payload["function_prompt_version"]
     del payload["connections"]
     assert function_version(payload) == SCHEMA_INFERENCE_VERSION
-    wire = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    wire = function_request(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
     assert "connections" not in json.loads(wire.messages[0].content)
     result = compile_function_candidate(
         json.dumps(envelope(GENERATED_CONFIG, mode="patch", token=state.token)), payload
@@ -914,7 +917,9 @@ def test_generation_enforces_both_sides_of_a_connection(incompatible: str | None
     state.current["nodes"].append(connector)
     state.current["edges"].append({"from": "code", "to": "request", "port": "success"})
     payload = submit(state, state.value).input_payload
-    packet = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    packet = function_request(
+        payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10
+    )
     expected = connector["config"]["input_schema"]
     assert json.loads(packet.messages[0].content)["connections"] == {
         "input": SCHEMA,
@@ -944,7 +949,7 @@ def test_guided_requirements_asks_questions_and_confirms_without_code() -> None:
     state.value = state.value.model_copy(update={"purpose": "python_requirements"})
     payload = submit(state, state.value).input_payload
     assert function_version(payload) == REQUIREMENTS_PROMPT_VERSION
-    wire = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    wire = function_request(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
     assert "Technical Manager" in wire.instructions
     assert json.loads(wire.messages[0].content) == {
         "description": state.value.prompt,
@@ -1014,7 +1019,9 @@ def test_later_action_uses_the_upstream_output_when_generating_code(version: str
     upstream = connect_upstream(state, SCHEMA)
     state.value = state.value.model_copy(update={"purpose": "python_requirements"})
     requirements = submit(state, state.value).input_payload
-    wire = request_for(requirements, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    wire = function_request(
+        requirements, model="synthetic", max_output_tokens=1000, timeout_seconds=10
+    )
     assert json.loads(wire.messages[0].content)["receives_previous_step_output"] is True
     assert "input_schema" not in wire.messages[0].content
     state.value = state.value.model_copy(update={"purpose": "guided_python_function"})
@@ -1023,7 +1030,7 @@ def test_later_action_uses_the_upstream_output_when_generating_code(version: str
     result = compile_function_candidate(
         json.dumps(envelope(CANDIDATE, mode="patch", token=state.token)), payload
     )
-    wire = request_for(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+    wire = function_request(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
     packet = json.loads(wire.messages[0].content)
     assert packet["connections"]["input"] == upstream["config"]["output_schema"]
     assert "output_schema" not in packet
@@ -1047,7 +1054,7 @@ def test_guided_generation_repairs_only_bijective_field_renames() -> None:
         "properties": {"customer_id": {"type": "integer"}},
         "required": ["customer_id"],
     }
-    candidate = {
+    candidate: dict[str, Any] = {
         **CANDIDATE,
         "source": "def main(x):\n    return {'customerId': x}\n",
         "output_schema": {

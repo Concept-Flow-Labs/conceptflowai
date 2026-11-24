@@ -185,7 +185,8 @@ class Settings(
     redis_url: SecretStr
     dependency_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
     artifacts_enabled: bool = False
-    report_nodes_enabled: bool = False
+    # Accept the obsolete environment key so existing local env files can load.
+    report_nodes_enabled: bool = Field(default=False, exclude=True)
     python_nodes_enabled: bool = False
     connectors_enabled: bool = False
     connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -222,18 +223,10 @@ class Settings(
             raise ValueError("Connectors require the reviewed connector broker digest")
         if self.connectors_enabled and not self.connector_socket_path:
             raise ValueError("Connectors require the separate credential broker socket")
-        if self.connections_enabled and not (self.artifacts_enabled and self.schedules_enabled):
-            raise ValueError(
-                "Connection imports require private artifacts and fresh-input collections"
-            )
-        if self.schedules_enabled and not (
-            self.report_nodes_enabled
-            or (
-                (self.python_nodes_enabled or self.connectors_enabled or self.ai_node_model)
-                and self.json_triggers_enabled
-            )
-        ):
-            raise ValueError("Schedules require an installed report or Python/JSON trigger profile")
+        if self.connections_enabled and not self.artifacts_enabled:
+            raise ValueError("Connection imports require private artifacts")
+        if self.schedules_enabled and not (self.json_triggers_enabled):
+            raise ValueError("Schedules require JSON triggers")
         if self.python_nodes_enabled and not (
             self.sandbox_socket_path and self.sandbox_image_digest
         ):
@@ -242,8 +235,6 @@ class Settings(
             self.python_nodes_enabled or self.connectors_enabled
         ):
             raise ValueError("JSON triggers require a Python or connector JSON execution profile")
-        if self.report_nodes_enabled and not self.artifacts_enabled:
-            raise ValueError("Report nodes require private artifacts")
         if self.artifacts_enabled:
             self.require_object_store()
         PostgresDsn(self.database_url.get_secret_value())
@@ -312,7 +303,8 @@ class RuntimeWorkerSettings(ArtifactConfiguration, AiNodeConfiguration):
     ai_node_api_key: SecretStr | None = Field(default=None, repr=False)
     planning_external_processing_allowed: bool = True
     planning_external_workspace_denylist: tuple[UUID, ...] = ()
-    report_nodes_enabled: bool = False
+    # Accept the obsolete environment key so existing local env files can load.
+    report_nodes_enabled: bool = Field(default=False, exclude=True)
     python_nodes_enabled: bool = False
     connectors_enabled: bool = False
     connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -353,8 +345,6 @@ class RuntimeWorkerSettings(ArtifactConfiguration, AiNodeConfiguration):
             self.sandbox_socket_path and self.sandbox_image_digest
         ):
             raise ValueError("Python functions require a pinned image and isolated broker socket")
-        if self.report_nodes_enabled:
-            self.require_object_store()
         PostgresDsn(self.runtime_database_url.get_secret_value())
         if urlsplit(self.runtime_database_url.get_secret_value()).scheme not in {
             "postgres",
@@ -383,7 +373,8 @@ class SchedulerWorkerSettings(SchedulingConfiguration, AiNodeConfiguration):
         "python-function-v1"
     )
     sandbox_image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
-    report_nodes_enabled: bool = False
+    # Accept the obsolete environment key so existing local env files can load.
+    report_nodes_enabled: bool = Field(default=False, exclude=True)
     scheduler_poll_seconds: float = Field(default=1, ge=0.1, le=10)
     scheduler_batch_size: int = Field(default=20, ge=1, le=100)
     runtime_max_active_runs: int = Field(default=10, ge=1, le=10)
@@ -402,14 +393,8 @@ class SchedulerWorkerSettings(SchedulingConfiguration, AiNodeConfiguration):
             "postgresql+psycopg",
         }:
             raise ValueError("Use the PostgreSQL psycopg driver for the scheduler")
-        if self.schedules_enabled and not (
-            self.report_nodes_enabled
-            or (
-                (self.python_nodes_enabled or self.connectors_enabled or self.ai_node_model)
-                and self.json_triggers_enabled
-            )
-        ):
-            raise ValueError("Schedules require an installed report or Python/JSON trigger profile")
+        if self.schedules_enabled and not (self.json_triggers_enabled):
+            raise ValueError("Schedules require JSON triggers")
         if self.python_nodes_enabled and not self.sandbox_image_digest:
             raise ValueError("Configure the same reviewed Python image pin as the API and runtime")
         return self
@@ -492,7 +477,8 @@ class PlanningWorkerSettings(PlanningConfiguration):
         frozen=True,
     )
     planning_database_url: SecretStr
-    report_nodes_enabled: bool = True
+    # Accept the obsolete environment key so existing local env files can load.
+    report_nodes_enabled: bool = Field(default=False, exclude=True)
     python_nodes_enabled: bool = False
     connectors_enabled: bool = False
     connector_broker_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")

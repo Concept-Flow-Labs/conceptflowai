@@ -142,9 +142,8 @@ def test_runtime_workspace_quota_is_bounded(value: int) -> None:
         configuration(runtime_max_active_runs=value)
 
 
-def test_report_nodes_require_private_artifacts() -> None:
-    with pytest.raises(ValidationError):
-        configuration(report_nodes_enabled=True)
+def test_legacy_report_setting_does_not_require_private_artifacts() -> None:
+    assert not configuration(report_nodes_enabled=True).artifacts_enabled
 
 
 @pytest.mark.parametrize("value", [0, 104_857_601])

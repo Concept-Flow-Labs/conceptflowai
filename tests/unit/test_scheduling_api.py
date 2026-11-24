@@ -108,7 +108,9 @@ def test_disabled_admission_cannot_be_enabled_by_client_payload() -> None:
         response = client.post(
             path, json={"name": "Daily inputs"}, headers=headers(**{"Idempotency-Key": "fixture"})
         )
-        assert response.status_code == 503 and response.json()["code"] == "SCHEDULES_DISABLED"
+        assert (
+            response.status_code == 503 and response.json()["code"] == "INPUT_COLLECTIONS_DISABLED"
+        )
         rejected = client.post(
             path,
             json={"name": "Daily inputs", "schedules_enabled": True},

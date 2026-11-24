@@ -140,7 +140,7 @@ def test_ai_node_runs_in_draft_preview_and_after_publication(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     model = "gpt-test-2026-01-15"
-    kernel = installed_kernel(include_reports=False, ai_node_model=model)
+    kernel = installed_kernel(ai_node_model=model)
     document = ai_definition()
     sent: list[ModelRequest] = []
 
@@ -223,7 +223,7 @@ def test_conditional_node_runs_only_the_selected_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     model = "gpt-test-2026-01-15"
-    kernel = installed_kernel(include_reports=False, ai_node_model=model)
+    kernel = installed_kernel(ai_node_model=model)
     fixture = Path(__file__).parents[2] / "packages/workflow-schema/fixtures/conditional.valid.json"
     document = json.loads(fixture.read_text())
     sent: list[str] = []

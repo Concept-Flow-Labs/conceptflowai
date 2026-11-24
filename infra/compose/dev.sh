@@ -66,7 +66,7 @@ case "$action" in
 esac
 
 case "$action" in
-    up|up-python|logs|ps|restart)
+    up-python|logs|ps|restart)
         # The rendered API configuration contains only the public marker.
         config=$(compose config --format json)
         if printf '%s\n' "$config" | grep -Eq '"OPENAI_API_KEY"[[:space:]]*:[[:space:]]*"worker-only"' &&

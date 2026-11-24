@@ -16,11 +16,7 @@ from conceptflowai.db import RuntimeRoleError, create_database_engine
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.configuration import ModelPolicy, ProviderPolicy
 from conceptflowai.planning.domain import (
-    PROMPT_VERSION,
     PlanningCompileError,
-    PlanningContext,
-    captured_request_texts,
-    compile_candidate,
     model_output_schema,
 )
 from conceptflowai.planning.environment import API_CREDENTIAL_MARKER
@@ -31,17 +27,17 @@ from conceptflowai.planning.functions import (
     captured_function,
     compile_function_candidate,
     function_prompt_hash,
+    function_request,
     function_version,
-    has_private_nodes,
     is_function_job,
     partial_function_source,
 )
-from conceptflowai.planning.prompts import catalog_snapshot, prompt_hash, request_for
+from conceptflowai.planning.prompts import catalog_snapshot
 from conceptflowai.planning.provider_types import PlanningProvider, ProviderError, Usage
 from conceptflowai.planning.providers import HttpPlanningProvider
 from conceptflowai.planning.repository import PlanningClaim, PlanningJobs, PlanningUsage
 from conceptflowai.planning.service import policy_hash
-from conceptflowai.workflows.documents import canonical_hash, has_table_filter
+from conceptflowai.workflows.documents import canonical_hash
 
 ProviderFactory = Callable[[ProviderPolicy], PlanningProvider]
 
@@ -124,7 +120,6 @@ class PlanningWorker:
             python_image_digest=getattr(settings, "sandbox_image_digest", None)
             if getattr(settings, "python_nodes_enabled", False)
             else None,
-            include_reports=getattr(settings, "report_nodes_enabled", True),
             python_policy_version=getattr(settings, "sandbox_policy_version", "python-function-v1"),
             connector_broker_digest=getattr(settings, "connector_broker_digest", None)
             if getattr(settings, "connectors_enabled", False)
@@ -152,41 +147,34 @@ class PlanningWorker:
         model: ModelPolicy | None = None
         try:
             payload = claim.input_payload
-            function_job = is_function_job(payload)
-            if not function_job and has_private_nodes(payload["context"]["definition"]):
-                raise PlanningCompileError("PLANNING_PRIVATE_CODE_CONTEXT_UNSUPPORTED")
-            if not function_job and has_table_filter(payload["context"]["definition"]):
-                raise PlanningCompileError("PLANNING_FILTER_CONTEXT_UNSUPPORTED")
-            if function_job:
-                if (
-                    not self.settings.python_nodes_enabled
-                    or ("python.function", "1.0.0") not in self.implementations
-                ):
-                    raise PlanningCompileError("PYTHON_GENERATION_CONTEXT_INVALID")
-                captured_function(payload)
+            if not is_function_job(payload):
+                raise PlanningCompileError("REPORT_PLANNING_RETIRED")
+            if (
+                not self.settings.python_nodes_enabled
+                or ("python.function", "1.0.0") not in self.implementations
+            ):
+                raise PlanningCompileError("PYTHON_GENERATION_CONTEXT_INVALID")
+            captured_function(payload)
             provider_policy, model = self._policy(claim)
             if (
                 provider_policy.external_processing
                 and claim.job.workspace_id in self.settings.planning_external_workspace_denylist
             ):
                 raise PlanningCompileError("PLANNING_EXTERNAL_PROCESSING_DISABLED")
-            version = function_version(payload) if function_job else PROMPT_VERSION
+            version = function_version(payload)
             if (
                 claim.job.prompt_version != version
-                or claim.job.prompt_hash
-                != (function_prompt_hash(version) if function_job else prompt_hash())
+                or claim.job.prompt_hash != function_prompt_hash(version)
                 or claim.job.schema_hash != canonical_hash(model_output_schema())
                 or claim.job.catalog_hash != catalog_snapshot(self.implementations)["registry_hash"]
                 or claim.job.context_hash != canonical_hash(payload["context"])
-                or function_job
-                and (
+                or (
                     claim.job.input_hash != canonical_hash(payload)
                     or payload["catalog"] != catalog_snapshot(self.implementations)
                     or claim.job.workflow_id != UUID(payload["context"]["workflow_id"])
                     or claim.job.expected_draft_edit_token != payload["context"]["draft_edit_token"]
                 )
-                or function_job
-                and version in FUNCTION_REVIEW_VERSIONS
+                or version in FUNCTION_REVIEW_VERSIONS
                 and (
                     claim.job.consent_scope.get("function_source_and_schemas") is not True
                     or provider_policy.external_processing
@@ -194,19 +182,9 @@ class PlanningWorker:
                 )
             ):
                 raise PlanningCompileError("PLANNING_CONTEXT_CHANGED")
-            context_data = payload["context"]
-            context = PlanningContext(
-                claim.job.workflow_id,
-                context_data["definition"],
-                context_data["draft_edit_token"],
-                tuple(context_data["columns"]),
-                source_format=context_data.get("source_format", "csv"),
-                sheet_name=context_data.get("sheet_name"),
-                header_row=context_data.get("header_row", 1),
-            )
             checkpoint = claim.checkpoint or {}
             repairs = tuple(checkpoint.get("repairs", []))
-            request = request_for(
+            request = function_request(
                 payload,
                 model=model.id,
                 max_output_tokens=self.settings.planning_max_output_tokens,
@@ -236,8 +214,7 @@ class PlanningWorker:
                 return True
             # Guided Actions display the validated result after generation.
             if (
-                function_job
-                and version != REQUIREMENTS_PROMPT_VERSION
+                version != REQUIREMENTS_PROMPT_VERSION
                 and version not in BATCH_GUIDED_FUNCTION_VERSIONS
                 and provider.capabilities.native_streaming
             ):
@@ -264,16 +241,7 @@ class PlanningWorker:
                 reply.usage, model, request_id=reply.request_id, resolved_model=reply.model
             )
             try:
-                result = (
-                    compile_function_candidate(reply.text, payload)
-                    if function_job
-                    else compile_candidate(
-                        reply.text,
-                        context,
-                        self.implementations,
-                        request_texts=captured_request_texts(payload),
-                    )
-                )
+                result = compile_function_candidate(reply.text, payload)
             except PlanningCompileError as error:
                 issues = [
                     {"code": issue.code, "path": issue.path} for issue in error.issues[:20]

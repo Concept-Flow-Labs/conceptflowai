@@ -78,7 +78,7 @@ def settings(**changes: Any) -> RuntimeWorkerSettings:
 
 def test_typed_function_publishes_without_any_file_input() -> None:
     document = definition()
-    kernel = installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    kernel = installed_kernel(python_image_digest=IMAGE)
     assert validate_workflow(document).valid
     assert publication_issues(document, kernel.installed_implementations()).valid
     snapshot = publication_snapshot(document, 1, kernel.installed_implementations())
@@ -94,7 +94,7 @@ def test_typed_function_publishes_without_any_file_input() -> None:
 def test_source_changes_invalidate_explicit_review() -> None:
     document = definition()
     document["nodes"][0]["config"]["source"] += "\n# edited\n"
-    kernel = installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    kernel = installed_kernel(python_image_digest=IMAGE)
     assert "PYTHON_REVIEW_REQUIRED" in {
         issue.code
         for issue in publication_issues(document, kernel.installed_implementations()).issues
@@ -114,7 +114,7 @@ def test_invalid_source_is_reported_before_publication(source: str) -> None:
 
 def test_user_input_schema_is_authoritative_at_runtime() -> None:
     document = definition()
-    kernel = installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    kernel = installed_kernel(python_image_digest=IMAGE)
     assert kernel.resolve_node_inputs(document, "transform", {"value": 4}, {}, uuid4()) == {
         "value": {"value": 4}
     }
@@ -124,7 +124,7 @@ def test_user_input_schema_is_authoritative_at_runtime() -> None:
 
 
 def test_changed_input_output_schema_invalidates_a_publication() -> None:
-    kernel = installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    kernel = installed_kernel(python_image_digest=IMAGE)
     snapshot = publication_snapshot(definition(), 1, kernel.installed_implementations())
     edited = copy.deepcopy(snapshot.definition)
     edited["nodes"][0]["config"]["output_schema"]["properties"]["result"]["minimum"] = 1
@@ -135,9 +135,9 @@ def test_changed_input_output_schema_invalidates_a_publication() -> None:
 
 
 def test_operator_image_identity_is_pinned() -> None:
-    kernel = installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    kernel = installed_kernel(python_image_digest=IMAGE)
     snapshot = publication_snapshot(definition(), 1, kernel.installed_implementations())
-    replacement = installed_kernel(python_image_digest="sha256:" + "2" * 64, include_reports=False)
+    replacement = installed_kernel(python_image_digest="sha256:" + "2" * 64)
     with pytest.raises(KernelError):
         replacement.verify_snapshot(
             snapshot.definition,
@@ -154,7 +154,7 @@ def test_function_dispatch_uses_only_isolated_client(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr("conceptflowai.runtime.functions.SandboxClient", factory)
     trusted = Mock()
     executor = FunctionExecutor(settings(), trusted)
-    kernel = installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    kernel = installed_kernel(python_image_digest=IMAGE)
     output = executor.run(
         kernel,
         definition(),
@@ -179,7 +179,7 @@ def test_untrusted_output_must_satisfy_declared_schema_before_commit(
     client.execute.return_value = output
     monkeypatch.setattr("conceptflowai.runtime.functions.SandboxClient", Mock(return_value=client))
     executor = FunctionExecutor(settings(), Mock())
-    kernel = installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    kernel = installed_kernel(python_image_digest=IMAGE)
     with pytest.raises(KernelError) as error:
         executor.run(
             kernel,
@@ -200,7 +200,7 @@ def test_unapproved_code_never_reaches_runner(monkeypatch: pytest.MonkeyPatch) -
     document["nodes"][0]["config"]["approved_source_hash"] = ""
     with pytest.raises(KernelError) as error:
         FunctionExecutor(settings(), Mock()).run(
-            installed_kernel(python_image_digest=IMAGE, include_reports=False),
+            installed_kernel(python_image_digest=IMAGE),
             document,
             "transform",
             {"value": {"value": 1}},

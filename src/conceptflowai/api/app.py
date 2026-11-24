@@ -197,14 +197,12 @@ def create_app(
     ai_node_model = (
         configuration.ai_node_model if configuration.planning_external_processing_allowed else None
     )
+    execution_enabled = bool(
+        configuration.python_nodes_enabled or configuration.connectors_enabled or ai_node_model
+    )
     if runtime_kernel is not None:
         kernel = runtime_kernel
-    elif (
-        configuration.report_nodes_enabled
-        or configuration.python_nodes_enabled
-        or configuration.connectors_enabled
-        or ai_node_model is not None
-    ):
+    elif execution_enabled:
         from conceptflowai.nodes.registry import installed_kernel
 
         kernel = installed_kernel(
@@ -212,7 +210,6 @@ def create_app(
             python_image_digest=configuration.sandbox_image_digest
             if configuration.python_nodes_enabled
             else None,
-            include_reports=configuration.report_nodes_enabled,
             ai_node_model=ai_node_model,
             python_policy_version=configuration.sandbox_policy_version,
             connector_broker_digest=configuration.connector_broker_digest
@@ -512,7 +509,6 @@ def create_app(
                 configuration,
                 PlanningRepository(database),
                 WorkflowRepository(database),
-                ArtifactRepository(database),
                 implementations,
             ),
             SessionSecurity(configuration, auth_store),
@@ -710,6 +706,8 @@ def create_app(
                 "The workspace has reached its active run limit.",
                 retryable=True,
             )
+        elif isinstance(error, KernelError) and error.code == "WORKFLOW_NODE_RETIRED":
+            result = APIError(410, error.code, "This workflow uses retired file report steps.")
         elif isinstance(error, KernelError):
             result = APIError(
                 422, error.code, "The pinned workflow or inputs cannot execute safely."
@@ -849,28 +847,25 @@ def create_app(
             executable_node_types=sorted({key[0] for key in kernel.installed_implementations()}),
             expression_operators=[],
             model_providers=[provider.id for provider in configuration.provider_policies()]
-            if configuration.report_nodes_enabled or configuration.python_nodes_enabled
+            if configuration.python_nodes_enabled or ai_node_model is not None
             else [],
             features=Features(
                 identity=provider is not None,
                 artifacts=configuration.artifacts_enabled,
                 workflow_persistence=True,
-                execution=configuration.report_nodes_enabled
-                or configuration.python_nodes_enabled
-                or configuration.connectors_enabled,
+                execution=execution_enabled,
                 connectors=configuration.connectors_enabled,
                 custom_python=configuration.python_nodes_enabled,
                 json_triggers=configuration.json_triggers_enabled,
                 webhooks=configuration.json_triggers_enabled,
-                schedules=configuration.schedules_enabled
-                and (configuration.report_nodes_enabled or configuration.json_triggers_enabled),
+                schedules=configuration.schedules_enabled and configuration.json_triggers_enabled,
                 connections=configuration.connections_enabled,
                 workspace_deletion_requests=configuration.workspace_deletion_requests_enabled,
                 live_email=any(
                     policy.sender_verified for policy in configuration.delivery_policies()
                 ),
                 ai_planning=bool(configuration.provider_policies())
-                and (configuration.report_nodes_enabled or configuration.python_nodes_enabled),
+                and configuration.python_nodes_enabled,
             ),
             limits=Limits(**configuration.model_dump(include=set(Limits.model_fields))),
             artifact_media_types=[CSV_MEDIA_TYPE, XLSX_MEDIA_TYPE]

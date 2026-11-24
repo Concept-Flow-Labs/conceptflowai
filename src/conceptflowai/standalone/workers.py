@@ -345,20 +345,16 @@ def _artifact(profile: WorkerProfile, control: WorkerControl) -> None:
 
 def _runtime(profile: WorkerProfile, control: WorkerControl) -> None:
     from conceptflowai.config import RuntimeWorkerSettings
-    from conceptflowai.runtime.reporting import configured_runtime
+    from conceptflowai.runtime.configuration import configured_kernel
     from conceptflowai.runtime.repository import RuntimeJobs, verify_runtime_worker_role
     from conceptflowai.runtime.worker import RuntimeWorker
 
     settings = RuntimeWorkerSettings(_env_file=None, **profile.settings)
     engine = _engine(settings.runtime_database_url)
-    components = None
     try:
         verify_runtime_worker_role(engine)
-        components = configured_runtime(settings, engine)
         jobs = RuntimeJobs(engine)
-        worker = RuntimeWorker(
-            settings, jobs, components.kernel, artifact_io_factory=components.artifact_io_factory
-        )
+        worker = RuntimeWorker(settings, jobs, configured_kernel(settings))
         worker.executor = _StoppingExecutor(worker.executor, control.stopping)
         last_reconcile = 0.0
 
@@ -379,16 +375,13 @@ def _runtime(profile: WorkerProfile, control: WorkerControl) -> None:
         control.ready()
         _loop(control, tick, settings.runtime_poll_seconds)
     finally:
-        if components is not None:
-            components.close()
         engine.dispose()
 
 
 def _scheduler(profile: WorkerProfile, control: WorkerControl) -> None:
     from conceptflowai.config import SchedulerWorkerSettings
     from conceptflowai.nodes.registry import installed_kernel
-    from conceptflowai.scheduling.repository import SchedulerJobs, verify_scheduler_worker_role
-    from conceptflowai.scheduling.worker import SchedulerWorker
+    from conceptflowai.scheduling.repository import verify_scheduler_worker_role
     from conceptflowai.triggers.worker import process_due_json_triggers
 
     settings = SchedulerWorkerSettings(_env_file=None, **profile.settings)
@@ -403,16 +396,14 @@ def _scheduler(profile: WorkerProfile, control: WorkerControl) -> None:
             if settings.python_nodes_enabled
             else None,
             python_policy_version=settings.sandbox_policy_version,
-            include_reports=settings.report_nodes_enabled,
             ai_node_model=settings.ai_node_model,
             connector_broker_digest=settings.connector_broker_digest
             if settings.connectors_enabled
             else None,
         )
-        worker = SchedulerWorker(settings, SchedulerJobs(engine), kernel)
 
         def tick() -> int:
-            return worker.run_once() + process_due_json_triggers(settings, engine, kernel)
+            return process_due_json_triggers(settings, engine, kernel)
 
         control.ready()
         _loop(control, tick, settings.scheduler_poll_seconds)

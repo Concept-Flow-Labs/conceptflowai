@@ -6,7 +6,6 @@ import os
 import sys
 import tempfile
 import unittest
-from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,28 +22,6 @@ def module(name: str, filename: str):
 host = module("isolated_harness_host", "isolated_integration.py")
 runner = module("isolated_harness_runner", "runner.py")
 RUN_ID = "a" * 32
-
-
-def beta_evidence():
-    return {
-        "format": "conceptflowai-beta-workload-v1",
-        "status": "passed",
-        "tenants": 3,
-        "report_runs": 30,
-        "runtime_workers": 2,
-        "crud_operations": 100,
-        "csv_data_rows": 200,
-        "cross_actor_checks": 60,
-        "cross_actor_denials": 60,
-        "provider_calls": 0,
-        "availability_claim": False,
-        "elapsed_seconds": 100.5,
-        "peak_process_tree_rss_bytes": 1024,
-        "metrics": {
-            name: {"count": count, "p50": 1.0, "p95": 2.0, "max": 3.0, "errors": 0}
-            for name, count in (("crud_ms", 100), ("run_ms", 30), ("queue_age_ms", 30))
-        },
-    }
 
 
 class SafetyTests(unittest.TestCase):
@@ -64,56 +41,8 @@ class SafetyTests(unittest.TestCase):
                 RUN_ID, "browser"
             )  # IAM scope is not an integration test profile
 
-    def test_beta_export_accepts_only_observed_numeric_schema_and_complete_pass_counts(self):
-        document = beta_evidence()
-        self.assertEqual(host.validate_beta_evidence(document), document)
-        for mutate in (
-            lambda doc: doc.update(private_url="postgresql://private"),
-            lambda doc: doc.update(availability_claim=True),
-            lambda doc: doc.update(provider_calls=1),
-            lambda doc: doc.update(tenants=True),
-            lambda doc: doc.update(report_runs=29),
-            lambda doc: doc.update(status=[]),
-            lambda doc: doc.update(elapsed_seconds=float("nan")),
-            lambda doc: doc.update(elapsed_seconds=10**10000),
-            lambda doc: doc["metrics"]["crud_ms"].update(errors=1),
-            lambda doc: doc["metrics"]["run_ms"].update(p50=4),
-            lambda doc: doc["metrics"]["queue_age_ms"].update(max="secret"),
-        ):
-            bad = deepcopy(document)
-            mutate(bad)
-            with self.assertRaisesRegex(host.HarnessError, "^HARNESS_BETA_EVIDENCE_INVALID$"):
-                host.validate_beta_evidence(bad)
-        partial = deepcopy(document)
-        partial.update(
-            status="failed",
-            report_runs=0,
-            tenants=0,
-            crud_operations=0,
-            cross_actor_checks=0,
-            cross_actor_denials=0,
-        )
-        for value in partial["metrics"].values():
-            value.update(count=0, p50=0, p95=0, max=0)
-        self.assertEqual(host.validate_beta_evidence(partial)["status"], "failed")
-
-    def test_beta_evidence_is_validated_privately_before_bounded_canonical_export(self):
-        with tempfile.TemporaryDirectory() as directory:
-            private = Path(directory) / "private.json"
-            destination = Path(directory) / "public.json"
-            private.write_text(json.dumps(beta_evidence()))
-            self.assertEqual(host.export_beta_evidence(private, destination)["status"], "passed")
-            self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
-            destination.unlink()
-            for text in ('{"status":"passed","status":"failed"}', "x" * 65537):
-                private.write_text(text)
-                with self.assertRaises(host.HarnessError):
-                    host.export_beta_evidence(private, destination)
-                self.assertFalse(destination.exists())
-
     def test_database_profile_has_no_silo_or_iam_and_uses_a_fixed_test_file_allowlist(self):
         environment = host.fixture_environment(RUN_ID, "database")
-        self.assertEqual(environment["CFA_BETA_WORKLOAD"], "0")
         arguments = runner.test_arguments(environment)
         self.assertEqual(arguments[: len(runner.DATABASE_TEST_FILES)], runner.DATABASE_TEST_FILES)
         self.assertIn("tests/integration/test_generated_artifact_trigger.py", arguments)
@@ -182,27 +111,6 @@ class SafetyTests(unittest.TestCase):
                 ["postgres", "redis", "runner"],
             )
 
-    def test_beta_profile_requires_explicit_flag_and_runs_only_the_fixed_beta_file(self):
-        normal = host.fixture_environment(RUN_ID)
-        self.assertEqual(normal["CFA_BETA_WORKLOAD"], "0")
-        self.assertIn(
-            "--ignore=tests/integration/test_beta_workload.py", runner.test_arguments(normal)
-        )
-        beta = host.fixture_environment(RUN_ID, "beta")
-        self.assertEqual(beta["CFA_BETA_WORKLOAD"], "1")
-        self.assertEqual(runner.test_arguments(beta)[0], "tests/integration/test_beta_workload.py")
-        self.assertNotIn("tests/integration", runner.test_arguments(beta))
-        self.assertEqual(host.plan(RUN_ID, "beta")["profile"], "beta")
-        for environment in (
-            normal | {"CFA_BETA_WORKLOAD": "1"},
-            beta | {"CFA_BETA_WORKLOAD": "0"},
-            normal | {"CFA_ISOLATED_PROFILE": "arbitrary-path"},
-        ):
-            with self.assertRaises(runner.HarnessError):
-                runner.test_arguments(environment)
-        with self.assertRaises(host.HarnessError):
-            host.fixture_environment(RUN_ID, "arbitrary-path")
-
     def test_bootstrap_steps_use_only_loopback_and_keep_operations_opt_in(self):
         manual = host.bootstrap_steps()
         self.assertEqual(len(manual), 17)
@@ -213,28 +121,6 @@ class SafetyTests(unittest.TestCase):
         self.assertNotIn("OPERATIONS", text)
         self.assertIn('"$OBJECT_STORE_CONNECTION_SECRET_KEY"', text)
         self.assertEqual(len({step for step, _ in manual}), 17)
-
-    def test_beta_bootstrap_creates_only_the_three_used_identities(self):
-        normal = host.bootstrap_steps(operations=True)
-        self.assertEqual(len(normal), 20)
-        for operations in (False, True):
-            beta = host.bootstrap_steps(profile="beta", operations=operations)
-            expected = [
-                (step, command)
-                for step, command in normal
-                if not step.startswith(("source_", "operations_"))
-            ]
-            self.assertEqual(beta, expected)
-            self.assertEqual(len(beta), 14)
-            self.assertEqual(
-                [step for step, _ in beta if step.endswith("_user")],
-                ["api_user", "artifact_worker_user", "runtime_user"],
-            )
-            commands = " ".join(command for _, command in beta)
-            self.assertNotIn("connection-policy.json", commands)
-            self.assertNotIn("operations-policy.json", commands)
-            self.assertNotIn("OBJECT_STORE_CONNECTION", commands)
-            self.assertNotIn("OBJECT_STORE_OPERATIONS", commands)
 
     def test_bootstrap_rejects_arbitrary_profiles_before_docker_io(self):
         with (
@@ -254,7 +140,7 @@ class SafetyTests(unittest.TestCase):
             constructor.return_value.command.assert_not_called()
 
     def test_execution_passes_the_explicit_profile_to_iam_bootstrap(self):
-        for profile in ("normal", "beta"):
+        for profile in ("normal",):
             with (
                 self.subTest(profile=profile),
                 tempfile.TemporaryDirectory() as directory,

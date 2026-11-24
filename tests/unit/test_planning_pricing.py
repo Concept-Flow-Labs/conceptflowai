@@ -13,7 +13,7 @@ from conceptflowai.planning.worker import priced_usage
 from conceptflowai.workflows.documents import canonical_hash
 from tests.unit.test_planning_configuration import planning_configuration, synthetic_policy
 from tests.unit.test_planning_providers import envelope
-from tests.unit.test_planning_xlsx_service import harness, request
+from tests.unit.test_python_function_planning import state_with_function
 
 
 def model(**changes: Any) -> ModelPolicy:
@@ -155,10 +155,10 @@ def test_cache_write_ceiling_has_operator_price_bounds(rate: int) -> None:
     "field", ["cached_input_microusd_per_million", "cache_write_microusd_per_million"]
 )
 def test_service_reservation_checks_the_highest_cache_rate_before_admission(field: str) -> None:
-    state = harness()
+    state = state_with_function()
     policy = synthetic_policy(models=(model(**{field: 2_000_000}),))
-    state.service.settings.provider_policies = lambda: (policy,)  # type: ignore[method-assign]
+    state.service.settings.provider_policies = lambda: (policy,)
     with pytest.raises(PlanningServiceError) as caught:
-        state.service.accept(state.user_id, state.workspace_id, request(state), "price-test")
+        state.service.accept(state.user_id, state.workspace_id, state.value, "price-test")
     assert caught.value.code == "PLANNING_PRICE_LIMIT_INVALID"
     state.repository.accept.assert_not_called()

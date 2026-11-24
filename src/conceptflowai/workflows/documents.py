@@ -30,6 +30,7 @@ from conceptflowai.workflows.validation import (
     ValidationResult,
     _input_schema_issues,
     node_manifests,
+    retired_report_issues,
     validate_workflow,
     workflow_definition_hash,
     workflow_schema,
@@ -871,9 +872,9 @@ def export_package(definition: JsonObject) -> JsonObject:
         "definition": portable,
         "compatibility": {
             "profile": (
-                "structured_workflow_contract_v1"
-                if linear_execution_issues(document)
-                else "linear_report_contract_v1"
+                "linear_report_contract_v1"
+                if retired_report_issues(document) and not linear_execution_issues(document)
+                else "structured_workflow_contract_v1"
             ),
             "node_dependencies": dependencies,
             "required_connection_aliases": sorted(document["connection_bindings"]),

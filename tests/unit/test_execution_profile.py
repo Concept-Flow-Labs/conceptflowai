@@ -125,7 +125,7 @@ def test_terminal_branch_checks_workflow_input_and_requires_both_routes() -> Non
 
     conditional = json.loads(FIXTURE.with_name("conditional.valid.json").read_text())
     conditional["nodes"][1]["config"]["condition"]["left"] = {"source": "input", "pointer": "/text"}
-    kernel = installed_kernel(include_reports=False, ai_node_model="gpt-test-2026-01-15")
+    kernel = installed_kernel(ai_node_model="gpt-test-2026-01-15")
     assert publication_issues(conditional, kernel.installed_implementations()).valid
     assert kernel.resolve_node_inputs(conditional, "condition", {"text": "match"}, {}, uuid4()) == {
         "selected_port": "true"
@@ -144,7 +144,7 @@ def test_multi_conditions_and_merge_validate_types_and_resolve_only_the_chosen_b
     from conceptflowai.workflows.validation import validate_workflow
 
     document = json.loads(FIXTURE.with_name("multi-merge.valid.json").read_text())
-    kernel = installed_kernel(include_reports=False, ai_node_model="gpt-test-2026-01-15")
+    kernel = installed_kernel(ai_node_model="gpt-test-2026-01-15")
     assert publication_issues(document, kernel.installed_implementations()).valid
     inputs, run_id = {"text": "match"}, uuid4()
     assert kernel.resolve_node_inputs(

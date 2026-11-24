@@ -211,12 +211,6 @@ describe("versioned connector authoring", () => {
       connectionOperations({ ...value, edges: [] }, "read", "transform"),
     ).toThrow("compatibility");
   });
-  it("keeps report and JSON profiles separate", () => {
-    const before = definition();
-    expect(() => addNodeOperations(before, "file.read_csv", "csv")).toThrow(
-      "separate workflows",
-    );
-  });
   it("edits bindings using canonical patches and removes unused bindings when deleting a node", () => {
     const before = definition();
     const changed = applyGraphOperation(before, {

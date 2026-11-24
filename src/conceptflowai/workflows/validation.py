@@ -32,7 +32,31 @@ JsonObject = dict[str, Any]
 MAX_DOCUMENT_BYTES = 1_048_576
 MAX_DOCUMENT_DEPTH = 32
 JSON_NODE_TYPES = frozenset({"python.function", "connector.operation", "ai.analyze"})
+RETIRED_REPORT_NODE_TYPES = frozenset(
+    {
+        "file.read_csv",
+        "file.read_xlsx",
+        "table.filter",
+        "table.aggregate",
+        "report.render_pdf",
+        "artifact.output",
+    }
+)
 AI_NODE_OUTPUT_TOKENS = 1024
+
+
+def retired_report_issues(document: JsonObject) -> tuple[ValidationIssue, ...]:
+    return tuple(
+        ValidationIssue(
+            "WORKFLOW_NODE_RETIRED",
+            f"/nodes/{index}/type",
+            "File report steps have been retired. Build a workflow using the available steps.",
+        )
+        for index, node in enumerate(document.get("nodes", []))
+        if node["type"] in RETIRED_REPORT_NODE_TYPES
+    )
+
+
 SCHEMA_KEYWORDS = {
     "type",
     "properties",
@@ -86,7 +110,9 @@ def workflow_schema() -> JsonObject:
 @cache
 def node_manifests() -> dict[tuple[str, str], JsonObject]:
     registry = json.loads(_contract_path("manifests.json").read_text())
-    return {(node["type"], node["type_version"]): node for node in registry["nodes"]}
+    # Historical contracts remain readable for stored definitions and history.
+    entries = [*registry["nodes"], *registry.get("retired_nodes", [])]
+    return {(node["type"], node["type_version"]): node for node in entries}
 
 
 def _path(parts: Any) -> str:

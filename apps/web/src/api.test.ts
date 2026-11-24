@@ -1,26 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import golden from "../../../packages/workflow-schema/fixtures/sales-report.valid.json";
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
-import { applyGraphOperation } from "./graph";
 import {
   activeRun,
   ApiError,
   commandIdentity,
-  draftPatch,
   mutate,
   mutationHeaders,
   parseValidation,
   readIssues,
   reportArtifact,
   request,
-  reportInputReadiness,
-  reportExecutionAvailable,
   reportMetricStep,
   errorLocation,
   sha256,
   uploadHeaders,
   validateFile,
-  type Preview,
   type Step,
 } from "./api";
 
@@ -151,39 +146,7 @@ describe("safe API requests", () => {
   });
 });
 
-describe("uploads and report edits", () => {
-  const preview: Preview = {
-    columns: ["region", "product", "revenue"],
-    rows: [["North", "A", "0.10"]],
-    row_count: 1,
-    truncated: false,
-  };
-  it.each(["source_file", "sales_file"])(
-    "submits a file only under the declared and bound field %s",
-    (key) => {
-      const definition = structuredClone(
-        golden,
-      ) as unknown as WorkflowDefinition;
-      definition.input_schema.properties = { [key]: { type: "string" } };
-      definition.input_schema.required = [key];
-      definition.nodes[0].inputs.artifact_id = {
-        source: "input",
-        pointer: `/${key}`,
-      };
-      expect(reportInputReadiness(preview, definition)).toMatchObject({
-        ready: true,
-        inputName: key,
-      });
-      definition.nodes[0].inputs.artifact_id = {
-        source: "input",
-        pointer: key === "source_file" ? "/sales_file" : "/source_file",
-      };
-      expect(reportInputReadiness(preview, definition)).toMatchObject({
-        ready: false,
-        inputName: null,
-      });
-    },
-  );
+describe("uploads and historical results", () => {
   function chainedDefinition() {
     const definition = structuredClone(golden) as unknown as WorkflowDefinition;
     const first = definition.nodes.find((node) => node.id === "aggregate")!;
@@ -218,13 +181,6 @@ describe("uploads and report edits", () => {
     ];
     return definition;
   }
-  it("checks raw source columns and edits the first calculation in control order, regardless of creation order", () => {
-    const definition = chainedDefinition();
-    expect(reportInputReadiness(preview, definition).ready).toBe(true);
-    expect(
-      draftPatch("Renamed", ["region"], 100, definition).operations[2],
-    ).toMatchObject({ node_id: "first_calculation" });
-  });
   it("selects metrics from the pinned PDF input producer with custom step IDs", () => {
     const definition = chainedDefinition();
     const step = (id: string, ordinal: number): Step => ({
@@ -265,40 +221,6 @@ describe("uploads and report edits", () => {
       ).toBe("Table row 2, column 3");
     },
   );
-  it("waits for a successful preview before declaring an input ready", () => {
-    const definition = golden as unknown as WorkflowDefinition;
-    expect(reportInputReadiness(undefined, definition).ready).toBe(false);
-    expect(reportInputReadiness(preview, definition).ready).toBe(true);
-  });
-  it("requires the configured currency grouping column in addition to parser headers", () => {
-    const definition = structuredClone(golden) as unknown as WorkflowDefinition;
-    const aggregate = definition.nodes.find((node) => node.id === "aggregate")!;
-    aggregate.config.group_by = ["region", "currency"];
-    const missing = reportInputReadiness(preview, definition);
-    expect(missing.ready).toBe(false);
-    expect(missing.missingColumns).toEqual(["currency"]);
-    expect(
-      reportInputReadiness(
-        { ...preview, columns: [...preview.columns, { name: "currency" }] },
-        definition,
-      ).ready,
-    ).toBe(true);
-  });
-  it("checks total source rows rather than the bounded preview sample against the saved limit", () => {
-    const definition = structuredClone(golden) as unknown as WorkflowDefinition;
-    const parser = definition.nodes.find((node) => node.id === "parse")!;
-    parser.config.max_rows = 100;
-    const tooLarge = reportInputReadiness(
-      { ...preview, row_count: 101, truncated: true },
-      definition,
-    );
-    expect(tooLarge.ready).toBe(false);
-    expect(tooLarge.rowLimitExceeded).toBe(true);
-    expect(tooLarge.maxRows).toBe(100);
-    expect(
-      reportInputReadiness({ ...preview, row_count: 100 }, definition).ready,
-    ).toBe(true);
-  });
   it("computes the checksum of exact original bytes", async () => {
     expect(await sha256(new Blob(["abc"]))).toBe(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
@@ -326,130 +248,9 @@ describe("uploads and report edits", () => {
   it("allows a correctly bounded CSV", () => {
     expect(validateFile({ name: "SALES.CSV", size: 1000 }, 1000)).toBeNull();
   });
-  it("produces allowlisted operations and preserves immutable graph IDs", () => {
-    const source = structuredClone(golden) as unknown as WorkflowDefinition;
-    const patch = draftPatch(" New name ", ["region", "product"], 5000, source);
-    expect(patch.operations).toEqual([
-      { op: "set_metadata", name: "New name" },
-      {
-        op: "update_node_config",
-        node_id: "parse",
-        changes: { max_rows: 5000 },
-      },
-      {
-        op: "update_node_config",
-        node_id: "aggregate",
-        changes: { group_by: ["region", "product"] },
-      },
-    ]);
-    expect(source).toEqual(golden);
-  });
-  it.each([0, 10001, NaN, 2.5])("rejects invalid row limit %s", (value) => {
-    expect(() =>
-      draftPatch(
-        "name",
-        ["region"],
-        value,
-        golden as unknown as WorkflowDefinition,
-      ),
-    ).toThrow();
-  });
-  it("does not submit an empty name or silently upgrade a legacy empty grouping", () => {
-    expect(() =>
-      draftPatch(
-        " ",
-        ["region"],
-        1000,
-        golden as unknown as WorkflowDefinition,
-      ),
-    ).toThrow();
-    expect(() =>
-      draftPatch("name", [], 1000, golden as unknown as WorkflowDefinition),
-    ).toThrow();
-  });
-  it("accepts whole-file totals only on the expanded contract or with explicit upgrade intent", () => {
-    const legacy = structuredClone(golden) as unknown as WorkflowDefinition;
-    const modern = structuredClone(legacy);
-    modern.nodes[1].type_version = "1.1.0";
-    const modernPatch = draftPatch("All sales", [], 1000, modern);
-    expect(modernPatch.operations).not.toContainEqual(
-      expect.objectContaining({ op: "set_node_version" }),
-    );
-    expect(modernPatch.operations.at(-1)).toEqual({
-      op: "update_node_config",
-      node_id: "aggregate",
-      changes: { group_by: [] },
-    });
-    const upgradedPatch = draftPatch("All sales", [], 1000, legacy, {
-      sourceFormat: "csv",
-      sheetName: "",
-      headerRow: 1,
-      groupingMode: "whole_file",
-      upgradeAggregation: true,
-    });
-    expect(upgradedPatch.operations).toContainEqual({
-      op: "set_node_version",
-      node_id: "aggregate",
-      type_version: "1.1.0",
-    });
-    const upgraded = upgradedPatch.operations.reduce(
-      applyGraphOperation,
-      legacy,
-    );
-    expect(upgraded.nodes[1].type_version).toBe("1.1.0");
-    expect(upgraded.nodes[1].config.group_by).toEqual([]);
-    expect(upgraded.nodes[1].config.null_policy).toBe("reject");
-    expect(upgraded.nodes.map((item) => item.id)).toEqual(
-      legacy.nodes.map((item) => item.id),
-    );
-    expect(upgraded.edges).toEqual(legacy.edges);
-    expect(upgraded.outputs).toEqual(legacy.outputs);
-    expect(legacy.nodes[1].type_version).toBe("1.0.0");
-  });
-  it("retains strict legacy calculations for unrelated report edits", () => {
-    const legacy = structuredClone(golden) as unknown as WorkflowDefinition;
-    const patch = draftPatch("Renamed", ["region"], 1000, legacy, {
-      sourceFormat: "csv",
-      sheetName: "",
-      headerRow: 1,
-      groupingMode: "groups",
-      upgradeAggregation: false,
-    });
-    expect(
-      patch.operations.some((operation) => operation.op === "set_node_version"),
-    ).toBe(false);
-    expect(
-      patch.operations.reduce(applyGraphOperation, legacy).nodes[1]
-        .type_version,
-    ).toBe("1.0.0");
-  });
-  it("does not turn an accidentally cleared grouped selection into whole-file totals", () => {
-    const modern = structuredClone(golden) as unknown as WorkflowDefinition;
-    modern.nodes[1].type_version = "1.1.0";
-    expect(() =>
-      draftPatch("Name", [], 1000, modern, {
-        sourceFormat: "csv",
-        sheetName: "",
-        headerRow: 1,
-        groupingMode: "groups",
-      }),
-    ).toThrow("grouping columns");
-  });
 });
 
 describe("state and retry semantics", () => {
-  it("requires an explicit executable-revision flag before offering a report run", () => {
-    expect(reportExecutionAvailable({ execution_available: true })).toBe(true);
-    for (const revision of [
-      undefined,
-      null,
-      {},
-      { execution_available: false },
-      { execution_available: "true" },
-      { execution_available: 1 },
-    ])
-      expect(reportExecutionAvailable(revision)).toBe(false);
-  });
   it("reuses an idempotency key for unchanged uncertain commands", () => {
     const key = vi
       .fn()

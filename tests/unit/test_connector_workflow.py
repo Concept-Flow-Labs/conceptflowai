@@ -63,7 +63,7 @@ def definition(operation_id: str = "http.get_json") -> dict[str, Any]:
 
 def test_connector_has_dynamic_ports_and_can_publish_with_reviewed_broker() -> None:
     document = definition()
-    kernel = installed_kernel(connector_broker_digest=DIGEST, include_reports=False)
+    kernel = installed_kernel(connector_broker_digest=DIGEST)
     assert validate_workflow(document).valid
     assert publication_issues(document, kernel.installed_implementations()).valid
     snapshot = publication_snapshot(document, 1, kernel.installed_implementations())
@@ -108,7 +108,7 @@ def test_invalid_connector_contracts_are_actionable(mutation: Any, code: str) ->
 def test_write_budget_and_broker_availability_are_publication_requirements() -> None:
     document = definition("http.post_json")
     document["policy"]["max_external_actions"] = 0
-    kernel = installed_kernel(connector_broker_digest=DIGEST, include_reports=False)
+    kernel = installed_kernel(connector_broker_digest=DIGEST)
     assert "EXTERNAL_ACTION_BUDGET_EXCEEDED" in {
         i.code for i in publication_issues(document, kernel.installed_implementations()).issues
     }
@@ -118,9 +118,9 @@ def test_write_budget_and_broker_availability_are_publication_requirements() -> 
 
 
 def test_broker_replacement_and_binding_changes_invalidate_pins() -> None:
-    kernel = installed_kernel(connector_broker_digest=DIGEST, include_reports=False)
+    kernel = installed_kernel(connector_broker_digest=DIGEST)
     snapshot = publication_snapshot(definition(), 1, kernel.installed_implementations())
-    replacement = installed_kernel(connector_broker_digest="2" * 64, include_reports=False)
+    replacement = installed_kernel(connector_broker_digest="2" * 64)
     with pytest.raises(KernelError):
         replacement.verify_snapshot(
             snapshot.definition,
@@ -188,7 +188,7 @@ def test_executor_sends_only_durable_effect_and_lease_identifiers(
     trusted = Mock()
     context = NodeContext(uuid4(), uuid4(), uuid4(), uuid4())
     lease = uuid4()
-    kernel = installed_kernel(connector_broker_digest=DIGEST, include_reports=False)
+    kernel = installed_kernel(connector_broker_digest=DIGEST)
     output = ConnectorExecutor(runtime_settings(), trusted, cast(RuntimeJobs, jobs)).run(
         kernel,
         definition(),

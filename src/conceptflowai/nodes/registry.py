@@ -1,39 +1,18 @@
 """Single installed-code registry shared by publication and worker processes."""
 
 import hashlib
-import platform
 from functools import partial
-from importlib.metadata import version
 from pathlib import Path
 
-from conceptflowai.nodes import handlers
-from conceptflowai.nodes.pdf import renderer_assets
 from conceptflowai.runtime.kernel import ExecutableNode, ExecutionKernel, KernelError
 from conceptflowai.workflows.control import CONTROL_TYPES
 from conceptflowai.workflows.documents import InstalledImplementation, canonical_hash
-from conceptflowai.workflows.validation import _contract_path
 
 _SOURCE_MODULES = (
-    "nodes/handlers.py",
     "process_safety.py",
     "operations/lifecycle.py",
-    "artifacts/formats.py",
-    "artifacts/worksheet_preview.py",
-    "artifacts/xlsx.py",
-    "artifacts/xlsx_preflight.py",
-    "artifacts/xlsx_parser.py",
-    "artifacts/xlsx_isolation.py",
-    "nodes/tables.py",
-    "nodes/filtering.py",
-    "nodes/selection.py",
-    "nodes/pdf.py",
     "nodes/registry.py",
-    "runtime/context.py",
     "runtime/kernel.py",
-    "runtime/artifact_io.py",
-    "artifacts/generated.py",
-    "artifacts/scan.py",
-    "artifacts/storage.py",
     "runtime/worker.py",
     "workflows/documents.py",
     "workflows/validation.py",
@@ -42,51 +21,6 @@ _SOURCE_MODULES = (
     "workflows/control.py",
     "workflows/conditions.py",
 )
-
-
-def _installed_entries() -> dict[tuple[str, str], ExecutableNode]:
-    root = Path(__file__).resolve().parents[1]
-    modules = {
-        name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in _SOURCE_MODULES
-    }
-    assets = renderer_assets()
-    assets["schema:workflow"] = hashlib.sha256(
-        _contract_path("workflow.schema.json").read_bytes()
-    ).hexdigest()
-    assets["schema:node_contracts"] = hashlib.sha256(
-        _contract_path("manifests.json").read_bytes()
-    ).hexdigest()
-    registered = {
-        ("file.read_csv", "1.0.0"): handlers.read_csv,
-        ("file.read_xlsx", "1.0.0"): handlers.read_xlsx,
-        ("table.filter", "1.0.0"): handlers.filter_rows,
-        ("table.aggregate", "1.0.0"): handlers.aggregate,
-        ("table.aggregate", "1.1.0"): handlers.aggregate_v1_1,
-        ("report.render_pdf", "1.0.0"): handlers.render_pdf,
-        ("artifact.output", "1.0.0"): handlers.artifact_output,
-    }
-    return {
-        key: ExecutableNode(
-            InstalledImplementation(
-                canonical_hash(
-                    {
-                        "implementation_profile": "report-v1",
-                        "type": key[0],
-                        "type_version": key[1],
-                        "modules": modules,
-                        "python": ".".join(platform.python_version_tuple()[:2]),
-                        "parser_dependencies": {
-                            name: version(name) for name in ("openpyxl", "defusedxml", "psutil")
-                        },
-                        "assets": assets,
-                    }
-                ),
-                assets if key[0] == "report.render_pdf" else {},
-            ),
-            handler,
-        )
-        for key, handler in registered.items()
-    }
 
 
 def _python_handler(*_args: object) -> dict[str, object]:
@@ -103,12 +37,11 @@ def _conditional_handler(
 
 def _configured_entries(
     python_image_digest: str | None,
-    include_reports: bool,
     connector_broker_digest: str | None = None,
     python_policy_version: str = "python-function-v1",
     ai_node_model: str | None = None,
 ) -> dict[tuple[str, str], ExecutableNode]:
-    entries = _installed_entries() if include_reports else {}
+    entries: dict[tuple[str, str], ExecutableNode] = {}
     root = Path(__file__).resolve().parents[1]
     control_sources = {
         name: hashlib.sha256((root / name).read_bytes()).hexdigest()
@@ -235,7 +168,6 @@ def _connector_handler(*_args: object) -> dict[str, object]:
 def verify_current_installation(
     kernel: ExecutionKernel,
     python_image_digest: str | None = None,
-    include_reports: bool = True,
     connector_broker_digest: str | None = None,
     python_policy_version: str = "python-function-v1",
     ai_node_model: str | None = None,
@@ -244,7 +176,6 @@ def verify_current_installation(
         key: entry.implementation
         for key, entry in _configured_entries(
             python_image_digest,
-            include_reports,
             connector_broker_digest,
             python_policy_version,
             ai_node_model,
@@ -259,7 +190,6 @@ def installed_kernel(
     max_inline_bytes: int = 262_144,
     *,
     python_image_digest: str | None = None,
-    include_reports: bool = True,
     connector_broker_digest: str | None = None,
     python_policy_version: str = "python-function-v1",
     ai_node_model: str | None = None,
@@ -267,7 +197,6 @@ def installed_kernel(
     return ExecutionKernel(
         _configured_entries(
             python_image_digest,
-            include_reports,
             connector_broker_digest,
             python_policy_version,
             ai_node_model,
@@ -276,7 +205,6 @@ def installed_kernel(
         registry_verifier=partial(
             verify_current_installation,
             python_image_digest=python_image_digest,
-            include_reports=include_reports,
             connector_broker_digest=connector_broker_digest,
             python_policy_version=python_policy_version,
             ai_node_model=ai_node_model,

@@ -14,11 +14,10 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from functools import partial
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from multiprocessing.synchronize import Event
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import Any, TypeVar, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -31,23 +30,15 @@ from conceptflowai.process_safety import (
 from conceptflowai.process_safety import (
     watch_parent as _watch_parent,
 )
-from conceptflowai.runtime.artifact_io import (
-    MAX_ARTIFACT_IPC_BYTES,
-    ChildArtifactIO,
-    handle_artifact_request,
-)
-from conceptflowai.runtime.context import ArtifactIO
 from conceptflowai.runtime.kernel import ExecutionKernel, KernelError, NodeContext, next_node
-from conceptflowai.runtime.repository import Claim, RuntimeJobs
+from conceptflowai.runtime.repository import RuntimeJobs
 from conceptflowai.runtime.transport import RedisWakeups, TransportError, Wakeup, WakeupTransport
 from conceptflowai.workflows.documents import canonical_hash, canonical_json
+from conceptflowai.workflows.validation import retired_report_issues
 
 MAX_CHILD_REQUEST_BYTES = 2_097_152
 MAX_CHILD_REPLY_BYTES = 1_048_576
 _IOResult = TypeVar("_IOResult")
-
-if TYPE_CHECKING:
-    pass
 
 
 def _failure_origin(error: BaseException) -> tuple[str, str, int]:
@@ -94,9 +85,6 @@ def _node_child(
                 attempt_id=identity[3],
                 cancelled=cancelled.is_set,
                 heartbeat=lambda: not cancelled.is_set(),
-                artifacts=ChildArtifactIO(connection)
-                if payload.get("artifact_io") is True
-                else None,
             )
             output = kernel.execute_node(
                 payload["definition"], payload["node_id"], payload["inputs"], context
@@ -196,56 +184,6 @@ class ProcessExecutor:
             raise errors[0]
         return results[0]
 
-    @staticmethod
-    def _artifact_rpc(
-        io: ArtifactIO | None,
-        request: dict[str, Any],
-        *,
-        heartbeat: Callable[[], bool],
-        heartbeat_seconds: float,
-        deadline: float,
-    ) -> dict[str, Any]:
-        if time.monotonic() >= deadline:
-            raise KernelError("STEP_TIMEOUT", retryable=True)
-        if not heartbeat():
-            raise KernelError("LEASE_LOST")
-        if io is None:
-            return {"rpc_result": False, "code": "ARTIFACT_IO_UNAVAILABLE", "retryable": False}
-        completed = threading.Event()
-        result: list[dict[str, Any]] = []
-
-        def operation() -> None:
-            try:
-                result.append(handle_artifact_request(io, request))
-            except BaseException:
-                result.append(
-                    {"rpc_result": False, "code": "ARTIFACT_IO_INVALID", "retryable": False}
-                )
-            finally:
-                completed.set()
-
-        # One child RPC is in flight at a time. The broker also fences every
-        # operation; an interrupted S3 upload may leave an orphan, never a
-        # published late result. All broker network operations are bounded.
-        threading.Thread(target=operation, daemon=True).start()
-        next_heartbeat = time.monotonic() + heartbeat_seconds
-        while not completed.wait(timeout=min(0.05, max(0, deadline - time.monotonic()))):
-            now = time.monotonic()
-            if now >= deadline:
-                raise KernelError("STEP_TIMEOUT", retryable=True)
-            if now >= next_heartbeat:
-                if not heartbeat():
-                    raise KernelError("LEASE_LOST")
-                next_heartbeat = now + heartbeat_seconds
-        if time.monotonic() >= deadline:
-            raise KernelError("STEP_TIMEOUT", retryable=True)
-        if not heartbeat():
-            raise KernelError("LEASE_LOST")
-        response = result[0]
-        if len(canonical_json(response)) > MAX_ARTIFACT_IPC_BYTES:
-            raise KernelError("ARTIFACT_LIMIT_EXCEEDED")
-        return response
-
     def run(
         self,
         kernel: ExecutionKernel,
@@ -258,7 +196,6 @@ class ProcessExecutor:
         heartbeat: Callable[[], bool],
         heartbeat_seconds: float,
         shutdown_grace_seconds: float,
-        artifact_io: ArtifactIO | None = None,
     ) -> dict[str, Any]:
         if timeout_seconds <= 0:
             raise KernelError("STEP_TIMEOUT", retryable=True)
@@ -267,7 +204,6 @@ class ProcessExecutor:
                 "definition": definition,
                 "node_id": node_id,
                 "inputs": resolved_inputs,
-                "artifact_io": artifact_io is not None,
             }
         )
         if len(payload) > MAX_CHILD_REQUEST_BYTES:
@@ -284,8 +220,6 @@ class ProcessExecutor:
                 (context.run_id, context.workspace_id, context.step_id, context.attempt_id),
                 os.getpid(),
             ),
-            # XLSX handlers spawn their separately bounded parser. Parent-death
-            # watchers and the executor finally block still kill/reap this child.
             daemon=False,
         )
         deadline = time.monotonic() + timeout_seconds
@@ -309,7 +243,7 @@ class ProcessExecutor:
                 if parent.poll(min(0.05, max(0, deadline - now))):
                     try:
                         raw_reply = self._pipe_io(
-                            lambda: parent.recv_bytes(MAX_ARTIFACT_IPC_BYTES),
+                            lambda: parent.recv_bytes(MAX_CHILD_REPLY_BYTES),
                             heartbeat=heartbeat,
                             heartbeat_seconds=heartbeat_seconds,
                             deadline=deadline,
@@ -330,25 +264,6 @@ class ProcessExecutor:
                         )
                         sent = True
                         continue
-                    if isinstance(reply, dict) and "rpc" in reply:
-                        response = self._artifact_rpc(
-                            artifact_io,
-                            reply,
-                            heartbeat=heartbeat,
-                            heartbeat_seconds=heartbeat_seconds,
-                            deadline=deadline,
-                        )
-                        encoded_response = canonical_json(response)
-                        self._pipe_io(
-                            partial(parent.send_bytes, encoded_response),
-                            heartbeat=heartbeat,
-                            heartbeat_seconds=heartbeat_seconds,
-                            deadline=deadline,
-                        )
-                        next_heartbeat = time.monotonic() + heartbeat_seconds
-                        continue
-                    if len(raw_reply) > MAX_CHILD_REPLY_BYTES:
-                        raise KernelError("OUTPUT_LIMIT_EXCEEDED")
                     if not isinstance(reply, dict) or type(reply.get("ok")) is not bool:
                         raise KernelError("NODE_PROCESS_FAILED")
                     if reply["ok"]:
@@ -400,7 +315,6 @@ class RuntimeWorker:
         *,
         worker_id: str | None = None,
         executor: ProcessExecutor | None = None,
-        artifact_io_factory: Callable[[Claim], ArtifactIO | None] | None = None,
     ) -> None:
         self.settings, self.jobs = settings, jobs
         self.kernel = kernel or ExecutionKernel(
@@ -431,7 +345,6 @@ class RuntimeWorker:
                 self.executor,
                 inference_model(settings.ai_node_api_key.get_secret_value()),
             )
-        self.artifact_io_factory = artifact_io_factory
 
     def run_once(self) -> bool:
         claim = self.jobs.claim(self.worker_id, self.settings.runtime_lease_seconds)
@@ -440,6 +353,8 @@ class RuntimeWorker:
         step, run = claim.step, claim.run
         phase = "snapshot"
         try:
+            if retired_report_issues(run.definition):
+                raise KernelError("WORKFLOW_NODE_RETIRED")
             self.kernel.verify_snapshot(
                 run.definition, run.definition_hash, run.execution_hash, run.pinned_dependencies
             )
@@ -452,10 +367,7 @@ class RuntimeWorker:
                 return True
             deadline = min(run.expires_at, step.hard_deadline_at or run.expires_at)
             timeout = (deadline - datetime.now(UTC)).total_seconds()
-            broker = self.artifact_io_factory(claim) if self.artifact_io_factory else None
             execution_options: dict[str, Any] = {}
-            if broker is not None:
-                execution_options["artifact_io"] = broker
             if any(
                 n["id"] == step.node_id and n["type"] == "connector.operation"
                 for n in run.definition["nodes"]
@@ -483,18 +395,8 @@ class RuntimeWorker:
                 run_outputs = self.kernel.resolve_outputs(
                     run.definition, inputs, outputs, binding_run_id
                 )
-            completion_options: dict[str, Any] = {}
-            if broker is not None:
-                generated = getattr(broker, "generated_artifact_ids", [])
-                if not isinstance(generated, list) or any(
-                    not isinstance(item, UUID) for item in generated
-                ):
-                    raise KernelError("ARTIFACT_IO_INVALID")
-                completion_options["generated_artifact_ids"] = list(generated)
             phase = "commit"
-            self.jobs.finish(
-                step.id, claim.lease_token, output, run_outputs=run_outputs, **completion_options
-            )
+            self.jobs.finish(step.id, claim.lease_token, output, run_outputs=run_outputs)
         except KernelError as error:
             if error.code not in {"LEASE_LOST", "EXECUTION_CANCELLED"}:
                 failure_options: dict[str, Any] = {}
@@ -552,12 +454,9 @@ def main() -> int:
     engine = create_database_engine(settings.runtime_database_url.get_secret_value())
     jobs = RuntimeJobs(engine)
     transport = RedisWakeups(settings.redis_url.get_secret_value())
-    from conceptflowai.runtime.reporting import configured_runtime
+    from conceptflowai.runtime.configuration import configured_kernel
 
-    components = configured_runtime(settings, engine)
-    worker = RuntimeWorker(
-        settings, jobs, components.kernel, artifact_io_factory=components.artifact_io_factory
-    )
+    worker = RuntimeWorker(settings, jobs, configured_kernel(settings))
     dispatcher = OutboxDispatcher(jobs, transport, settings.runtime_outbox_lease_seconds)
     try:
         if args.reconcile_once:
@@ -593,7 +492,6 @@ def main() -> int:
         print("Runtime dependency unavailable.", file=sys.stderr)
         return 1
     finally:
-        components.close()
         transport.close()
         engine.dispose()
     return 0

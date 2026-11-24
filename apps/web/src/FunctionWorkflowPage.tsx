@@ -34,6 +34,7 @@ import {
 } from "./WorkflowLifecycleViews";
 import { inputExample } from "./guidedWorkflow";
 import { JsonTriggers } from "./JsonTriggers";
+import { hasFileSteps } from "./graph";
 import { useCommandScope } from "./useCommandScope";
 
 export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
@@ -53,6 +54,9 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
     queryKey: ["draft", workflowId],
     queryFn: () => request<Draft>(`/api/v1/workflows/${workflowId}/draft`),
   });
+  const retired = hasFileSteps(
+    draft.data?.value.definition as WorkflowDefinition | undefined,
+  );
   const guided =
     (draft.data?.value.definition as WorkflowDefinition | undefined)?.ui
       ?.guided_builder === true;
@@ -68,7 +72,7 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
   });
   const validation = useQuery({
     queryKey: ["validation", workflowId, draft.data?.value.draft_edit_token],
-    enabled: !!draft.data && !guided,
+    enabled: !!draft.data && !guided && !retired,
     queryFn: async () =>
       parseValidation(
         (
@@ -206,6 +210,23 @@ export function FunctionWorkflowPage({ workflowId }: { workflowId: string }) {
     return <ErrorNotice error={metadata.error || draft.error} />;
   if (!metadata.data || !draft.data)
     return <Loading label="Opening JSON workflow…" />;
+  if (retired)
+    return (
+      <>
+        <PageHeading eyebrow="WORKFLOW" title={metadata.data.name}>
+          This workflow uses retired file report steps and cannot be run.
+        </PageHeading>
+        {metadata.data.lifecycle_state === "ARCHIVED" && (
+          <ArchivedWorkflowNotice />
+        )}
+        <WorkflowEditorDetails
+          workflow={metadata.data}
+          busy={false}
+          fullscreen={false}
+        />
+        <Link to="/app/runs">Open run history</Link>
+      </>
+    );
   return (
     <div>
       <PageHeading

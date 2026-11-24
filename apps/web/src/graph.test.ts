@@ -3,7 +3,6 @@ import {
   validateWorkflow,
   type WorkflowDefinition,
 } from "@conceptflowai/workflow-schema";
-import golden from "../../../packages/workflow-schema/fixtures/sales-report.valid.json";
 import {
   applyGraphOperation,
   blankWorkflow,
@@ -11,15 +10,10 @@ import {
   createNode,
   diffGraph,
   editorProjection,
-  fileInputSchema,
   GraphError,
   graphIssues,
-  INSTALLED_NODE_TYPES,
-  nodePorts,
   orderedNodes,
-  upgradeAggregate,
   type GraphOperation,
-  type InstalledNodeType,
 } from "./graph";
 
 const ids = ["parse", "aggregate", "pdf", "download"];
@@ -33,23 +27,32 @@ function empty(): WorkflowDefinition {
   return blankWorkflow("wf_graph_fixture", "Sales report");
 }
 function unconnected(): WorkflowDefinition {
-  const draft = empty();
-  draft.input_schema = fileInputSchema();
-  return INSTALLED_NODE_TYPES.filter(
-    (type) => !["file.read_xlsx", "table.filter"].includes(type),
-  ).reduce((definition, type, index) => {
-    const node = createNode(type, ids[index]);
-    node.config = structuredClone(golden.nodes[index].config);
-    return applyGraphOperation(definition, { op: "add_node", node });
-  }, draft);
+  return ids.reduce(
+    (definition, id) =>
+      applyGraphOperation(definition, {
+        op: "add_node",
+        node: {
+          ...createNode("python.function", id),
+          config: {
+            ...createNode("python.function", id).config,
+            source: "def main(inputs): return inputs",
+            approved_source_hash: "a".repeat(64),
+          },
+          inputs:
+            id === ids[0] ? { value: { source: "input", pointer: "" } } : {},
+        },
+      }),
+    empty(),
+  );
 }
-function report(): WorkflowDefinition {
+function linearWorkflow(): WorkflowDefinition {
   let result = unconnected();
   for (let index = 0; index < ids.length - 1; index++)
     result = operations(
       result,
       connectionOperations(result, ids[index], ids[index + 1]),
     );
+  result.policy.max_attempts = 1;
   return operations(result, [
     { op: "set_entry_node", node_id: "parse" },
     {
@@ -58,7 +61,7 @@ function report(): WorkflowDefinition {
         report: {
           source: "node",
           node_id: "download",
-          pointer: "/artifact_id",
+          pointer: "/value",
         },
       },
     },
@@ -101,84 +104,6 @@ describe("canonical graphical authoring", () => {
     expect(named.nodes[1]).toEqual(connected.nodes[1]);
     expect(named.edges).toEqual(connected.edges);
   });
-
-  it("uses the expanded aggregation contract for new steps while retaining legacy graphs", () => {
-    expect(createNode("table.aggregate", "metrics")).toMatchObject({
-      type_version: "1.1.0",
-      label: "Calculate totals",
-    });
-    const legacy = structuredClone(golden) as unknown as WorkflowDefinition;
-    expect(legacy.nodes[1].type_version).toBe("1.0.0");
-    expect(validateWorkflow(legacy).valid).toBe(true);
-    expect(graphIssues(legacy)).toEqual([]);
-  });
-
-  it("upgrades an authored calculation in place without disturbing graph order or settings", () => {
-    const legacy = structuredClone(golden) as unknown as WorkflowDefinition;
-    legacy.ui = { positions: { aggregate: { x: 417, y: 39 } }, zoom: 0.7 };
-    const upgraded = upgradeAggregate(legacy, "aggregate");
-    upgraded.nodes[1].config.group_by = [];
-    upgraded.nodes[1].config.metrics = [
-      {
-        column: "revenue",
-        operation: "count_nonempty",
-        output: "record_count",
-      },
-    ];
-    const patch = diffGraph(legacy, upgraded);
-    expect(patch.operations).toEqual([
-      { op: "set_node_version", node_id: "aggregate", type_version: "1.1.0" },
-      {
-        op: "update_node_config",
-        node_id: "aggregate",
-        changes: {
-          group_by: [],
-          metrics: [
-            {
-              column: "revenue",
-              operation: "count_nonempty",
-              output: "record_count",
-            },
-          ],
-        },
-      },
-    ]);
-    expect(operations(legacy, patch.operations)).toEqual(upgraded);
-    expect(upgraded.nodes.map((item) => item.id)).toEqual(
-      legacy.nodes.map((item) => item.id),
-    );
-    expect(upgraded.edges).toEqual(legacy.edges);
-    expect(upgraded.outputs).toEqual(legacy.outputs);
-    expect(upgraded.ui).toEqual(legacy.ui);
-    expect(upgraded.nodes.filter((item) => item.id !== "aggregate")).toEqual(
-      legacy.nodes.filter((item) => item.id !== "aggregate"),
-    );
-    expect(legacy.nodes[1].type_version).toBe("1.0.0");
-    expect(validateWorkflow(upgraded).valid).toBe(true);
-  });
-
-  it("refuses unsupported version upgrades and exposes no compatible ports for them", () => {
-    const legacy = structuredClone(golden) as unknown as WorkflowDefinition;
-    expectCode(() => upgradeAggregate(legacy, "parse"), "UNSUPPORTED_NODE");
-    expectCode(
-      () =>
-        applyGraphOperation(legacy, {
-          op: "set_node_version",
-          node_id: "aggregate",
-          type_version: "9.0.0",
-        }),
-      "UNSUPPORTED_NODE",
-    );
-    expectCode(
-      () =>
-        applyGraphOperation(legacy, {
-          op: "set_node_version",
-          node_id: "parse",
-          type_version: "1.1.0",
-        }),
-      "UNSUPPORTED_NODE",
-    );
-  });
   it("starts an incomplete blank draft without assuming an input type", () => {
     const definition = empty();
     expect(definition.nodes).toEqual([]);
@@ -199,72 +124,8 @@ describe("canonical graphical authoring", () => {
     ]);
   });
 
-  it("constructs the complete four-node workflow with shared valid contracts", () => {
-    const definition = report();
-    expect(validateWorkflow(definition)).toEqual({ valid: true, issues: [] });
-    expect(graphIssues(definition)).toEqual([]);
-    expect(definition.edges).toEqual(golden.edges);
-    expect(definition.outputs).toEqual(golden.outputs);
-    expect(definition.entry_node_id).toBe(golden.entry_node_id);
-    for (const [index, node] of definition.nodes.entries()) {
-      expect(node.type).toBe(golden.nodes[index].type);
-      expect(node.inputs).toEqual(
-        index === 0
-          ? { artifact_id: { source: "input", pointer: "/source_file" } }
-          : golden.nodes[index].inputs,
-      );
-      expect(node.config).toEqual(golden.nodes[index].config);
-    }
-    const patch = diffGraph(empty(), definition);
-    expect(patch.operations.length).toBeLessThanOrEqual(100);
-    expect(operations(empty(), patch.operations)).toEqual(definition);
-    const lastAdd = patch.operations
-      .map((operation) => operation.op)
-      .lastIndexOf("add_node");
-    const firstConnect = patch.operations.findIndex(
-      (operation) => operation.op === "connect_control",
-    );
-    expect(firstConnect).toBeGreaterThan(lastAdd);
-  });
-
-  it("provides only installed node defaults and independent configuration objects", () => {
-    expect(INSTALLED_NODE_TYPES).toEqual([
-      "file.read_csv",
-      "file.read_xlsx",
-      "table.filter",
-      "table.aggregate",
-      "report.render_pdf",
-      "artifact.output",
-    ]);
-    const first = createNode("file.read_csv", "first");
-    const second = createNode("file.read_csv", "second");
-    (first.config.required_columns as string[]).push("custom");
-    expect(second.config.required_columns).toEqual([]);
-    expect(
-      createNode("file.read_xlsx", "workbook").config.required_columns,
-    ).toEqual([]);
-    expect(createNode("table.aggregate", "totals").config).toMatchObject({
-      group_by: [],
-      metrics: [{ column: "", operation: "sum", output: "metric_1" }],
-    });
-    expect(second.label).toBe("Read CSV");
-    expect(createNode("report.render_pdf", "pdf").label).toBe("Create PDF");
-    expect(nodePorts(createNode("table.aggregate", "totals"))).toEqual({
-      inputs: [{ id: "table_artifact", name: "table_artifact", kind: "table" }],
-      outputs: [
-        { id: "table_artifact", name: "table_artifact", kind: "table" },
-        { id: "metrics", name: "metrics", kind: "metrics" },
-      ],
-    });
-    expectCode(
-      () => createNode("http.request" as InstalledNodeType, "network"),
-      "UNSUPPORTED_NODE",
-    );
-    expectCode(() => createNode("file.read_csv", "bad/id"), "INVALID_ID");
-  });
-
   it("projects saved coordinates and canonical port handles without persisting canvas objects", () => {
-    const definition = report();
+    const definition = linearWorkflow();
     definition.ui = {
       positions: { parse: { x: 16, y: 32 }, aggregate: { x: "invalid", y: 0 } },
       zoom: 0.75,
@@ -276,8 +137,8 @@ describe("canonical graphical authoring", () => {
     expect(projection.edges[1]).toMatchObject({
       source: "aggregate",
       target: "pdf",
-      sourceHandle: "metrics",
-      targetHandle: "metrics",
+      sourceHandle: "value",
+      targetHandle: "value",
     });
     expect(definition).toEqual(before);
     expect(definition.nodes[0]).not.toHaveProperty("position");
@@ -285,7 +146,7 @@ describe("canonical graphical authoring", () => {
   });
 
   it("orders accessible steps by entry/control flow, then unreachable document order", () => {
-    const definition = report();
+    const definition = linearWorkflow();
     definition.nodes.reverse();
     expect(orderedNodes(definition).map((item) => item.id)).toEqual(ids);
     definition.edges = [
@@ -308,7 +169,7 @@ describe("canonical graphical authoring", () => {
   });
 
   it("applies edits immutably and emits no patch for unchanged or reordered object keys", () => {
-    const definition = report();
+    const definition = linearWorkflow();
     const before = structuredClone(definition);
     const updated = applyGraphOperation(definition, {
       op: "update_node_config",
@@ -317,18 +178,17 @@ describe("canonical graphical authoring", () => {
     });
     expect(definition).toEqual(before);
     expect(updated.nodes[0].config.max_rows).toBe(12);
-    updated.nodes[0].inputs.artifact_id = {
+    updated.nodes[0].inputs.value = {
       source: "literal",
       value: "changed",
     };
-    expect(definition.nodes[0].inputs.artifact_id).toEqual(
-      before.nodes[0].inputs.artifact_id,
+    expect(definition.nodes[0].inputs.value).toEqual(
+      before.nodes[0].inputs.value,
     );
     const reordered = structuredClone(definition);
-    reordered.nodes[0].config = {
-      max_rows: 10000,
-      required_columns: ["region", "product", "revenue"],
-    };
+    reordered.nodes[0].config = Object.fromEntries(
+      Object.entries(reordered.nodes[0].config).reverse(),
+    );
     expect(diffGraph(definition, reordered)).toEqual({ operations: [] });
   });
 });
@@ -340,15 +200,15 @@ describe("typed linear connections", () => {
       definition,
       "aggregate",
       "pdf",
-      "metrics",
-      "metrics",
+      "value",
+      "value",
     );
     expect(patch).toEqual([
       {
         op: "set_binding",
         node_id: "pdf",
-        input_name: "metrics",
-        binding: { source: "node", node_id: "aggregate", pointer: "/metrics" },
+        input_name: "value",
+        binding: { source: "node", node_id: "aggregate", pointer: "/value" },
       },
       {
         op: "connect_control",
@@ -363,17 +223,9 @@ describe("typed linear connections", () => {
           definition,
           "aggregate",
           "pdf",
-          "table_artifact",
-          "metrics",
+          "unknown",
+          "value",
         ),
-      "INCOMPATIBLE_PORTS",
-    );
-    expectCode(
-      () => connectionOperations(definition, "parse", "pdf"),
-      "INCOMPATIBLE_PORTS",
-    );
-    expectCode(
-      () => connectionOperations(definition, "pdf", "aggregate"),
       "INCOMPATIBLE_PORTS",
     );
     expect(definition.edges).toEqual([]);
@@ -384,11 +236,11 @@ describe("typed linear connections", () => {
     let definition = unconnected();
     definition = applyGraphOperation(definition, {
       op: "add_node",
-      node: createNode("file.read_csv", "parse2"),
+      node: createNode("python.function", "parse2"),
     });
     definition = applyGraphOperation(definition, {
       op: "add_node",
-      node: createNode("table.aggregate", "aggregate2"),
+      node: createNode("python.function", "aggregate2"),
     });
     definition = operations(
       definition,
@@ -422,84 +274,6 @@ describe("typed linear connections", () => {
     );
   });
 
-  it("chains typed aggregation tables while rejecting metrics on the table input", () => {
-    let definition = unconnected();
-    definition = applyGraphOperation(definition, {
-      op: "add_node",
-      node: createNode("table.aggregate", "second"),
-    });
-    definition = applyGraphOperation(definition, {
-      op: "update_node_config",
-      node_id: "second",
-      changes: {
-        metrics: [
-          {
-            column: "revenue_total",
-            operation: "sum",
-            output: "revenue_final",
-          },
-        ],
-      },
-    });
-    definition = operations(
-      definition,
-      connectionOperations(definition, "parse", "aggregate"),
-    );
-    expectCode(
-      () =>
-        connectionOperations(
-          definition,
-          "aggregate",
-          "second",
-          "metrics",
-          "table_artifact",
-        ),
-      "INCOMPATIBLE_PORTS",
-    );
-    definition = operations(
-      definition,
-      connectionOperations(
-        definition,
-        "aggregate",
-        "second",
-        "table_artifact",
-        "table_artifact",
-      ),
-    );
-    definition = operations(
-      definition,
-      connectionOperations(definition, "second", "pdf", "metrics", "metrics"),
-    );
-    definition = operations(
-      definition,
-      connectionOperations(definition, "pdf", "download"),
-    );
-    definition = operations(definition, [
-      { op: "set_entry_node", node_id: "parse" },
-      {
-        op: "set_outputs",
-        outputs: {
-          report: {
-            source: "node",
-            node_id: "download",
-            pointer: "/artifact_id",
-          },
-        },
-      },
-    ]);
-    expect(validateWorkflow(definition).valid).toBe(true);
-    expect(graphIssues(definition)).toEqual([]);
-    expect(editorProjection(definition).edges[1]).toMatchObject({
-      source: "aggregate",
-      target: "second",
-      sourceHandle: "table_artifact",
-      targetHandle: "table_artifact",
-    });
-    expect(
-      operations(empty(), diffGraph(empty(), definition).operations),
-    ).toEqual(definition);
-  });
-
   it("rejects self loops and cycles even in a previously incomplete imported graph", () => {
     const definition = unconnected();
     expectCode(
@@ -518,7 +292,7 @@ describe("typed linear connections", () => {
   });
 
   it("disconnects control while keeping the data reference as a visible repair blocker", () => {
-    const definition = report();
+    const definition = linearWorkflow();
     const changed = applyGraphOperation(definition, {
       op: "disconnect_control",
       from_node_id: "parse",
@@ -564,7 +338,7 @@ describe("typed linear connections", () => {
 
 describe("canonical patch repair and bounds", () => {
   it("deletes only nodes and incident edges, exposing dangling input, entry and output references", () => {
-    const definition = report();
+    const definition = linearWorkflow();
     const changed = applyGraphOperation(definition, {
       op: "remove_node",
       node_id: "aggregate",
@@ -572,8 +346,8 @@ describe("canonical patch repair and bounds", () => {
     expect(changed.edges).toEqual([
       { from: "pdf", port: "success", to: "download" },
     ]);
-    expect(changed.nodes[1].inputs.metrics).toEqual(
-      definition.nodes[2].inputs.metrics,
+    expect(changed.nodes[1].inputs.value).toEqual(
+      definition.nodes[2].inputs.value,
     );
     expect(graphIssues(changed)).toContainEqual(
       expect.objectContaining({ code: "DANGLING_BINDING", nodeId: "pdf" }),
@@ -600,12 +374,12 @@ describe("canonical patch repair and bounds", () => {
   });
 
   it("reconnects a replacement producer and orders disconnects before new control edges", () => {
-    const original = report();
+    const original = linearWorkflow();
     let changed = applyGraphOperation(original, {
       op: "remove_node",
       node_id: "aggregate",
     });
-    const replacement = createNode("table.aggregate", "replacement");
+    const replacement = createNode("python.function", "replacement");
     replacement.config = structuredClone(original.nodes[1].config);
     changed = applyGraphOperation(changed, {
       op: "add_node",
@@ -624,18 +398,18 @@ describe("canonical patch repair and bounds", () => {
     expect(
       operations(original, diffGraph(original, changed).operations),
     ).toEqual(changed);
-    const onlyRewired = report();
+    const onlyRewired = linearWorkflow();
     onlyRewired.edges[0] = { from: "parse", port: "success", to: "aggregate" };
     // Existing canonical disconnect/reconnect remains a no-op when final IR is unchanged.
     expect(diffGraph(original, onlyRewired).operations).toEqual([]);
   });
 
   it("rebuilds a suffix when clearing bindings/config keys, changing labels or reordering nodes", () => {
-    const original = report();
+    const original = linearWorkflow();
     const changed = structuredClone(original);
     changed.nodes[1].label = "Revised totals";
-    delete changed.nodes[1].inputs.table_artifact;
-    delete changed.nodes[1].config.preview_rows;
+    delete changed.nodes[1].inputs.value;
+    delete changed.nodes[1].config.source;
     const patch = diffGraph(original, changed);
     expect(patch.operations).toContainEqual({
       op: "remove_node",
@@ -661,7 +435,7 @@ describe("canonical patch repair and bounds", () => {
   });
 
   it("preserves every node and edge permutation through the append-based API", () => {
-    const original = report();
+    const original = linearWorkflow();
     const permutations = <T>(values: T[]): T[][] =>
       values.length
         ? values.flatMap((value, index) =>
@@ -680,7 +454,7 @@ describe("canonical patch repair and bounds", () => {
   });
 
   it("keeps layout under ui and emits only set_layout for a drag", () => {
-    const original = report();
+    const original = linearWorkflow();
     const moved = applyGraphOperation(original, {
       op: "set_layout",
       ui: { positions: { parse: { x: 15, y: 30 } }, zoom: 1.25 },
@@ -694,7 +468,7 @@ describe("canonical patch repair and bounds", () => {
   });
 
   it("combines metadata, input schema, config, policy, entry and output updates using API operations", () => {
-    const original = report();
+    const original = linearWorkflow();
     const changes: GraphOperation[] = [
       {
         op: "set_metadata",
@@ -732,7 +506,7 @@ describe("canonical patch repair and bounds", () => {
   });
 
   it("saves a renamed draft with an empty description without changing its steps", () => {
-    const saved = report();
+    const saved = linearWorkflow();
     const edited = { ...saved, name: "Revised workflow", description: "" };
     const patch = diffGraph(saved, edited);
     expect(patch.operations).toEqual([
@@ -748,12 +522,12 @@ describe("canonical patch repair and bounds", () => {
     { name: "x".repeat(201) },
     { description: "x".repeat(2001) },
   ])("rejects an invalid metadata edit before save", (change) => {
-    const saved = report();
+    const saved = linearWorkflow();
     expect(() => diffGraph(saved, { ...saved, ...change })).toThrow(GraphError);
   });
 
   it("preserves incomplete configuration for server publication validation", () => {
-    const original = report();
+    const original = linearWorkflow();
     original.nodes[1].type_version = "1.0.0";
     const current = applyGraphOperation(original, {
       op: "update_node_config",
@@ -770,7 +544,7 @@ describe("canonical patch repair and bounds", () => {
   it.each(["workflow_id", "revision", "graph_schema_version"] as const)(
     "rejects changes outside patch authority: %s",
     (field) => {
-      const original = report();
+      const original = linearWorkflow();
       const changed = structuredClone(original);
       Object.assign(changed, {
         [field]: field === "revision" ? 9 : "different",
@@ -783,7 +557,7 @@ describe("canonical patch repair and bounds", () => {
     const original = empty();
     const current = structuredClone(original);
     current.nodes = Array.from({ length: 100 }, (_, index) =>
-      createNode("file.read_csv", `parse${index}`),
+      createNode("python.function", `parse${index}`),
     );
     expect(diffGraph(original, current).operations).toHaveLength(100);
     current.name = "One more operation";
@@ -792,15 +566,15 @@ describe("canonical patch repair and bounds", () => {
       () =>
         applyGraphOperation(current, {
           op: "add_node",
-          node: createNode("file.read_csv", "extra"),
+          node: createNode("python.function", "extra"),
         }),
       "NODE_LIMIT_EXCEEDED",
     );
     expectCode(
       () =>
-        applyGraphOperation(report(), {
+        applyGraphOperation(linearWorkflow(), {
           op: "add_node",
-          node: createNode("file.read_csv", "parse"),
+          node: createNode("python.function", "parse"),
         }),
       "DUPLICATE_NODE",
     );
@@ -811,7 +585,7 @@ describe("canonical patch repair and bounds", () => {
     (value) => {
       expectCode(
         () =>
-          applyGraphOperation(report(), {
+          applyGraphOperation(linearWorkflow(), {
             op: "update_node_config",
             node_id: "parse",
             changes: { max_rows: value },
@@ -822,7 +596,7 @@ describe("canonical patch repair and bounds", () => {
   );
 
   it("rejects cycles, oversized documents and malformed bindings without changing the draft", () => {
-    const original = report();
+    const original = linearWorkflow();
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     expectCode(
@@ -847,7 +621,7 @@ describe("canonical patch repair and bounds", () => {
         applyGraphOperation(original, {
           op: "set_binding",
           node_id: "parse",
-          input_name: "artifact_id",
+          input_name: "value",
           binding: { source: "node", node_id: "pdf", pointer: "/bad~escape" },
         }),
       "INVALID_BINDING",
@@ -862,6 +636,6 @@ describe("canonical patch repair and bounds", () => {
         }),
       "INVALID_BINDING",
     );
-    expect(original).toEqual(report());
+    expect(original).toEqual(linearWorkflow());
   });
 });

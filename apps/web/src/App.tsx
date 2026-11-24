@@ -60,7 +60,6 @@ import {
   type WorkflowLibraryItem,
   type WorkflowDeletionReceipt,
 } from "./workflowLifecycle";
-import { planningAvailable } from "./planning";
 import { canViewUsage } from "./usage";
 import { canManageRepeating } from "./scheduling";
 import { canManageConnections } from "./connections";
@@ -81,9 +80,6 @@ const TemplatesPage = lazy(async () => ({
   default: (await import("./TemplatesPage")).TemplatesPage,
 }));
 
-const PlanningPage = lazy(async () => ({
-  default: (await import("./PlanningPage")).PlanningPage,
-}));
 const AiSettingsPage = lazy(async () => ({
   default: (await import("./AiSettings")).AiSettingsPage,
 }));
@@ -98,9 +94,6 @@ const UsagePage = lazy(async () => ({
 }));
 const InputCollectionsPage = lazy(async () => ({
   default: (await import("./InputCollectionsPage")).InputCollectionsPage,
-}));
-const SchedulesPage = lazy(async () => ({
-  default: (await import("./SchedulesPage")).SchedulesPage,
 }));
 const ConnectionsPage = lazy(async () => ({
   default: (await import("./ConnectionsPage")).ConnectionsPage,
@@ -184,22 +177,6 @@ export function App() {
             </Suspense>
           }
         />
-        <Route
-          path="plans"
-          element={
-            <Suspense fallback={<Loading label="Loading workflow planning…" />}>
-              <PlanningPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="plans/:jobId"
-          element={
-            <Suspense fallback={<Loading label="Loading planning request…" />}>
-              <PlanningPage />
-            </Suspense>
-          }
-        />
         <Route path="runs" element={<Runs />} />
         <Route path="runs/:runId" element={<RunPage />} />
         <Route
@@ -215,22 +192,6 @@ export function App() {
           element={
             <Suspense fallback={<Loading label="Loading input collection…" />}>
               <InputCollectionsPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="schedules"
-          element={
-            <Suspense fallback={<Loading label="Loading schedules…" />}>
-              <SchedulesPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="schedules/:scheduleId"
-          element={
-            <Suspense fallback={<Loading label="Loading schedule…" />}>
-              <SchedulesPage />
             </Suspense>
           }
         />
@@ -534,18 +495,8 @@ function Shell() {
             >
               <span aria-hidden="true">◷</span>Run history
             </NavLink>
-            {planningAvailable(capabilities.data) && (
-              <NavLink
-                to="/app/plans"
-                className={({ isActive }) =>
-                  isActive ? "nav-item active" : "nav-item"
-                }
-              >
-                <span aria-hidden="true">✦</span>AI planning
-              </NavLink>
-            )}
-            {canManageRepeating(active.role) && (
-              <>
+            {capabilities.data.features.connections &&
+              canManageRepeating(active.role) && (
                 <NavLink
                   to="/app/inputs"
                   className={({ isActive }) =>
@@ -554,16 +505,7 @@ function Shell() {
                 >
                   <span aria-hidden="true">▤</span>Inputs
                 </NavLink>
-                <NavLink
-                  to="/app/schedules"
-                  className={({ isActive }) =>
-                    isActive ? "nav-item active" : "nav-item"
-                  }
-                >
-                  <span aria-hidden="true">◷</span>Schedules
-                </NavLink>
-              </>
-            )}
+              )}
             <NavLink
               to="/app/connectors"
               className={({ isActive }) =>
@@ -656,7 +598,7 @@ function Library() {
 }
 
 function WorkflowLibrary() {
-  const { session, workspace, capabilities } = useWorkspace();
+  const { session, workspace } = useWorkspace();
   const templates = useTemplateCatalog(session.user_id);
   const [search, setSearch] = useState("");
   const [params, setParams] = useSearchParams();
@@ -702,11 +644,6 @@ function WorkflowLibrary() {
             {!!templates.data?.length && (
               <Link className="button button-secondary" to="/app/templates">
                 Browse templates
-              </Link>
-            )}
-            {canEdit && planningAvailable(capabilities) && (
-              <Link className="button button-secondary" to="/app/plans">
-                Describe a workflow
               </Link>
             )}
             {canEdit && (

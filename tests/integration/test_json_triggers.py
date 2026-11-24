@@ -74,7 +74,7 @@ class TriggerActors:
 @pytest.fixture
 def kernel() -> ExecutionKernel:
     # This is only a pinned identity for publication/admission; no executor runs.
-    return installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    return installed_kernel(python_image_digest=IMAGE)
 
 
 def publish_function(
@@ -419,9 +419,7 @@ def test_missing_current_kernel_pins_block_existing_authority(
     created = create_webhook(repository, actors)
     assert created.webhook_token is not None
     row = activate(repository, actors, created.trigger)
-    changed_kernel = installed_kernel(
-        python_image_digest="sha256:" + "2" * 64, include_reports=False
-    )
+    changed_kernel = installed_kernel(python_image_digest="sha256:" + "2" * 64)
     changed = JsonTriggerRepository(repository.engine, changed_kernel)
     with pytest.raises(JsonTriggerError) as error:
         changed.webhook(row.id, created.webhook_token, {"value": 1}, uuid4().hex)

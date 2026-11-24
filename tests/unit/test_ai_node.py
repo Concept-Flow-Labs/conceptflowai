@@ -5,14 +5,13 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import create_engine
 
 from conceptflowai.config import RuntimeWorkerSettings
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.provider_types import ProviderProfile
 from conceptflowai.planning.providers import HttpPlanningProvider
 from conceptflowai.runtime.ai import AI_NODE_ENDPOINT
-from conceptflowai.runtime.reporting import configured_runtime
+from conceptflowai.runtime.configuration import configured_kernel
 from conceptflowai.runtime.worker import RuntimeWorker
 from conceptflowai.workflows.documents import publication_issues, publication_snapshot
 from tests.unit.test_runtime_worker import claim, jobs_for
@@ -30,7 +29,7 @@ def definition() -> dict[str, Any]:
 
 def test_publication_requires_model_instructions_and_output_budget() -> None:
     document = definition()
-    kernel = installed_kernel(include_reports=False, ai_node_model=_MODEL)
+    kernel = installed_kernel(ai_node_model=_MODEL)
     assert publication_issues(document, kernel.installed_implementations()).valid
     assert {issue.code for issue in publication_issues(document).issues} == {
         "NODE_IMPLEMENTATION_UNAVAILABLE"
@@ -73,13 +72,11 @@ def test_worker_runs_bounded_ai_node_through_pinned_provider(
             else [],
         }
     )
-    engine = create_engine("sqlite://")
-    kernel = configured_runtime(settings, engine).kernel
-    engine.dispose()
+    kernel = configured_kernel(settings)
     publication = publication_snapshot(
         definition(),
         1,
-        installed_kernel(include_reports=False, ai_node_model=_MODEL).installed_implementations(),
+        installed_kernel(ai_node_model=_MODEL).installed_implementations(),
     )
     item = replace(
         item,

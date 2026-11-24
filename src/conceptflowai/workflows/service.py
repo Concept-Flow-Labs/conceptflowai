@@ -27,7 +27,6 @@ from conceptflowai.workflows.documents import (
 from conceptflowai.workflows.portability import (
     ImportWorkflowRequest,
     prepare_import,
-    report_editor_ready,
 )
 from conceptflowai.workflows.repository import (
     DraftRecord,
@@ -44,6 +43,7 @@ from conceptflowai.workflows.templates import (
 )
 from conceptflowai.workflows.validation import (
     ValidationIssue,
+    retired_report_issues,
     validate_workflow,
     workflow_definition_hash,
 )
@@ -59,6 +59,18 @@ def command_hash(payload: Any) -> str:
             "WORKFLOW_COMMAND_INVALID", "Use finite JSON with valid Unicode text."
         ) from None
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _admit_active_draft(definition: dict[str, Any], workflow_id: UUID) -> dict[str, Any]:
+    admitted = admit_draft(definition, workflow_id)
+    _require_active_steps(admitted)
+    return admitted
+
+
+def _require_active_steps(definition: dict[str, Any]) -> None:
+    retired = retired_report_issues(definition)
+    if retired:
+        raise WorkflowDocumentError(retired[0].code, retired[0].message, issues=retired)
 
 
 class WorkflowService:
@@ -100,7 +112,7 @@ class WorkflowService:
                 name=name,
                 description=request.description,
             )
-            return admit_draft(template, workflow_id)
+            return _admit_active_draft(template, workflow_id)
 
         return self.repository.create(
             user_id,
@@ -118,10 +130,10 @@ class WorkflowService:
         self.repository.require_editable_workspace(user_id, workspace_id)
         prepared = prepare_import(package_json)
         checks = publication_issues(prepared.definition, self.implementations)
-        ready = checks.valid and report_editor_ready(prepared.definition)
+        issues = retired_report_issues(prepared.definition) or checks.issues
         warnings = list(prepared.warnings)
-        if not ready:
-            warnings.append("This template needs setup before it can be used in the report editor.")
+        if not issues:
+            warnings.append("Review the draft in the graph editor before publishing.")
         return {
             "document_hash": prepared.package_hash,
             "name": prepared.name,
@@ -131,9 +143,9 @@ class WorkflowService:
             "warnings": warnings,
             "issues": [
                 {"code": issue.code, "path": issue.path, "message": issue.message}
-                for issue in checks.issues[:100]
+                for issue in issues[:100]
             ],
-            "ready_for_report_editor": ready,
+            "ready_for_report_editor": False,
         }
 
     def import_workflow(
@@ -234,7 +246,7 @@ class WorkflowService:
         def transform(definition: dict[str, Any]) -> dict[str, Any]:
             result, summary = apply_operations(definition, request.operations)
             impacts.extend(summary)
-            return admit_draft(result, workflow_id)
+            return _admit_active_draft(result, workflow_id)
 
         return self.repository.update_draft(user_id, workflow_id, token, transform), impacts
 
@@ -349,7 +361,8 @@ class WorkflowService:
             ),
             expected_token=draft.draft_edit_token,
         )
-        blockers = list(publication.issues) + resources
+        retired = retired_report_issues(draft.definition)
+        blockers = list(retired or publication.issues) + resources
         return {
             "draft_edit_token": draft.draft_edit_token,
             "valid": contract.valid,
@@ -380,6 +393,7 @@ class WorkflowService:
                 )
 
         def prepare(definition: dict[str, Any], revision: int) -> PreparedRevision:
+            _require_active_steps(definition)
             snapshot = publication_snapshot(definition, revision, self.implementations)
             return (
                 snapshot.definition,

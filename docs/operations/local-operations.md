@@ -54,7 +54,7 @@ match its immutable image ID in the API/runtime/planning/scheduler profiles that
 participate. Only API/runtime receive the local owner-only socket/capability;
 neither needs Docker authority. Readiness validates actual container confinement
 before source executes. An unavailable or changed runner must fail closed rather
-than fall back to host execution or the trusted report subprocess.
+than fall back to host execution or the trusted control-node process.
 
 Stop admissions while investigating. Preserve the broker's owner-only `jobs/`
 journal, safe error codes and owned container IDs. An uncertain cleanup blocks
@@ -76,10 +76,7 @@ resource failures as normal run evidence. No automatic Python retries occur.
 ## External or uncertain outcomes
 
 `make planning-reconcile` recovers expired planning leases. An unknown provider
-receipt retains its reservation; missing cost is not zero. Preserve the private
-evaluation ledger and checkpoint. See [AI evaluation](ai-evaluation.md) before a
-separately bounded follow-up. A proposal requires review and application; it does
-not publish or run a workflow.
+receipt retains its reservation; missing cost is not zero. Review and apply the Action proposal before publishing the workflow.
 
 `make delivery-reconcile` recovers expired delivery claims. `INDETERMINATE` means a
 provider may have accepted the message; it is not permission to resend. Use the
@@ -135,7 +132,7 @@ recovery time and data-loss limits.
 
 Use the UUID-owned disposable integration profiles in
 [the harness guide](../../infra/testing/README.md), never development data cleanup.
-Record test counts, timings, failure codes and resource removal. The beta workload
+Record test counts, timings, failure codes and resource removal. The isolated suite
 measures only its synthetic fixture; observed percentiles and RSS are not customer
 SLOs or a sustained-load claim.
 
@@ -178,11 +175,10 @@ its database principal, policy, provider registration or credentials.
 | Switch                                | Additional requirement                                                                                                                      |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ARTIFACTS_ENABLED`                   | Private/versioned bucket, separate scanner and API storage permissions                                                                      |
-| `REPORT_NODES_ENABLED`                | Artifacts enabled in API; matching flag and installed implementation pins in runtime                                                        |
 | `PYTHON_NODES_ENABLED`                | Separately operated broker, reviewed immutable runner image, matching API/runtime socket and image pins; no Docker authority in API/runtime |
 | `JSON_TRIGGERS_ENABLED`               | Python or connector JSON profile, current schema grants, owner-only paused creation and exact activation; timer worker also needs this flag |
 | `CONNECTORS_ENABLED`                  | Schema `0019_connector_catalog`, restricted broker LOGIN/NOLOGIN helper, matching public source pin/socket, reviewed exact account policy and active owned grant; separate encrypted vault/keyring |
-| `SCHEDULES_ENABLED`                   | Restricted scheduler principal; activated report with fresh-input collection or activated JSON timer with explicit fixed inputs             |
+| `SCHEDULES_ENABLED`                   | Restricted scheduler principal; activated JSON timer with explicit fixed inputs             |
 | Recognized AI key or `PLANNING_ENABLED` | Provider and model policy, explicit context consent and separate planning worker                                                       |
 | `DELIVERY_ENABLED`                    | Verified sender/recipient, reviewed exact payload or scoped standing authorization, separate delivery worker                                |
 | `CONNECTIONS_ENABLED`                 | Reviewed IMAP endpoint/account policy, explicit private grant and separate source worker; recurring cadence is opt-in per grant             |

@@ -49,7 +49,7 @@ filtered workflow fail closed until a private portable-parameter contract exists
 New AI filter proposals use separately versioned request-literal checks and
 require explicit review; no model output activates a publication or schedule.
 The workflow guide describes how to configure filter conditions on the canvas
-and inspect the result. [Filter report rows](../../docs/workflows.md#filter-report-rows)
+and inspect the result.
 
 ## Typed bindings and defaults
 

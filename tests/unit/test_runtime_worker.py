@@ -1,4 +1,5 @@
 import hashlib
+import json
 import multiprocessing
 import os
 import signal
@@ -19,6 +20,7 @@ from conceptflowai.runtime.kernel import ExecutableNode, ExecutionKernel, Kernel
 from conceptflowai.runtime.repository import Claim, OutboxClaim, RunRecord, RuntimeJobs, StepRecord
 from conceptflowai.runtime.transport import TransportError, Wakeup
 from conceptflowai.runtime.worker import OutboxDispatcher, ProcessExecutor, RuntimeWorker
+from conceptflowai.sandbox import source_hash
 from conceptflowai.workflows.documents import InstalledImplementation, publication_snapshot
 
 
@@ -47,7 +49,7 @@ def broken(inputs: dict[str, Any], config: dict[str, Any], context: NodeContext)
 def kernel_for(handler: Any = echo) -> ExecutionKernel:
     return ExecutionKernel(
         {
-            ("artifact.output", "1.0.0"): ExecutableNode(
+            ("python.function", "1.0.0"): ExecutableNode(
                 InstalledImplementation(hashlib.sha256(b"synthetic-test-only-handler").hexdigest()),
                 handler,
             ),
@@ -72,11 +74,26 @@ def definition() -> dict[str, Any]:
         "nodes": [
             {
                 "id": "output",
-                "type": "artifact.output",
+                "type": "python.function",
                 "type_version": "1.0.0",
                 "label": "Fixture",
-                "inputs": {"artifact_id": {"source": "literal", "value": "fixture-artifact"}},
-                "config": {},
+                "inputs": {"value": {"source": "input", "pointer": ""}},
+                "config": {
+                    "source": "def main(inputs): return inputs",
+                    "approved_source_hash": source_hash("def main(inputs): return inputs"),
+                    "input_schema": {
+                        "type": "object",
+                        "properties": {},
+                        "required": [],
+                        "additionalProperties": False,
+                    },
+                    "output_schema": {
+                        "type": "object",
+                        "properties": {},
+                        "required": [],
+                        "additionalProperties": False,
+                    },
+                },
             }
         ],
         "edges": [],
@@ -84,11 +101,11 @@ def definition() -> dict[str, Any]:
         "policy": {
             "run_timeout_seconds": 60,
             "max_parallel_steps": 1,
-            "max_attempts": 3,
+            "max_attempts": 1,
             "max_ai_tokens": 0,
             "max_external_actions": 0,
         },
-        "outputs": {"artifact": {"source": "node", "node_id": "output", "pointer": "/artifact_id"}},
+        "outputs": {"result": {"source": "node", "node_id": "output", "pointer": "/value"}},
     }
 
 
@@ -97,11 +114,16 @@ def context() -> NodeContext:
 
 
 def execute(handler: Any, *, timeout: float = 5, heartbeat: Any = lambda: True) -> dict[str, Any]:
+    fixture = Path(__file__).parents[2] / "packages/workflow-schema/fixtures/conditional.valid.json"
+    document = json.loads(fixture.read_text())
+    kernel = ExecutionKernel(
+        {("logic.if", "1.0.0"): ExecutableNode(InstalledImplementation("1" * 64), handler)}
+    )
     return ProcessExecutor().run(
-        kernel_for(handler),
-        definition(),
-        "output",
-        {"artifact_id": "fixture-artifact"},
+        kernel,
+        document,
+        "condition",
+        {"selected_port": "true"},
         context(),
         timeout_seconds=timeout,
         heartbeat=heartbeat,
@@ -113,7 +135,7 @@ def execute(handler: Any, *, timeout: float = 5, heartbeat: Any = lambda: True) 
 def test_child_executes_trusted_registry_using_json_and_hides_payload_logs(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    assert execute(echo) == {"artifact_id": "fixture-artifact"}
+    assert execute(echo) == {"selected_port": "true"}
     assert "private handler" not in capfd.readouterr().out
 
 
@@ -223,14 +245,14 @@ def test_worker_commits_last_step_and_final_outputs_with_fencing() -> None:
     item = claim()
     jobs = jobs_for(item)
     executor = Mock(spec=ProcessExecutor)
-    executor.run.return_value = {"artifact_id": "fixture-artifact"}
+    executor.run.return_value = {"value": {}}
     worker = RuntimeWorker(settings(), cast(RuntimeJobs, jobs), kernel_for(), executor=executor)
     assert worker.run_once() is True
     jobs.finish.assert_called_once_with(
         item.step.id,
         item.lease_token,
-        {"artifact_id": "fixture-artifact"},
-        run_outputs={"artifact": "fixture-artifact"},
+        {"value": {}},
+        run_outputs={"result": {}},
     )
     assert jobs.mark_started.call_args.args[0:2] == (item.step.id, item.lease_token)
     assert len(jobs.mark_started.call_args.args[2]) == 64

@@ -337,7 +337,6 @@ def build_profiles(
         "redis_url": "redis://localhost:1/0",
         "web_assets_directory": str(web_directory()),
         "artifacts_enabled": True,
-        "report_nodes_enabled": True,
         "schedules_enabled": True,
         "json_triggers_enabled": True,
         "workspace_deletion_requests_enabled": False,
@@ -350,7 +349,6 @@ def build_profiles(
     }
     planning = {
         "planning_database_url": db("conceptflowai_planning_worker"),
-        "report_nodes_enabled": True,
         **python,
         **connectors,
         **_planning_options(user["planning"]),
@@ -383,7 +381,6 @@ def build_profiles(
     runtime: dict[str, Any] = {
         "runtime_database_url": db("conceptflowai_runtime_worker"),
         "redis_url": "redis://localhost:1/0",
-        "report_nodes_enabled": True,
         **storage,
         **python,
         **connectors,
@@ -393,7 +390,6 @@ def build_profiles(
     scheduler = {
         "scheduler_database_url": db("conceptflowai_scheduler_worker"),
         "schedules_enabled": True,
-        "report_nodes_enabled": True,
         "json_triggers_enabled": True,
         **python,
         **connectors,

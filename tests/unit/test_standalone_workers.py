@@ -204,7 +204,7 @@ def test_runtime_uses_sql_claims_and_bounded_outbox_ack_without_redis(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import conceptflowai.config as config
-    import conceptflowai.runtime.reporting as reporting
+    import conceptflowai.runtime.configuration as runtime_configuration
     import conceptflowai.runtime.repository as repository
     import conceptflowai.runtime.transport as transport
     import conceptflowai.runtime.worker as implementation
@@ -224,8 +224,7 @@ def test_runtime_uses_sql_claims_and_bounded_outbox_ack_without_redis(
     jobs = Mock()
     jobs.claim_outbox.return_value = SimpleNamespace(id=uuid4(), lease_token=uuid4())
     monkeypatch.setattr(repository, "RuntimeJobs", Mock(return_value=jobs))
-    components = SimpleNamespace(kernel=Mock(), artifact_io_factory=Mock(), close=Mock())
-    monkeypatch.setattr(reporting, "configured_runtime", Mock(return_value=components))
+    monkeypatch.setattr(runtime_configuration, "configured_kernel", Mock(return_value=Mock()))
     worker = Mock()
     worker.run_once.return_value = False
     monkeypatch.setattr(implementation, "RuntimeWorker", Mock(return_value=worker))
@@ -240,7 +239,6 @@ def test_runtime_uses_sql_claims_and_bounded_outbox_ack_without_redis(
     jobs.reconcile.assert_called_once()
     worker.run_once.assert_called_once()
     redis.assert_not_called()
-    components.close.assert_called_once()
     engine.dispose.assert_called_once()
 
 
@@ -358,7 +356,6 @@ def test_scheduler_pins_the_native_python_policy_for_timer_admission(
     import conceptflowai.config as config
     import conceptflowai.nodes.registry as registry
     import conceptflowai.scheduling.repository as repository
-    import conceptflowai.scheduling.worker as implementation
     import conceptflowai.triggers.worker as triggers
 
     cfg = SimpleNamespace(
@@ -383,9 +380,6 @@ def test_scheduler_pins_the_native_python_policy_for_timer_admission(
     kernel = Mock()
     install = Mock(return_value=kernel)
     monkeypatch.setattr(registry, "installed_kernel", install)
-    worker = Mock()
-    worker.run_once.return_value = 1
-    monkeypatch.setattr(implementation, "SchedulerWorker", Mock(return_value=worker))
     json_timers = Mock(return_value=1)
     monkeypatch.setattr(triggers, "process_due_json_triggers", json_timers)
     monkeypatch.setattr(workers, "_loop", lambda control, tick, interval: tick())

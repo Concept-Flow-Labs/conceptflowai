@@ -11,8 +11,8 @@ toolchains.
 ```
 
 Open [the dev app](http://localhost:8000/app/) and sign in with `admin` /
-`admin`. Startup initializes the database and object store, applies migrations,
-and starts Keycloak, the API, Vite, and the runtime and artifact workers. Use the
+`admin`. Startup applies database migrations and starts PostgreSQL, Redis,
+Keycloak, the API, Vite, and the runtime worker. Use the
 same command to resume. The stack stores its development data in named Docker
 volumes under the `conceptflowai-contributor` project.
 
@@ -23,7 +23,7 @@ volumes under the `conceptflowai-contributor` project.
 ```
 
 Python API edits auto-reload, and Vite applies frontend edits in the browser.
-After editing worker code, run `./infra/compose/dev.sh restart runtime artifacts`.
+After editing worker code, run `./infra/compose/dev.sh restart runtime`.
 After changing dependencies, shared packages, configuration files or migrations, rerun
 `./infra/compose/dev.sh up`, or `./infra/compose/dev.sh up-python --no-build`
 when using the Python runner with existing images. A running worker keeps its
@@ -46,8 +46,7 @@ launcher and macOS sandbox testing.
 
 This builds the Python runner, pins its image ID, and starts the isolated broker
 before the API and runtime worker. Repeating `up-python` reuses the same project,
-its containers where possible, and its data volumes. Compose can rerun migration
-and object-store initialization on startup. Docker checks its build cache on a
+its containers where possible, and its data volumes. Compose can rerun migrations on startup. Docker checks its build cache on a
 regular startup. For a faster startup with existing, up-to-date images, run
 `./infra/compose/dev.sh up-python --no-build`. The plain `up` mode also accepts
 `--no-build`. The Docker socket is mounted only in the broker and defaults to
@@ -60,16 +59,14 @@ If the broker reports a cleanup failure, follow the
 ### Enable OpenAI in the contributor stack
 
 Set `OPENAI_API_KEY` in the repository root's private `.env` and rerun
-`./infra/compose/dev.sh up-python`. The launcher also enables OpenAI on
-`./infra/compose/dev.sh up` for workflow planning. The API advertises the OpenAI
+`./infra/compose/dev.sh up-python`. The API advertises the OpenAI
 preset using a public marker, and the planning worker receives the real key as
 a Compose secret. Keep `PLANNING_ENABLED` and
 `PLANNING_EXTERNAL_PROCESSING_ALLOWED` unset or `true` to list the provider.
 To apply key changes, rerun the same startup command. Compose replaces the
 planning worker when the key changes and keeps it running on an unchanged startup.
 
-Open **Settings** to choose the provider and model for Action Nodes and
-workflow planning. Allow external Action processing in Settings to use OpenAI
+Open **Settings** to choose the provider and model for Action Nodes. Allow external Action processing in Settings to use OpenAI
 with the canvas. Use
 `./infra/compose/dev.sh logs -f planning` to inspect the worker's status.
 The API reloads Python source automatically. After changing shared planning
@@ -122,10 +119,6 @@ Both run their focused tests first, then start a disposable PostgreSQL/Redis
 environment. Preview each recipe with `make -n` and use the local images listed
 in the [integration harness guide](../infra/testing/README.md).
 
-To exercise the sign-in and report journey in a browser, start the dedicated
-fixture and sign in through the local development Keycloak realm.
-[Browser fixture setup](../infra/testing/README.md#separate-browser-acceptance-fixture)
-
 ## JSON/Python workflow verification
 
 `make test-unit` includes schema assignability, isolated-broker policy/transport,
@@ -135,27 +128,9 @@ function generation/approval/dispatch and JSON-trigger admission/HTTP contracts.
 
 Run the isolated `database` profile to test trigger permissions, replay, timers,
 quotas and concurrent archive/admission requests. The `normal` profile also
-covers storage and report execution. To test custom Python on the server,
+covers optional storage integration. To test custom Python on the server,
 build the runner with `make python-sandbox-build`, inspect its immutable image
 ID and configure the broker. [Runner setup](#enable-isolated-python-functions)
-
-## Interpret planning evaluation scope
-
-To interpret a planning evaluation, annotate its checkpoint with the installed
-aggregate contract. The tool reads the checkpoint offline and creates a separate
-private report. Pass `--aggregate-version 1.0.0` when evaluating the legacy
-contract.
-
-```sh
-uv run --locked python -m conceptflowai.planning.evaluation_scope \
-  --checkpoint .cache/planning-evaluation/checkpoint-RUN_ID.json \
-  --output .cache/planning-evaluation/scope-RUN_ID.json
-```
-
-The output includes the checkpoint and corpus hashes, aggregate contract version
-and original target verdicts. Choose a new output filename for each evaluation.
-See the [planning evaluation guide](operations/ai-evaluation.md) for running
-the corpus and interpreting results.
 
 ## Integration fixture setup
 
@@ -194,11 +169,7 @@ make identity-up
 For an existing checkout, preserve your local environment files and add missing
 settings from the [API template](../infra/env/api.env.example) or the corresponding
 [worker template](../infra/env/). `make env-init`
-creates only missing core files; existing files are preserved without merging
-or replacing their values. In particular, `.env` needs
-`REPORT_NODES_ENABLED=true`; `.env.runtime` needs that flag and the separate
-`OBJECT_STORE_RUNTIME_ACCESS_KEY`/`OBJECT_STORE_RUNTIME_SECRET_KEY` storage
-identity. Both examples define `RUN_ARTIFACT_MAX_BYTES=104857600`. Inspect the
+creates only missing core files and preserves existing values. Inspect the
 current schema and pending migrations before running `make migrate` with the
 separate migration principal. Review any missing role grants or storage policies
 as a scoped change; preserve existing credentials and bucket data. Do not rerun
@@ -461,7 +432,7 @@ Then follow [Create a Python function workflow](workflows.md#create-a-python-fun
 to save, test, publish, and run it from the browser.
 
 To generate functions, enable Python in `.env.planning` and use the same image ID
-and `REPORT_NODES_ENABLED` flag as the API. Configure the same planning policy
+as the API. Configure the same planning policy
 and start the planning worker. It needs no sandbox socket. Function tests and
 preflight require a running broker. You can save and review drafts without
 executing code.
@@ -469,7 +440,7 @@ executing code.
 For webhooks add `JSON_TRIGGERS_ENABLED=true` to `.env`. For JSON timers also set
 `SCHEDULES_ENABLED=true` in `.env`; in `.env.scheduler` enable
 `SCHEDULES_ENABLED`, `PYTHON_NODES_ENABLED` and `JSON_TRIGGERS_ENABLED`, set the same
-`SANDBOX_IMAGE_DIGEST`, and align `REPORT_NODES_ENABLED` with the API. Start
+`SANDBOX_IMAGE_DIGEST`, and start
 `make scheduler-worker` with its own restricted credentials. It admits work and
 gets no broker capability, object-store credentials or provider keys. These flags
 do not create or activate any trigger. Keep the broker and runtime worker running
@@ -544,12 +515,10 @@ worker. The API lists the available models. The worker makes the provider calls.
    `ANTHROPIC_API_KEY` to your Anthropic key. Azure also requires its endpoint
    and deployment name. [All provider keys](operations/local-release.md#ai-provider-keys)
 3. If an older `.env` or `.env.planning` sets `PLANNING_ENABLED=false`, remove
-   the line from that file to allow automatic setup. Leave `REPORT_NODES_ENABLED=true`
-   to use the workflow planner. [Worker settings](../infra/env/planning.env.example)
+   the line from that file to allow automatic setup. Enable Python Actions in the API and worker. [Worker settings](../infra/env/planning.env.example)
 4. Restart the API with its usual command and start or restart `make planning-worker` in
-   a separate terminal. In the workflow library, choose **Describe a workflow**
-   to see the available model and review what will be sent.
-   [Using AI assistance](workflows.md#use-ai-assistance)
+   a separate terminal. Open **Settings** to choose an available model, then use **Generate code** on an Action.
+   [Generate a function with AI](workflows.md#generate-a-function-with-ai)
 
 If you keep provider secrets exclusively in worker settings, set the API’s
 provider key to the literal value `worker-only` in `.env` and put its real value
@@ -599,9 +568,6 @@ conservatively retains allowance.
 `make planning-reconcile` recovers expired leases. `make planning-purge` expires
 private planning content after the configured retention period (default seven
 days, maximum thirty). Review the workspace's remaining budget in **Usage**.
-The separate live evaluation command reads the API’s `.env` and its own process
-environment. When using the API placeholder, supply the real key to the
-evaluation process if you choose to make live calls. [AI evaluation guide](operations/ai-evaluation.md)
 
 ### Configure email, schedules and mailbox imports
 
@@ -640,10 +606,10 @@ resending. Defaults allow 10 possible submissions per actor/day, 20 per workspac
 three explicit attempts and a one-hour approval window within a 24-hour lifetime,
 further bounded by PDF expiry. [Uncertain-outcome recovery](operations/local-operations.md#external-or-uncertain-outcomes)
 
-**Recurring and mailbox services.** Review the exact published revision,
-collection policy, recurrence and timezone before report-schedule activation;
-each report occurrence needs a fresh file. JSON timers instead reuse their
-explicitly saved values as described in [JSON starts](workflows.md#start-from-a-webhook-or-json-timer). For IMAP, configure `CONNECTION_PROVIDERS` with a
+**JSON timers and mailbox services.** Configure timers on the published
+workflow. [JSON starts](workflows.md#start-from-a-webhook-or-json-timer)
+
+For IMAP, configure `CONNECTION_PROVIDERS` with a
 reviewed TLS endpoint/account/folder policy in API and worker, then grant explicit
 user consent. Existing-message intake and polling each need their own review.
 The adapter reads messages over TLS. [Mailbox setup](workflows.md#connect-a-mailbox)

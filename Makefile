@@ -18,10 +18,7 @@ export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 .PHONY: plan-integration-isolated test-integration-isolated test-integration-harness
 .PHONY: operations-help
 .PHONY: package standalone help-dev
-.PHONY: eval-ai-fixtures eval-ai-live backup-check restore-drill
-AI_PROVIDER ?= openai
-AI_MODEL ?= gpt-6-luna
-AI_EVAL_ARGS ?=
+.PHONY: backup-check restore-drill
 RESTORE_ARGS ?=
 
 help:
@@ -56,7 +53,7 @@ help-dev:
 	  'python-sandbox-build Build the separately reviewed local Python runner image' \
 	  'python-sandbox-broker Start the isolated runner; requires immutable SANDBOX_IMAGE_ID' \
 	  'scheduler-setup Generate private credentials for the two restricted local scheduler roles' \
-	  'scheduler-worker Admit activated fresh-file reports and opt-in fixed-JSON timers' \
+	  'scheduler-worker Admit scheduled JSON workflows' \
 	  'scheduler-once  Process one bounded due-binding batch' \
 	  'connection-worker/connection-once Import reviewed read-only mailbox sources' \
 	  'connector-describe Print public adapter implementation/catalog pins without loading secrets' \
@@ -68,9 +65,7 @@ help-dev:
 	  'delivery-worker  Process approved post-run report notices with a restricted role' \
 	  'delivery-once    Process one eligible delivery or read-only reconciliation' \
 	  'delivery-reconcile Recover expired delivery leases without blind resend' \
-	  'eval-ai-fixtures Run deterministic synthetic planning corpus checks' \
-	  'eval-ai-live      Preview bounded synthetic provider evaluation; AI_EVAL_ARGS=--execute opts in' \
-	  'backup-check      Check a supplied BACKUP_MANIFEST; external recovery gates remain explicit' \
+			  'backup-check      Check a supplied BACKUP_MANIFEST; external recovery gates remain explicit' \
 	  'restore-drill     Preview isolated metadata/native-object recovery; RESTORE_ARGS=--execute opts in' \
 	  'lint/typecheck    Check formatting, lint rules and Python types' \
 	  'format            Apply Python formatting' \
@@ -172,12 +167,6 @@ connection-once:
 
 operations-help:
 	$(UV) run --locked python -m conceptflowai.operations.operator --help
-
-eval-ai-fixtures:
-	$(UV) run --locked pytest tests/unit/test_planning_evaluation.py tests/unit/test_planning_live_evaluation.py
-
-eval-ai-live:
-	$(UV) run --locked python -m conceptflowai.planning.live_evaluation --provider $(AI_PROVIDER) --model $(AI_MODEL) $(AI_EVAL_ARGS)
 
 backup-check:
 	@test -n "$(BACKUP_MANIFEST)" || { printf '%s\n' 'Set BACKUP_MANIFEST to the reviewed manifest path.' >&2; exit 1; }
@@ -282,11 +271,11 @@ compose-check:
 # These never run integration cleanup against existing development services.
 .PHONY: test-runtime-faults test-security
 test-runtime-faults:
-	$(UV) run --locked pytest -q tests/unit/test_runtime_process_cleanup.py tests/unit/test_runtime_worker.py tests/unit/test_runtime_worker_io.py tests/unit/test_runtime_transport.py tests/unit/test_delivery_worker.py tests/unit/test_connection_worker.py tests/unit/test_xlsx_runtime_isolation.py
+	$(UV) run --locked pytest -q tests/unit/test_runtime_process_cleanup.py tests/unit/test_runtime_worker.py tests/unit/test_runtime_transport.py tests/unit/test_delivery_worker.py tests/unit/test_connection_worker.py
 	$(UV) run --locked python infra/testing/isolated_integration.py --run --profile database
 
 test-security:
-	$(UV) run --locked pytest -q tests/unit/test_oidc.py tests/unit/test_workflow_documents.py tests/unit/test_runtime_kernel.py tests/unit/test_connection_broker.py tests/unit/test_delivery_domain.py tests/unit/test_planning_prompts.py tests/unit/test_planning_providers.py
+	$(UV) run --locked pytest -q tests/unit/test_oidc.py tests/unit/test_workflow_documents.py tests/unit/test_runtime_kernel.py tests/unit/test_connection_broker.py tests/unit/test_delivery_domain.py tests/unit/test_python_function_planning.py tests/unit/test_planning_providers.py
 	$(UV) run --locked python infra/testing/isolated_integration.py --run --profile database
 
 .PHONY: connector-broker connector-describe

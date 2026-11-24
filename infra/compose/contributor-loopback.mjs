@@ -12,9 +12,5 @@ export function forwardLoopback(port, host, targetPort) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   forwardLoopback(Number(process.env.CFA_DEV_KEYCLOAK_PORT), "keycloak", 8080);
-  forwardLoopback(
-    Number(process.env.CFA_DEV_OBJECTSTORE_PORT),
-    "objectstore",
-    9000,
-  );
+
 }

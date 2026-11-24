@@ -1,6 +1,5 @@
 import json
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -8,7 +7,6 @@ import pytest
 from pydantic import ValidationError
 
 from conceptflowai.config import Settings
-from conceptflowai.runtime.kernel import KernelError
 from conceptflowai.scheduling.service import (
     BindingRequest,
     CollectionRequest,
@@ -23,7 +21,10 @@ def settings(*, enabled: bool = False) -> Settings:
         _env_file=None,
         database_url="postgresql://fixture:fixture@localhost/fixture",
         redis_url="redis://localhost:6379/0",
-        report_nodes_enabled=enabled,
+        json_triggers_enabled=enabled,
+        python_nodes_enabled=enabled,
+        sandbox_image_digest="sha256:" + "a" * 64 if enabled else None,
+        sandbox_socket_path="/fixture/runner.sock" if enabled else None,
         artifacts_enabled=enabled,
         schedules_enabled=enabled,
         object_store_endpoint="http://localhost:9000",
@@ -58,7 +59,7 @@ def test_collection_policy_rejects_ambiguous_or_unbounded_inputs(change: dict[st
 def test_disabled_collection_admission_does_no_repository_work() -> None:
     repository, kernel = Mock(), Mock()
     service = SchedulingService(settings(), repository, kernel)
-    with pytest.raises(SchedulingServiceError, match="SCHEDULES_DISABLED"):
+    with pytest.raises(SchedulingServiceError, match="INPUT_COLLECTIONS_DISABLED"):
         service.create_collection(uuid4(), uuid4(), CollectionRequest(name="Sales"), "fixture")
     repository.create_collection.assert_not_called()
     kernel.verify_snapshot.assert_not_called()
@@ -89,18 +90,10 @@ def test_preview_uses_explicit_zone_and_earlier_dst_fold() -> None:
     assert result.fold_policy == "earlier" and result.gap_policy == "skip"
 
 
-def test_pinned_installation_is_verified_before_storing_schedule() -> None:
+def test_retired_schedule_rejects_creation_before_repository_access() -> None:
     actor, workspace_id, workflow_id = uuid4(), uuid4(), uuid4()
     repository, kernel = Mock(), Mock()
     service = SchedulingService(settings(enabled=True), repository, kernel)
-    service.workflows = Mock()
-    service.workflows.get_revision.return_value = SimpleNamespace(
-        workspace_id=workspace_id,
-        definition={},
-        definition_hash="a" * 64,
-        execution_hash="b" * 64,
-        pinned_dependencies=[],
-    )
     request = BindingRequest.model_validate_json(
         json.dumps(
             {
@@ -113,27 +106,8 @@ def test_pinned_installation_is_verified_before_storing_schedule() -> None:
             }
         )
     )
-    kernel.verify_snapshot.side_effect = KernelError("NODE_IMPLEMENTATION_CHANGED")
-    with pytest.raises(KernelError) as caught:
+    with pytest.raises(SchedulingServiceError) as caught:
         service.create_binding(actor, workspace_id, request, "fixture")
-    assert caught.value.code == "NODE_IMPLEMENTATION_CHANGED"
+    assert caught.value.code == "REPORT_SCHEDULES_RETIRED"
     repository.create_binding.assert_not_called()
-    kernel.verify_snapshot.side_effect = None
-    service.create_binding(actor, workspace_id, request, "fixture")
-    spec = repository.create_binding.call_args.args[2]
-    assert spec.run_timeout_seconds == 1800 and spec.max_active_runs == 10
-    assert spec.max_artifact_bytes == 104_857_600
-    assert spec.recurrence == request.recurrence.model_dump(mode="json")
-
-
-def test_scheduler_worker_disabled_flag_prevents_all_admission() -> None:
-    from conceptflowai.config import SchedulerWorkerSettings
-    from conceptflowai.scheduling.worker import SchedulerWorker
-
-    configuration = SchedulerWorkerSettings(
-        _env_file=None, scheduler_database_url="postgresql://fixture:fixture@localhost/fixture"
-    )
-    jobs = Mock()
-    assert SchedulerWorker(configuration, jobs, Mock()).run_once() == 0
-    jobs.due_bindings.assert_not_called()
-    jobs.advance.assert_not_called()
+    kernel.verify_snapshot.assert_not_called()

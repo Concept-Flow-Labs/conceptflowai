@@ -49,12 +49,10 @@ class Reader:
 def stored_revision(*, stale: bool = False) -> RevisionRecord:
     workflow_id = uuid4()
     definition = admit_draft(
-        json.loads(
-            (ROOT / "packages/workflow-schema/fixtures/sales-report.valid.json").read_text()
-        ),
+        json.loads((ROOT / "packages/workflow-schema/fixtures/ai-node.valid.json").read_text()),
         workflow_id,
     )
-    implementations = installed_kernel().installed_implementations()
+    implementations = installed_kernel(ai_node_model="synthetic-model").installed_implementations()
     if stale:
         implementations = {
             key: InstalledImplementation("0" * 64, copy.deepcopy(value.asset_digests))
@@ -103,7 +101,11 @@ def test_publication_list_and_detail_use_current_snapshot_verification(
     path: str, mode: str
 ) -> None:
     record = stored_revision(stale=mode == "stale")
-    kernel = ExecutionKernel() if mode == "missing" else installed_kernel()
+    kernel = (
+        ExecutionKernel()
+        if mode == "missing"
+        else installed_kernel(ai_node_model="synthetic-model")
+    )
     with route_client(record, kernel) as client:
         base = f"/api/v1/workflows/{record.workflow_id}"
         if path == "publish":
@@ -138,7 +140,9 @@ def test_richer_portable_graph_and_absent_kernel_remain_unavailable() -> None:
     )
     assert validate_workflow(branch).valid
     assert (
-        revision_view(replace(record, definition=branch), installed_kernel()).execution_available
+        revision_view(
+            replace(record, definition=branch), installed_kernel(ai_node_model="synthetic-model")
+        ).execution_available
         is False
     )
     assert revision_view(record).execution_available is False
@@ -162,7 +166,9 @@ def test_current_installation_is_rechecked_and_missing_assets_fail_closed(
     kernel = ExecutionKernel(
         {
             key: ExecutableNode(value, never_execute)
-            for key, value in installed_kernel().installed_implementations().items()
+            for key, value in installed_kernel(ai_node_model="synthetic-model")
+            .installed_implementations()
+            .items()
         },
         registry_verifier=verifier,
     )
@@ -187,7 +193,7 @@ def test_application_factory_passes_its_actual_runtime_kernel(
             configuration,
             Probe(),
             database_engine=Mock(spec=Engine),
-            runtime_kernel=installed_kernel(),
+            runtime_kernel=installed_kernel(ai_node_model="synthetic-model"),
         ),
         base_url=ORIGIN,
     ) as client:

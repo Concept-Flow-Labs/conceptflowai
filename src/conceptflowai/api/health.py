@@ -46,7 +46,9 @@ class InfrastructureProbe:
                 (
                     self.settings.oidc_issuer_url,
                     self.settings.artifacts_enabled,
-                    self.settings.report_nodes_enabled,
+                    self.settings.python_nodes_enabled,
+                    self.settings.connectors_enabled,
+                    self.settings.ai_node_model,
                     self.settings.planning_enabled,
                     self.settings.delivery_enabled,
                     self.settings.schedules_enabled,

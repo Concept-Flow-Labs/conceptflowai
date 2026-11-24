@@ -209,9 +209,9 @@ def test_native_readiness_checks_database_and_durable_queue_without_redis(
 
 
 def test_default_and_explicit_docker_kernel_policy_have_the_same_existing_contract() -> None:
-    implicit = registry.installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    implicit = registry.installed_kernel(python_image_digest=IMAGE)
     explicit = registry.installed_kernel(
-        python_image_digest=IMAGE, include_reports=False, python_policy_version=DOCKER_POLICY
+        python_image_digest=IMAGE, python_policy_version=DOCKER_POLICY
     )
     assert implicit.installed_implementations() == explicit.installed_implementations()
     entry = implicit.installed_implementations()["python.function", "1.0.0"]
@@ -226,9 +226,9 @@ def test_default_and_explicit_docker_kernel_policy_have_the_same_existing_contra
 
 
 def test_native_policy_is_pinned_and_cannot_execute_a_docker_publication_or_vice_versa() -> None:
-    docker = registry.installed_kernel(python_image_digest=IMAGE, include_reports=False)
+    docker = registry.installed_kernel(python_image_digest=IMAGE)
     native = registry.installed_kernel(
-        python_image_digest=IMAGE, include_reports=False, python_policy_version=NATIVE_POLICY
+        python_image_digest=IMAGE, python_policy_version=NATIVE_POLICY
     )
     native_entry = native.installed_implementations()["python.function", "1.0.0"]
     assert set(native_entry.asset_digests) == {"sandbox:image", "sandbox:policy"}
@@ -247,12 +247,11 @@ def test_native_policy_is_pinned_and_cannot_execute_a_docker_publication_or_vice
 
 def test_native_publication_cannot_run_under_a_different_environment_pin() -> None:
     original = registry.installed_kernel(
-        python_image_digest=IMAGE, include_reports=False, python_policy_version=NATIVE_POLICY
+        python_image_digest=IMAGE, python_policy_version=NATIVE_POLICY
     )
     snapshot = publication_snapshot(definition(), 1, original.installed_implementations())
     changed = registry.installed_kernel(
         python_image_digest="sha256:" + "2" * 64,
-        include_reports=False,
         python_policy_version=NATIVE_POLICY,
     )
     with pytest.raises(KernelError) as failure:
@@ -269,9 +268,7 @@ def test_native_publication_cannot_run_under_a_different_environment_pin() -> No
 def test_both_policy_kernels_recheck_source_pins_before_a_published_run(
     monkeypatch: pytest.MonkeyPatch, policy: str
 ) -> None:
-    kernel = registry.installed_kernel(
-        python_image_digest=IMAGE, include_reports=False, python_policy_version=policy
-    )
+    kernel = registry.installed_kernel(python_image_digest=IMAGE, python_policy_version=policy)
     snapshot = publication_snapshot(definition(), 1, kernel.installed_implementations())
     monkeypatch.setattr(registry, "_SOURCE_MODULES", ())
     with pytest.raises(KernelError) as failure:
@@ -288,6 +285,5 @@ def test_kernel_rejects_an_unknown_python_confinement_policy() -> None:
     with pytest.raises(ValueError, match="supported Python confinement policy"):
         registry.installed_kernel(
             python_image_digest=IMAGE,
-            include_reports=False,
             python_policy_version="unrestricted-python",
         )

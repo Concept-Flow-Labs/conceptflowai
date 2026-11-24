@@ -94,16 +94,19 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 
 | To do this | Open this guide |
 | --- | --- |
-| Filter rows, calculate totals or work with Excel worksheets | [Data and calculations](docs/workflows.md#calculations-and-data-rules) · [Filters](docs/workflows.md#filter-report-rows) |
 | Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#generate-a-function-with-ai) |
 | Inspect the JSON a Python Action received and reuse it in an isolated test | [Debug an Action from a run](docs/workflows.md#debug-an-action-from-a-run) |
 | Continue a failed JSON workflow from its saved checkpoint | [Resume a failed workflow](docs/workflows.md#resume-a-failed-workflow) |
-| Run on a schedule or from an authenticated webhook | [Schedules with file inputs](docs/workflows.md#set-up-recurring-reports) · [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
+| Run on a schedule or from an authenticated webhook | [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
 | Connect to a database, API or outgoing webhook | [Connector catalog and permissions](docs/connectors.md) |
 | Import mailbox attachments | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) |
 | Review workspace notices from the bell in the upper-right header | [Notifications](docs/workflows.md#usage-and-notifications) |
 | Import, copy or archive a workflow | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
 | Permanently remove a workflow and its draft from the library | [Delete a workflow](docs/workflows.md#delete-a-workflow) |
+
+The graph editor supports **Action Node**, **Connection Node**, **AI Node**,
+**Conditional Node**, **Multi-Conditions Node**, and **Merge Node**. Configure
+Python, a connector broker, or a model as needed for your steps.
 
 ## Configure AI assistance
 
@@ -127,7 +130,7 @@ Restart the app from that folder and open **Settings**. The provider and model
 selection applies across the workspace in your browser. To use an external
 provider for Actions, allow it to process requirements and declared schemas
 for the Action and connected values. Review any
-report-planning context separately when you submit a report request.
+Action context before submitting a generation or review request.
 [All supported keys and Azure setup](docs/operations/local-release.md#ai-provider-keys)
 
 AI is required for the Action chatbot and code generation. Published workflows
@@ -160,15 +163,19 @@ draft previews. It returns text, with up to 1,024 output tokens per node.
 
 ## Troubleshooting
 
+Older file-report workflows remain in the library for lifecycle management and
+run history. Their report steps have been retired. Create a new workflow with
+the available steps to continue building. After upgrading, republish an existing
+JSON workflow if its execution pins are out of date.
+
 | If you see this | Try this |
 | --- | --- |
 | The browser didn't open | Open the local URL printed by `conceptflowai start`. From another terminal with the environment active, `conceptflowai status` shows the running address. |
 | Sign-in fails on an existing installation | Run `conceptflowai login` to see the username and password saved for that installation. |
 | Sign-in on the split-service development server | Use `admin` / `admin`. For a local Keycloak realm seeded with the old login, see [Fixture sign-in](docs/development.md#fixture-sign-in). |
-| A workflow won't publish or run | Review **Concept Flow AI Bot** in the guided builder or **Draft validation** in the graph editor. Correct the flagged settings and save the draft. For a report, select a validated file matching the published reader. |
+| A workflow won't publish or run | Review **Concept Flow AI Bot** in the guided builder or **Draft validation** in the graph editor. Correct the flagged settings and save the draft. Republish if the saved revision pins an older implementation. |
 | A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
 | A database connector reports `CONNECTOR_DRIVER_UNAVAILABLE` | Install the matching optional driver in the ConceptFlowAI environment and restart. [Database connector setup](docs/connectors.md#sql-databases--up-to-3-operations-each) |
-| A scheduled report doesn't start | Keep the app running, activate the schedule, and enroll a fresh matching file for each occurrence. |
 | **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
 | **Add AI Node** is disabled | Set a dated OpenAI model for AI Nodes and restart. Check that external model processing is enabled for the workspace. |
@@ -177,8 +184,7 @@ draft previews. It returns text, with up to 1,024 output tokens per node.
 | AI generation says the planning worker could not verify the request | Retry from the saved draft. If the contributor stack was running while you updated the code, run `./infra/compose/dev.sh restart planning`. If the update includes a database migration, first run `./infra/compose/dev.sh up-python --no-build` to apply it using existing images. |
 
 This release supports single-user local workflows, including conditional
-routing in JSON workflows. We tested reports and isolated Python steps on macOS with CPython 3.13,
-3.14 and 3.15, and reports on Linux ARM64 with CPython 3.15.
+routing in JSON workflows.
 [Platform support and upgrading Python](docs/operations/local-release.md#native-wheel-installation)
 
 ## Contributing
@@ -192,13 +198,13 @@ development stack with isolated Python functions enabled:
 
 Open [the development app](http://localhost:8000/app/) and sign in with `admin` /
 `admin`. Repeating `up-python` reuses the same Docker Compose project and checks
-the images with Docker's build cache. Run `./infra/compose/dev.sh up-python --no-build`
+the images with Docker's build cache. The contributor stack uses PostgreSQL and Redis. File services are configured separately for mailbox imports or historical downloads. Run `./infra/compose/dev.sh up-python --no-build`
 to skip image builds when the local images are up to date. Use
 `./infra/compose/dev.sh up` for development without the Python broker.
 Run `./infra/compose/dev.sh check` to run contributor checks and
 `./infra/compose/dev.sh down` to stop the stack while keeping its data.
 
-For OpenAI-assisted workflow and Python generation in the development stack,
+For OpenAI-assisted Python generation in the development stack,
 set `OPENAI_API_KEY` in the repo root's private `.env` and rerun
 `./infra/compose/dev.sh up-python`. The launcher starts the planning worker and
 the provider and model selectors list the OpenAI preset.

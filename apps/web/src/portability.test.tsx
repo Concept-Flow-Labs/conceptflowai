@@ -1,8 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import fixture from "../../../packages/workflow-schema/fixtures/sales-report.valid.json";
-import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
-import { ApiError, reportEditorReady, reportInputReadiness } from "./api";
+import { ApiError } from "./api";
 import { createCompletionScope } from "./queryPolicy";
 import {
   copyWorkflowName,
@@ -278,91 +276,6 @@ describe("captured review, tenant scope and retry identity", () => {
 });
 
 describe("setup and import review", () => {
-  it("recognizes only standard single-file report inputs and exact immediate-predecessor bindings", () => {
-    const standard = structuredClone(fixture) as unknown as WorkflowDefinition;
-    expect(reportEditorReady(standard)).toBe(true);
-    const missing = structuredClone(standard);
-    missing.input_schema.properties = {};
-    missing.input_schema.required = [];
-    expect(reportEditorReady(missing)).toBe(false);
-    const exactUuid = structuredClone(standard);
-    exactUuid.input_schema.properties = {
-      sales_file: { type: "string", minLength: 36, maxLength: 36 },
-    };
-    expect(reportEditorReady(exactUuid)).toBe(true);
-    const extra = structuredClone(standard);
-    extra.input_schema.properties = {
-      ...(extra.input_schema.properties as object),
-      unresolved_private: { type: "string" },
-    };
-    extra.input_schema.required = ["sales_file", "unresolved_private"];
-    expect(reportEditorReady(extra)).toBe(false);
-    expect(
-      reportInputReadiness(
-        {
-          columns: ["region", "product", "revenue"],
-          rows: [],
-          row_count: 1,
-          truncated: false,
-        },
-        extra,
-      ).ready,
-    ).toBe(false);
-    const boundLiteral = structuredClone(standard);
-    boundLiteral.nodes[0].inputs.artifact_id = {
-      source: "literal",
-      value: "private-file",
-    };
-    expect(reportEditorReady(boundLiteral)).toBe(false);
-    const wrongVersion = structuredClone(standard);
-    wrongVersion.nodes[1].type_version = "9.0.0";
-    expect(reportEditorReady(wrongVersion)).toBe(false);
-    const wrongOutput = structuredClone(standard);
-    wrongOutput.outputs.report = {
-      source: "node",
-      node_id: "pdf",
-      pointer: "/artifact_id",
-    };
-    expect(reportEditorReady(wrongOutput)).toBe(false);
-    const failureEdge = structuredClone(standard);
-    failureEdge.edges[0].port = "failure";
-    expect(reportEditorReady(failureEdge)).toBe(false);
-    const duplicateId = structuredClone(standard);
-    duplicateId.nodes[1].id = duplicateId.nodes[0].id;
-    expect(reportEditorReady(duplicateId)).toBe(false);
-  });
-  it.each([
-    { minLength: 1000 },
-    { minLength: -1 },
-    { minLength: 0.5 },
-    { minLength: "1" },
-    { maxLength: 35 },
-    { maxLength: 36.5 },
-    { maxLength: null },
-    { pattern: "^private-value$" },
-    { format: "uuid" },
-    { $ref: "https://example.invalid/schema" },
-    { anyOf: [{ type: "string" }] },
-    { enum: ["00000000-0000-0000-0000-000000000000"] },
-    { const: "00000000-0000-0000-0000-000000000000" },
-  ])(
-    "blocks a source schema the current upload flow cannot satisfy: %j",
-    (constraint) => {
-      const value = structuredClone(fixture) as unknown as WorkflowDefinition;
-      value.input_schema.properties = {
-        sales_file: { type: "string", ...constraint },
-      };
-      expect(reportEditorReady(value)).toBe(false);
-    },
-  );
-  it("blocks unsupported root constraints before offering the single-file runner", () => {
-    const value = structuredClone(fixture) as unknown as WorkflowDefinition;
-    value.input_schema.const = { sales_file: "private-value" };
-    expect(reportEditorReady(value)).toBe(false);
-    delete value.input_schema.const;
-    value.input_schema.description = 42;
-    expect(reportEditorReady(value)).toBe(false);
-  });
   it("shows escaped package review, setup issues and explicit draft-only intent", () => {
     const html = renderToStaticMarkup(
       <ImportReview

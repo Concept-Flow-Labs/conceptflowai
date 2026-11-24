@@ -1,27 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import fixture from "../../../packages/workflow-schema/fixtures/sales-report.valid.json";
 import {
-  draftPatch,
   failureMessage,
-  reportInputReadiness,
   uploadTabular,
   validateFile,
   type Preview,
 } from "./api";
-import {
-  applyGraphOperation,
-  connectionOperations,
-  createNode,
-  orderedNodes,
-} from "./graph";
-import {
-  nodeConfigChanges,
-  nodeConfigForm,
-  NodeConfigEditor,
-} from "./NodeConfigEditor";
-import { planningArtifactContext, planningContextKey } from "./planning";
-import { PlanningConsent } from "./PlanningViews";
 import { WorkbookSelector } from "./WorkbookSelector";
 import {
   defaultWorkbookSheet,
@@ -32,8 +16,6 @@ import {
   type WorkbookInspection,
 } from "./spreadsheets";
 
-const golden =
-  fixture as unknown as import("@conceptflowai/workflow-schema").WorkflowDefinition;
 const inspection: WorkbookInspection = {
   format: "xlsx",
   default_sheet: null,
@@ -70,19 +52,6 @@ const preview: Preview = {
   sheet_name: selection.sheetName,
   header_row: 2,
 };
-function xlsxDefinition() {
-  const value = structuredClone(golden);
-  value.nodes[0] = {
-    ...value.nodes[0],
-    type: "file.read_xlsx",
-    config: {
-      ...value.nodes[0].config,
-      sheet_name: selection.sheetName,
-      header_row: 2,
-    },
-  };
-  return value;
-}
 afterEach(() => vi.unstubAllGlobals());
 
 describe("tabular input formats", () => {
@@ -200,135 +169,6 @@ describe("tabular input formats", () => {
   });
 });
 
-describe("explicit saved XLSX report sources", () => {
-  it("switches only the source through canonical operations while preserving downstream settings, references and layout", () => {
-    const original = structuredClone(golden);
-    original.ui = { positions: { parse: { x: 10, y: 20 } } };
-    const patch = draftPatch(original.name, ["region"], 10000, original, {
-      sourceFormat: "xlsx",
-      ...selection,
-    });
-    const result = patch.operations.reduce(applyGraphOperation, original);
-    expect(orderedNodes(result).map((node) => node.id)).toEqual(
-      original.nodes.map((node) => node.id),
-    );
-    expect(orderedNodes(result)[0]).toMatchObject({
-      id: "parse",
-      type: "file.read_xlsx",
-      config: {
-        sheet_name: "Sales Q1",
-        header_row: 2,
-        max_rows: 10000,
-        required_columns: ["region", "product", "revenue"],
-      },
-    });
-    expect(result.nodes.filter((node) => node.id !== "parse")).toEqual(
-      original.nodes.filter((node) => node.id !== "parse"),
-    );
-    expect(result.edges).toHaveLength(original.edges.length);
-    expect(result.edges).toEqual(expect.arrayContaining(original.edges));
-    expect(result.outputs).toEqual(original.outputs);
-    expect(result.input_schema).toEqual(original.input_schema);
-    expect(result.ui).toEqual(original.ui);
-    expect(result.policy).toEqual(original.policy);
-    const back = draftPatch(result.name, ["region"], 10000, result, {
-      sourceFormat: "csv",
-      sheetName: "",
-      headerRow: 1,
-    }).operations.reduce(applyGraphOperation, result);
-    expect(orderedNodes(back)[0].type).toBe("file.read_csv");
-    expect(orderedNodes(back)[0].config).not.toHaveProperty("sheet_name");
-    expect(back.edges).toHaveLength(original.edges.length);
-    expect(back.edges).toEqual(expect.arrayContaining(original.edges));
-  });
-  it("keeps all old CSV patch fields unchanged when no source change is requested", () => {
-    expect(
-      draftPatch(golden.name, ["region"], 10000, golden).operations,
-    ).toEqual([
-      { op: "set_metadata", name: golden.name },
-      {
-        op: "update_node_config",
-        node_id: "parse",
-        changes: { max_rows: 10000 },
-      },
-      {
-        op: "update_node_config",
-        node_id: "aggregate",
-        changes: { group_by: ["region"] },
-      },
-    ]);
-  });
-  it("cannot save a missing sheet or invalid header and cannot run a mismatched source selection", () => {
-    expect(() =>
-      draftPatch(golden.name, ["region"], 10000, golden, {
-        sourceFormat: "xlsx",
-        sheetName: "",
-        headerRow: 1,
-      }),
-    ).toThrow("worksheet");
-    expect(reportInputReadiness(preview, xlsxDefinition()).ready).toBe(true);
-    for (const change of [
-      { source_format: "csv" as const },
-      { sheet_name: "Archive" },
-      { header_row: 1 },
-    ])
-      expect(
-        reportInputReadiness({ ...preview, ...change }, xlsxDefinition()).ready,
-      ).toBe(false);
-    expect(reportInputReadiness(preview, golden).ready).toBe(false);
-    expect(
-      reportInputReadiness(
-        {
-          ...preview,
-          source_format: undefined,
-          sheet_name: undefined,
-          header_row: undefined,
-        },
-        golden,
-      ).ready,
-    ).toBe(true);
-  });
-  it("adds an explicit XLSX source with the same typed table port and no guessed worksheet", () => {
-    const node = createNode("file.read_xlsx", "xlsx");
-    expect(node.config.sheet_name).toBe("");
-    expect(node.config.header_row).toBe(1);
-    expect(node.inputs).toEqual({
-      artifact_id: { source: "input", pointer: "/source_file" },
-    });
-    const graph = xlsxDefinition();
-    expect(
-      connectionOperations({ ...graph, edges: [] }, "parse", "aggregate"),
-    ).toContainEqual({
-      op: "set_binding",
-      node_id: "aggregate",
-      input_name: "table_artifact",
-      binding: { source: "node", node_id: "parse", pointer: "/table_artifact" },
-    });
-    const form = {
-      ...nodeConfigForm(node),
-      sheetName: " Exact sheet ",
-      headerRow: "20",
-    };
-    expect(nodeConfigChanges(node.type, form)).toMatchObject({
-      sheet_name: " Exact sheet ",
-      header_row: 20,
-    });
-    expect(() =>
-      nodeConfigChanges(node.type, { ...form, headerRow: "21" }),
-    ).toThrow("whole number");
-    const html = renderToStaticMarkup(
-      <NodeConfigEditor
-        node={node}
-        disabled={false}
-        onApply={() => {}}
-        onDirty={() => {}}
-      />,
-    );
-    expect(html).toContain('for="node-sheet"');
-    expect(html).toContain('for="node-header"');
-  });
-});
-
 describe("workbook review and planner disclosure", () => {
   it("renders physical row numbers, a deliberate worksheet choice and escaped sample data", () => {
     const value = {
@@ -363,63 +203,5 @@ describe("workbook review and planner disclosure", () => {
     expect(empty).toContain(
       '<option value="" selected="">Choose a worksheet</option>',
     );
-  });
-  it("keeps CSV request bytes compatible and excludes preview rows from XLSX planning payloads", () => {
-    expect(JSON.stringify(planningArtifactContext("artifact"))).toBe(
-      '{"artifact_id":"artifact"}',
-    );
-    expect(
-      planningArtifactContext("artifact", {
-        ...selection,
-        sample_rows: [["PRIVATE_ROW"]],
-      } as typeof selection),
-    ).toEqual({
-      artifact_id: "artifact",
-      sheet_name: "Sales Q1",
-      header_row: 2,
-    });
-    expect(
-      JSON.stringify(planningArtifactContext("artifact", selection)),
-    ).not.toContain("PRIVATE_ROW");
-  });
-  it("renews consent for changed sheet/header metadata and accurately discloses them", () => {
-    const context = {
-      provider: "remote",
-      model: "pinned",
-      prompt: "Report",
-      workflowId: "workflow",
-      draftEditToken: "token",
-      artifactId: "artifact",
-      columns: ["region"],
-      ...selection,
-    };
-    const key = planningContextKey(context);
-    expect(planningContextKey({ ...context, sheetName: "Other" })).not.toBe(
-      key,
-    );
-    expect(planningContextKey({ ...context, headerRow: 3 })).not.toBe(key);
-    const html = renderToStaticMarkup(
-      <PlanningConsent
-        provider={{
-          id: "remote",
-          label: "Remote",
-          models: [],
-          external_processing: true,
-          streaming: false,
-          structured_output: true,
-        }}
-        model="pinned"
-        checked={false}
-        disabled={false}
-        onChange={() => {}}
-        columns={["region"]}
-        workbookSelection={selection}
-      />,
-    );
-    expect(html).toContain("Sales Q1");
-    expect(html).toContain("physical header row");
-    expect(html).toContain("XLSX data rows");
-    expect(html).toContain("filenames");
-    expect(html).not.toContain('checked=""');
   });
 });

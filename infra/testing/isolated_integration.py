@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import re
 import secrets
@@ -87,115 +86,6 @@ def docker_failure_code(output: bytes) -> str:
     return "HARNESS_DOCKER_COMMAND_FAILED"
 
 
-def validate_beta_evidence(document: object) -> dict[str, Any]:
-    keys = {
-        "format",
-        "status",
-        "tenants",
-        "report_runs",
-        "runtime_workers",
-        "crud_operations",
-        "csv_data_rows",
-        "cross_actor_checks",
-        "cross_actor_denials",
-        "provider_calls",
-        "availability_claim",
-        "elapsed_seconds",
-        "peak_process_tree_rss_bytes",
-        "metrics",
-    }
-
-    def require(condition: object) -> None:
-        if not condition:
-            raise HarnessError("HARNESS_BETA_EVIDENCE_INVALID")
-
-    def integer(value: object, minimum: int, maximum: int) -> bool:
-        return type(value) is int and minimum <= value <= maximum
-
-    def number(value: object, maximum: float) -> bool:
-        if type(value) is int:
-            return 0 <= value <= maximum
-        if type(value) is float:
-            return 0 <= value <= maximum and math.isfinite(value)
-        return False
-
-    require(isinstance(document, dict) and set(document) == keys)
-    assert isinstance(document, dict)
-    require(document["format"] == "conceptflowai-beta-workload-v1")
-    require(document["status"] in ("passed", "failed"))
-    for name, maximum in (
-        ("tenants", 3),
-        ("report_runs", 30),
-        ("crud_operations", 100),
-        ("cross_actor_checks", 60),
-    ):
-        require(integer(document[name], 0, maximum))
-    require(integer(document["cross_actor_denials"], 0, document["cross_actor_checks"]))
-    require(type(document["runtime_workers"]) is int and document["runtime_workers"] == 2)
-    require(type(document["csv_data_rows"]) is int and document["csv_data_rows"] == 200)
-    require(type(document["provider_calls"]) is int and document["provider_calls"] == 0)
-    require(document["availability_claim"] is False)
-    require(number(document["elapsed_seconds"], 3600))
-    require(integer(document["peak_process_tree_rss_bytes"], 0, 2**63 - 1))
-    metrics = document["metrics"]
-    require(isinstance(metrics, dict) and set(metrics) == {"crud_ms", "run_ms", "queue_age_ms"})
-    for name, maximum in (("crud_ms", 100), ("run_ms", 30), ("queue_age_ms", 30)):
-        metric = metrics[name]
-        require(
-            isinstance(metric, dict) and set(metric) == {"count", "p50", "p95", "max", "errors"}
-        )
-        require(integer(metric["count"], 0, maximum))
-        require(integer(metric["errors"], 0, metric["count"]))
-        require(all(number(metric[field], 3_600_000) for field in ("p50", "p95", "max")))
-        require(metric["p50"] <= metric["p95"] <= metric["max"])
-        require(metric["count"] > 0 or metric["max"] == 0)
-    require(metrics["crud_ms"]["count"] == document["crud_operations"])
-    require(metrics["run_ms"]["count"] <= document["report_runs"])
-    require(metrics["queue_age_ms"]["count"] <= document["report_runs"])
-    if document["status"] == "passed":
-        require(
-            all(
-                document[name] == value
-                for name, value in (
-                    ("tenants", 3),
-                    ("report_runs", 30),
-                    ("crud_operations", 100),
-                    ("cross_actor_checks", 60),
-                    ("cross_actor_denials", 60),
-                )
-            )
-        )
-        require(
-            all(
-                metrics[name]["count"] == count and metrics[name]["errors"] == 0
-                for name, count in (("crud_ms", 100), ("run_ms", 30), ("queue_age_ms", 30))
-            )
-        )
-    return document
-
-
-def export_beta_evidence(source: Path, destination: Path) -> dict[str, Any]:
-    if source.is_symlink() or not source.is_file() or source.stat().st_size > 65_536:
-        raise HarnessError("HARNESS_BETA_EVIDENCE_INVALID")
-
-    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in result:
-                raise HarnessError("HARNESS_BETA_EVIDENCE_INVALID")
-            result[key] = value
-        return result
-
-    try:
-        document = json.loads(source.read_text(), object_pairs_hook=unique)
-        safe = validate_beta_evidence(document)
-        destination.write_text(json.dumps(safe, sort_keys=True, allow_nan=False) + "\n")
-        destination.chmod(0o600)
-        return safe
-    except (ValueError, TypeError, OverflowError):
-        raise HarnessError("HARNESS_BETA_EVIDENCE_INVALID") from None
-
-
 @dataclass(frozen=True)
 class Resource:
     kind: Literal["container", "volume", "image", "image-tag"]
@@ -234,7 +124,7 @@ def stage_context(destination: Path, *, root: Path = ROOT) -> list[str]:
 
 
 def fixture_environment(run_id: str, profile: str = "normal") -> dict[str, str]:
-    if profile not in {"normal", "beta", "database"}:
+    if profile not in {"normal", "database"}:
         raise HarnessError("HARNESS_PROFILE_INVALID")
     passwords = {
         "conceptflowai": secrets.token_hex(24),
@@ -268,7 +158,6 @@ def fixture_environment(run_id: str, profile: str = "normal") -> dict[str, str]:
         {
             "CFA_ISOLATED_RUN_ID": run_id,
             "CFA_ISOLATED_PROFILE": profile,
-            "CFA_BETA_WORKLOAD": "1" if profile == "beta" else "0",
             "POSTGRES_USER": "conceptflowai",
             "POSTGRES_DB": "conceptflowai",
             "POSTGRES_PASSWORD": passwords["conceptflowai"],
@@ -575,10 +464,10 @@ def wait_ready(docker: Docker, resource: Resource, command: list[str]) -> None:
 
 
 def bootstrap_steps(
-    *, operations: bool = False, profile: Literal["normal", "beta", "browser"] = "normal"
+    *, operations: bool = False, profile: Literal["normal", "browser"] = "normal"
 ) -> list[tuple[str, str]]:
     """Fixed public fixture setup only; generated secrets expand inside Silo."""
-    if profile not in {"normal", "beta", "browser"}:
+    if profile not in {"normal", "browser"}:
         raise HarnessError("HARNESS_PROFILE_INVALID")
     steps = [
         (
@@ -623,7 +512,7 @@ def bootstrap_steps(
             else []
         ),
     ):
-        if profile in {"beta", "browser"} and name in {"source", "operations"}:
+        if profile == "browser" and name in {"source", "operations"}:
             continue
         if profile == "browser":
             prefix = {
@@ -652,7 +541,7 @@ def bootstrap_silo(
     directory: Path,
     progress: Callable[[str, str], None],
     *,
-    profile: Literal["normal", "beta", "browser"] = "normal",
+    profile: Literal["normal", "browser"] = "normal",
     step_timeout_seconds: float = 45,
     overall_timeout_seconds: float = 180,
 ) -> None:
@@ -692,7 +581,7 @@ def bootstrap_silo(
 
 
 def plan(run_id: str, profile: str = "normal") -> dict[str, Any]:
-    if profile not in {"normal", "beta", "database"}:
+    if profile not in {"normal", "database"}:
         raise HarnessError("HARNESS_PROFILE_INVALID")
     return {
         "mode": "plan-only-no-docker-operations",
@@ -726,11 +615,9 @@ def plan(run_id: str, profile: str = "normal") -> dict[str, Any]:
         "build_base": "fresh UUID alias of resolved local API image ID; exact-ID checked",
         "cleanup_timeout_seconds": CLEANUP_TIMEOUT_SECONDS,
         "suite": (
-            "tests/integration/test_beta_workload.py only; native restore and OIDC excluded"
-            if profile == "beta"
-            else "fixed database/Redis test file allowlist only; no Silo/IAM/storage verification"
+            "fixed database/Redis test file allowlist only; no Silo/IAM/storage verification"
             if profile == "database"
-            else "tests/integration: integration and not oidc; native restore/OIDC/beta excluded"
+            else "tests/integration: integration and not oidc; native restore and OIDC excluded"
         ),
         "development_scheduler_setup": "pending separate approval; untouched by this harness",
         "execution_requires": "operator review and --run",
@@ -871,7 +758,7 @@ def execute(run_id: str, evidence: Path, profile: str = "normal") -> int:
                     silo,
                     bootstrap,
                     bootstrap_progress,
-                    profile="beta" if profile == "beta" else "normal",
+                    profile="normal",
                 )
             runner = docker.container("runner", runner_image, network, envfile)
             summary["phase"] = "integration-suite"
@@ -885,27 +772,11 @@ def execute(run_id: str, evidence: Path, profile: str = "normal") -> int:
                     ["container", "cp", f"{runner.name}:/evidence/{name}", str(evidence / name)],
                     optional=True,
                 )
-            if profile == "beta":
-                raw_beta = private / "private-beta-workload.json"
-                docker.require_owned(runner)
-                docker.command(
-                    [
-                        "container",
-                        "cp",
-                        f"{runner.name}:/evidence/beta-workload.json",
-                        str(raw_beta),
-                    ],
-                    optional=True,
-                )
-                beta = export_beta_evidence(raw_beta, evidence / "beta-workload.json")
-                summary["beta_status"] = beta["status"]
             if (evidence / "summary.json").exists():
                 summary["tests"] = json.loads((evidence / "summary.json").read_text())
             summary["status"] = (
                 "passed"
-                if result == "0"
-                and summary.get("tests", {}).get("status") == "passed"
-                and (profile != "beta" or summary.get("beta_status") == "passed")
+                if result == "0" and summary.get("tests", {}).get("status") == "passed"
                 else "failed"
             )
     except HarnessError as error:
@@ -938,7 +809,7 @@ def execute(run_id: str, evidence: Path, profile: str = "normal") -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", action="store_true", help="Execute after operator approval")
-    parser.add_argument("--profile", choices=("normal", "beta", "database"), default="normal")
+    parser.add_argument("--profile", choices=("normal", "database"), default="normal")
     parser.add_argument("--evidence-root", type=Path, default=ROOT / ".cache/isolated-integration")
     arguments = parser.parse_args(argv)
     run_id = uuid4().hex

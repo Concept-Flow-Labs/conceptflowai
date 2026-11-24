@@ -33,7 +33,6 @@ TEST_ARGUMENTS = [
     "--ignore=tests/integration/test_native_silo_restore.py",
     "--ignore=tests/integration/test_metadata_restore.py",
     "--ignore=tests/integration/test_local_oidc.py",
-    "--ignore=tests/integration/test_beta_workload.py",
     "--junitxml=/evidence/private.junit.xml",
     "-ra",
 ]
@@ -53,7 +52,6 @@ DATABASE_TEST_FILES = [
     "tests/integration/test_runtime_repository.py",
     "tests/integration/test_runtime_api.py",
     "tests/integration/test_planning_repository.py",
-    "tests/integration/test_planning_api.py",
     "tests/integration/test_delivery_repository.py",
     "tests/integration/test_scheduling_repository.py",
     "tests/integration/test_scheduling_migration.py",
@@ -70,7 +68,7 @@ DATABASE_TEST_FILES = [
 ]
 DATABASE_EXCLUSION_REASON = (
     "Database/Redis scope only; object storage, IAM, report/artifact journeys, "
-    "external OIDC and beta workload remain independent unverified gates."
+    "external OIDC remains an independent unverified gate."
 )
 
 
@@ -80,18 +78,8 @@ class HarnessError(RuntimeError):
 
 def test_arguments(environment: dict[str, str]) -> list[str]:
     profile = environment.get("CFA_ISOLATED_PROFILE", "normal")
-    if profile not in {"normal", "beta", "database"} or environment.get(
-        "CFA_BETA_WORKLOAD", "0"
-    ) != ("1" if profile == "beta" else "0"):
+    if profile not in {"normal", "database"}:
         raise HarnessError("HARNESS_PROFILE_INVALID")
-    if profile == "beta":
-        return [
-            "tests/integration/test_beta_workload.py",
-            "-m",
-            "integration and not oidc",
-            "--junitxml=/evidence/private.junit.xml",
-            "-ra",
-        ]
     if profile == "database":
         return [
             *DATABASE_TEST_FILES,

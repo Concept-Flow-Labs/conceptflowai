@@ -18,41 +18,12 @@ After review and approval, execute explicitly:
 make test-integration-isolated
 ```
 
-The default `normal` profile explicitly excludes the opt-in beta workload. After
-separate review, `isolated_integration.py --run --profile beta` runs only
-`tests/integration/test_beta_workload.py` and enables its private workload flag.
-Both host and runner evidence record the selected profile; arbitrary test paths
-and a beta flag without that explicit profile are rejected.
-Beta initializes only the API, artifact-scanner and runtime S3 identities: five
-shared bucket setup steps and three fixed IAM steps per identity, 14 steps total.
-It does not create source-import or physical-purge IAM identities, because the
-fixed beta workload starts neither worker and exercises neither capability. The
-default normal profile still initializes all five identities in 20 steps and
-runs the full storage/source/purge integration suite. Beta does not replace that
-gate or change any identity's permissions.
-
-The beta reference workload uses three isolated actors, ten interleaved accepted
-CSV→PDF runs per actor, 200 data rows per input, two concurrent RuntimeWorker
-instances (trusted nodes still run in spawned children), 100 authenticated CRUD
-operations and 60 cross-actor denials. Its evidence records nearest-rank p50/p95/max
-CRUD/run/queue age and sampled pytest process-tree RSS. The runner has 2 CPU/2 GiB
-limits; PostgreSQL and Silo are separate fixed containers. This is not an
-availability, SLO, capacity or 24-hour soak claim. Actual results require a separate
-explicit beta execution.
-Only the beta profile exports `beta-workload.json`: it first copies the private
-runner output outside the evidence directory, rejects unknown/duplicate fields,
-identifiers, arbitrary strings, non-finite/boolean numerics and invalid bounds,
-then writes the validated numeric schema. A passing claim requires all target
-counts, zero metric errors and all cross-actor denials; bounded partial failed
-measurements remain marked failed. Missing/malformed beta evidence fails the
-profile rather than exporting the original file.
-
 `--profile database` is a separate fixed PostgreSQL/Redis-only file allowlist for
 metadata, RLS, repository/API, lifecycle/purge and source-polling checks. It creates
 no Silo container/volume, performs no IAM commands and does not require a local
 Silo image. Its runner evidence records selected files and the explicit excluded
 storage/provider gates. Passing this subset does not satisfy the normal full
-storage/report gate or resolve a failed IAM bootstrap. It keeps the same private
+storage integration checks or resolve a failed IAM bootstrap. It keeps the same private
 namespace, restricted fixture roles, no host ports and owned cleanup.
 
 The four prerequisite images must already be present locally: `conceptflowai-api:dev`,
@@ -218,11 +189,9 @@ Browser IAM has its own fixed `browser` identity scope: 14 bucket/API/scanner/
 runtime steps, with each private credential expanded from the fixture environment
 when its user is first created. Source/purge policies, identities and credentials
 are omitted. This scope is separate from integration test profiles. The normal
-suite retains coverage of every IAM identity; beta keeps its own profile.
+suite retains coverage of every IAM identity.
 
-Exercise graph/report authoring, upload→scan→explicit enrollment,
-schedule preview/review/activation, run and authenticated PDF download, plus
-Notifications, Usage and owner deletion-plan review. One-time samples are never
+Exercise graph authoring, publication, runtime results and authenticated downloads. Review Notifications, Usage and the owner deletion plan. One-time samples are never
 auto-enrolled. Any deletion action must target only this disposable fixture;
 the profile provides no physical erasure/backup-completion claim. Stop verifies
 every host process identity and each resource's exact UUID name plus both labels

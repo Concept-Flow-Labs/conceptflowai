@@ -36,17 +36,7 @@ MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 MAX_STATIC_BYTES = 10 * 1024 * 1024
 EXPECTED_UID = 10001
 MAX_REPORT_BYTES = 1024 * 1024
-EXPECTED_KERNELS = frozenset(
-    {
-        "file.read_csv@1.0.0",
-        "file.read_xlsx@1.0.0",
-        "table.aggregate@1.0.0",
-        "table.aggregate@1.1.0",
-        "table.filter@1.0.0",
-        "report.render_pdf@1.0.0",
-        "artifact.output@1.0.0",
-    }
-)
+EXPECTED_KERNELS = frozenset({"logic.if@1.0.0", "logic.match@1.0.0", "logic.merge@1.0.0"})
 INSIDE_FAILURE_CODES = frozenset(
     {
         "SMOKE_ARGUMENTS_INVALID",
@@ -645,7 +635,6 @@ def inside(value: dict[str, Any]) -> dict[str, Any]:
         "connections.worker",
         "delivery.worker",
         "operations.operator",
-        "planning.live_evaluation",
     ):
         importlib.import_module("conceptflowai." + module)
     packages = []

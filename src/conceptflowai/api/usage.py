@@ -141,7 +141,11 @@ def usage_view(engine: Engine, settings: Settings, user_id: UUID, workspace_id: 
             settings.runtime_max_active_runs,
             capacity.active_runs if capacity else 0,
             0,
-            settings.report_nodes_enabled,
+            bool(
+                settings.python_nodes_enabled
+                or settings.connectors_enabled
+                or settings.ai_node_model
+            ),
             "Current concurrency, shared by manual and scheduled runs; released at terminal state.",
         )
         metric(

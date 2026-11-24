@@ -3,8 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import golden from "../../../packages/workflow-schema/fixtures/sales-report.valid.json";
-import { PlanningPage } from "./PlanningPage";
 import { WorkflowPortability } from "./WorkflowPortability";
 
 vi.mock("./App", () => ({
@@ -20,14 +18,6 @@ vi.mock("./App", () => ({
   }),
 }));
 
-const provider = {
-  id: "remote",
-  label: "Configured provider",
-  external_processing: true,
-  structured_output: true,
-  streaming: true,
-  models: [{ id: "model", label: "Pinned model" }],
-};
 function rendered(
   node: ReactNode,
   client = new QueryClient({
@@ -42,59 +32,9 @@ function rendered(
     </QueryClientProvider>,
   );
 }
-function planningContext(filtered: boolean, providers = true) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
-  });
-  const definition = structuredClone(golden) as Record<string, unknown> & {
-    nodes: { type: string }[];
-  };
-  if (filtered) definition.nodes.push({ type: "table.filter" });
-  client.setQueryData(["workflow", "saved"], {
-    workspace_id: "workspace",
-    lifecycle_state: "ACTIVE",
-    name: "Saved report",
-  });
-  client.setQueryData(["draft", "saved"], {
-    value: { definition, draft_edit_token: "token" },
-    etag: '"token"',
-  });
-  client.setQueryData(["planning-history", "workspace"], []);
-  if (providers)
-    client.setQueryData(["planning-providers", "workspace"], [provider]);
-  return client;
-}
 afterEach(() => vi.unstubAllGlobals());
 
 describe("saved-filter actions are unavailable before processing consent or export capture", () => {
-  it("shows the graph route and hides the entire request/consent form for filtered context", () => {
-    const fetcher = vi.fn();
-    vi.stubGlobal("fetch", fetcher);
-    const html = rendered(<PlanningPage />, planningContext(true));
-    expect(html).toContain("Saved filter values stay outside model context");
-    expect(html).toContain('href="/app/workflows/saved/build"');
-    expect(html).not.toContain('aria-label="Workflow planning request"');
-    expect(html).not.toContain("Allow this context to be processed");
-    expect(html).not.toContain("Prepare a proposal");
-    fetcher.mock.calls.forEach(([path]) =>
-      expect(String(path)).not.toContain("/planning/jobs"),
-    );
-  });
-  it("does not wait for provider metadata before explaining the filtered-context restriction", () => {
-    const html = rendered(<PlanningPage />, planningContext(true, false));
-    expect(html).toContain("Edit this workflow&#x27;s filters in the graph");
-    expect(html).not.toContain("Loading configured planning models");
-    expect(html).not.toContain("Allow this context to be processed");
-  });
-  it("keeps unfiltered planning and its processing consent available for new v5 filter proposals", () => {
-    const html = rendered(<PlanningPage />, planningContext(false));
-    expect(html).toContain('aria-label="Workflow planning request"');
-    expect(html).toContain("Allow this context to be processed");
-    expect(html).toContain("Prepare a proposal");
-    expect(html).not.toContain(
-      "Saved filter values stay outside model context",
-    );
-  });
   it("disables saved filtered duplication and explains the privacy boundary before capture", () => {
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);

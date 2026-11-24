@@ -7,7 +7,7 @@ import connectorCatalog from '../../src/conceptflowai/connectors/assets/catalog.
 
 const ajv = new Ajv2020({allErrors: true, strict: false, ownProperties: true});
 const validateStructure = ajv.compile(schema);
-const manifests = new Map(registry.nodes.map(manifest => [`${manifest.type}@${manifest.type_version}`, {
+const manifests = new Map([...registry.nodes, ...registry.retired_nodes].map(manifest => [`${manifest.type}@${manifest.type_version}`, {
   ...manifest,
   validateConfig: ajv.compile(manifest.config_schema),
 }]));

@@ -45,7 +45,7 @@ class ImageSmokeTests(unittest.TestCase):
     def test_manifest_requires_exact_versioned_kernel_set(self):
         for replacement in (
             {str(index): {} for index in range(6)},
-            {key: {} for key in smoke.EXPECTED_KERNELS if key != "table.aggregate@1.1.0"},
+            {key: {} for key in smoke.EXPECTED_KERNELS if key != "logic.merge@1.0.0"},
             {**manifest()["kernel_pins"], "table.aggregate@99.0.0": {}},
         ):
             with self.subTest(keys=sorted(replacement)):

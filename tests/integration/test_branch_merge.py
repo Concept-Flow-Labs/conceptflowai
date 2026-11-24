@@ -51,7 +51,7 @@ def test_selected_route_is_merged_and_continues(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     model = "gpt-test-2026-01-15"
-    kernel = installed_kernel(include_reports=False, ai_node_model=model)
+    kernel = installed_kernel(ai_node_model=model)
     document = json.loads(FIXTURE.read_text())
     if not multi:
         binary_document(document)

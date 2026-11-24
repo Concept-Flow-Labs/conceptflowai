@@ -11,8 +11,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from conceptflowai.nodes.registry import installed_kernel
-from conceptflowai.runtime.kernel import KernelError
-from conceptflowai.workflows.documents import publication_issues, publication_snapshot
+from conceptflowai.workflows.documents import publication_issues
 from conceptflowai.workflows.portability import report_editor_ready
 from conceptflowai.workflows.validation import node_manifests, validate_workflow
 
@@ -86,24 +85,7 @@ def test_filter_contract_requires_exact_installed_snapshot_before_execution() ->
     assert not missing.valid
     assert any(issue.code == "NODE_IMPLEMENTATION_UNAVAILABLE" for issue in missing.issues)
     kernel = installed_kernel()
-    implementations = kernel.installed_implementations()
-    assert ("table.filter", "1.0.0") in implementations
-    snapshot = publication_snapshot(document, 1, implementations)
-    assert kernel.verify_snapshot(
-        snapshot.definition,
-        snapshot.definition_hash,
-        snapshot.execution_hash,
-        snapshot.pinned_dependencies,
-    ) == ("parse", "filter", "aggregate", "pdf", "download")
-    altered = copy.deepcopy(snapshot.pinned_dependencies)
-    next(dependency for dependency in altered if dependency["type"] == "table.filter")[
-        "implementation_digest"
-    ] = "0" * 64
-    with pytest.raises(KernelError) as caught:
-        kernel.verify_snapshot(
-            snapshot.definition, snapshot.definition_hash, snapshot.execution_hash, altered
-        )
-    assert caught.value.code == "WORKFLOW_SNAPSHOT_MISMATCH"
+    assert ("table.filter", "1.0.0") not in kernel.installed_implementations()
 
 
 def test_unknown_filter_version_remains_unavailable() -> None:
@@ -126,5 +108,5 @@ def test_shared_filter_workflow_contract_and_server_publication_profile(
     publication = publication_issues(
         case["document"], installed_kernel().installed_implementations()
     )
-    assert publication.valid is case["publishable"]
+    assert not publication.valid
     assert report_editor_ready(case["document"]) is case["editor_ready"]

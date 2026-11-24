@@ -17,7 +17,11 @@ from conceptflowai.workflows.documents import canonical_hash, publication_snapsh
 from conceptflowai.workflows.models import WorkflowDraft
 from conceptflowai.workflows.repository import RevisionRecord
 from conceptflowai.workflows.service import command_hash
-from conceptflowai.workflows.validation import JSON_NODE_TYPES, node_manifests
+from conceptflowai.workflows.validation import (
+    JSON_NODE_TYPES,
+    node_manifests,
+    retired_report_issues,
+)
 
 
 class RunRequest(BaseModel):
@@ -51,6 +55,8 @@ def prepare_run(
     kernel: ExecutionKernel,
     limits: RunAdmissionLimits,
 ) -> PreparedRun:
+    if retired_report_issues(revision.definition):
+        raise KernelError("WORKFLOW_NODE_RETIRED")
     if revision.workspace_id in limits.external_model_workspace_denylist and any(
         node["type"] == "ai.analyze" for node in revision.definition["nodes"]
     ):
@@ -73,34 +79,6 @@ def prepare_run(
             encode_json(inputs, MAX_INPUT_BYTES, "PYTHON_INPUT_INVALID")
         except SandboxError:
             raise KernelError("PYTHON_INPUT_INVALID") from None
-    artifact_ids: set[UUID] = set()
-    # Only statically resolvable external artifact inputs are admitted.
-    # Producer references refer to results within this same run.
-    for node in revision.definition["nodes"]:
-        for name, binding in node["inputs"].items():
-            if name not in {"artifact_id", "table_artifact"}:
-                continue
-            if binding["source"] == "node":
-                continue
-            if binding["source"] == "literal":
-                value = binding["value"]
-            elif binding["source"] == "input":
-                value = inputs
-                for part in binding["pointer"].split("/")[1:]:
-                    field = part.replace("~1", "/").replace("~0", "~")
-                    if not isinstance(value, dict) or field not in value:
-                        raise KernelError("ARTIFACT_UNAVAILABLE")
-                    value = value[field]
-            else:
-                raise KernelError("ARTIFACT_UNAVAILABLE")
-            try:
-                identifier = UUID(value)
-            except (ValueError, TypeError, AttributeError):
-                raise KernelError("ARTIFACT_UNAVAILABLE") from None
-            if name == "table_artifact":
-                # WP-04 currently accepts only raw CSV, not typed tables.
-                raise KernelError("ARTIFACT_PROFILE_UNAVAILABLE")
-            artifact_ids.add(identifier)
     timeout = min(
         revision.definition["policy"]["run_timeout_seconds"],
         limits.run_timeout_seconds,
@@ -109,10 +87,8 @@ def prepare_run(
         inputs=inputs,
         ordered_node_ids=list(order),
         timeout_seconds=timeout,
-        max_attempts=1
-        if any(node["type"] in JSON_NODE_TYPES for node in revision.definition["nodes"])
-        else revision.definition["policy"]["max_attempts"],
-        artifact_ids=sorted(artifact_ids, key=str),
+        max_attempts=1,
+        artifact_ids=[],
         step_timeout_seconds={
             node["id"]: min(
                 node_manifests()[node["type"], node["type_version"]]["default_timeout_seconds"],

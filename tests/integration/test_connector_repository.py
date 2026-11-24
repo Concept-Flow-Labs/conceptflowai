@@ -765,7 +765,6 @@ def test_resume_reuses_committed_connector_write_or_blocks_uncertain_write(
     repo, runs = repository(runtime_engine, actors), RunRepository(runtime_engine)
     grant = activate(repo, actors, create(repo, actors))
     kernel = installed_kernel(
-        include_reports=False,
         connector_broker_digest=implementation_digest(),
         python_image_digest="sha256:" + "a" * 64,
     )
@@ -854,9 +853,7 @@ def test_real_runtime_claim_approval_broker_and_success(
 ) -> None:
     repo = repository(runtime_engine, actors)
     grant = activate(repo, actors, create(repo, actors))
-    kernel = installed_kernel(
-        include_reports=False, connector_broker_digest=implementation_digest()
-    )
+    kernel = installed_kernel(connector_broker_digest=implementation_digest())
     run_id = accepted_connector(runtime_engine, actors, grant, kernel)
     jobs = RuntimeJobs(worker_engine)
     jobs.kernel = kernel
@@ -920,9 +917,7 @@ def test_real_waiting_run_releases_capacity_without_attempt(
 ) -> None:
     repo = repository(runtime_engine, actors)
     grant = activate(repo, actors, create(repo, actors))
-    kernel = installed_kernel(
-        include_reports=False, connector_broker_digest=implementation_digest()
-    )
+    kernel = installed_kernel(connector_broker_digest=implementation_digest())
     run_id = accepted_connector(runtime_engine, actors, grant, kernel)
     jobs, runs = RuntimeJobs(worker_engine), RunRepository(runtime_engine)
     jobs.kernel = kernel
@@ -986,9 +981,7 @@ def test_timer_admission_captures_current_grant_snapshot(
 ) -> None:
     repo = repository(runtime_engine, actors)
     grant = activate(repo, actors, create(repo, actors))
-    kernel = installed_kernel(
-        include_reports=False, connector_broker_digest=implementation_digest()
-    )
+    kernel = installed_kernel(connector_broker_digest=implementation_digest())
     workflow, revision = published_connector(runtime_engine, actors, grant, kernel)
     triggers = JsonTriggerRepository(runtime_engine, kernel)
     anchor = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(minutes=10)

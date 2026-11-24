@@ -343,7 +343,7 @@ class BrowserSafetyTests(unittest.TestCase):
             self.assertNotIn("CONNECTION_DATABASE_URL", environments[role])
             self.assertNotIn("OPENAI_API_KEY", environments[role])
             self.assertNotIn("MINIO_ROOT_PASSWORD", environments[role])
-        self.assertNotIn("OBJECT_STORE_SECRET_KEY", environments["scheduler"])
+        self.assertNotIn("scheduler", environments)
         with self.assertRaises(fixture.FixtureError):
             fixture.role_environments(
                 RUN_ID,

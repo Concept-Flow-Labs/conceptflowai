@@ -16,10 +16,6 @@ x-source: &source
   - ../../packages:/workspace/packages:ro
   - ../../docs/contracts:/workspace/docs/contracts:ro
 
-x-storage: &storage
-  OBJECT_STORE_ENDPOINT: http://objectstore:9000
-  OBJECT_STORE_BUCKET: conceptflowai-dev
-
 x-planning: &planning
   PLANNING_ENABLED:
   PLANNING_EXTERNAL_PROCESSING_ALLOWED:
@@ -39,8 +35,6 @@ x-workflows-ready: &workflows-ready
     condition: service_completed_successfully
   redis:
     condition: service_healthy
-  objectstore-init:
-    condition: service_completed_successfully
 
 services:
   postgres:
@@ -56,12 +50,6 @@ services:
 
   redis:
     extends: {file: development.yml, service: redis}
-
-  objectstore:
-    extends: {file: development.yml, service: objectstore}
-
-  objectstore-init:
-    extends: {file: development.yml, service: objectstore-init}
 
   keycloak:
     extends: {file: development.yml, service: keycloak}
@@ -95,7 +83,7 @@ services:
       keycloak:
         condition: service_healthy
     environment:
-      <<: [*storage, *planning]
+      <<: *planning
       APP_ENV: development
       APP_PUBLIC_ORIGIN: http://localhost:8000
       API_PUBLIC_ORIGIN: http://localhost:8000
@@ -104,11 +92,6 @@ services:
       OIDC_ISSUER_URL: http://localhost:${CFA_DEV_KEYCLOAK_PORT:-8081}/realms/conceptflowai
       OIDC_CLIENT_ID: conceptflowai-local
       OPENAI_API_KEY: ${OPENAI_API_KEY:+worker-only}
-      ARTIFACTS_ENABLED: "true"
-      OBJECT_STORE_ENDPOINT: http://localhost:${CFA_DEV_OBJECTSTORE_PORT:-9000}
-      OBJECT_STORE_ACCESS_KEY: conceptflowai-local
-      OBJECT_STORE_SECRET_KEY: conceptflowai-object-local-secret
-      REPORT_NODES_ENABLED: "true"
     healthcheck:
       test:
         - CMD
@@ -122,38 +105,21 @@ services:
       retries: 20
     volumes: *source
 
-  # OIDC requires a loopback issuer for HTTP. S3 signatures include the browser's
-  # Host header. Forward both ports unchanged from the API's network namespace.
+  # OIDC requires a loopback issuer for HTTP. Forward it from the API network namespace.
   loopback:
     <<: *toolchain
     network_mode: service:api
     command: [node, infra/compose/contributor-loopback.mjs]
     environment:
       CFA_DEV_KEYCLOAK_PORT: ${CFA_DEV_KEYCLOAK_PORT:-8081}
-      CFA_DEV_OBJECTSTORE_PORT: ${CFA_DEV_OBJECTSTORE_PORT:-9000}
 
   runtime:
     <<: *toolchain
     command: [python, -m, conceptflowai.runtime.worker]
     depends_on: *workflows-ready
     environment:
-      <<: *storage
       RUNTIME_DATABASE_URL: postgresql://conceptflowai_runtime_worker:conceptflowai-runtime-worker-local@postgres:5432/conceptflowai
       REDIS_URL: redis://redis:6379/0
-      OBJECT_STORE_RUNTIME_ACCESS_KEY: conceptflowai-runtime
-      OBJECT_STORE_RUNTIME_SECRET_KEY: conceptflowai-object-runtime-secret
-      REPORT_NODES_ENABLED: "true"
-    volumes: *source
-
-  artifacts:
-    <<: *toolchain
-    command: [python, -m, conceptflowai.artifacts.worker]
-    depends_on: *workflows-ready
-    environment:
-      <<: *storage
-      ARTIFACT_DATABASE_URL: postgresql://conceptflowai_artifact_worker:conceptflowai-artifact-worker-local@postgres:5432/conceptflowai
-      OBJECT_STORE_WORKER_ACCESS_KEY: conceptflowai-worker
-      OBJECT_STORE_WORKER_SECRET_KEY: conceptflowai-object-worker-secret
     volumes: *source
 
   planning:
@@ -182,7 +148,6 @@ services:
     environment:
       <<: *planning
       PLANNING_DATABASE_URL: postgresql://conceptflowai_planning_worker:conceptflowai-planning-worker-local@postgres:5432/conceptflowai
-      REPORT_NODES_ENABLED: "true"
     secrets:
       - openai_api_key
     volumes: *source
@@ -228,7 +193,6 @@ volumes:
   postgres-data:
   redis-data:
   keycloak-data:
-  objectstore-data:
 
 secrets:
   openai_api_key:

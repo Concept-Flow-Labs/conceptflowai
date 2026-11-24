@@ -61,12 +61,10 @@ import {
   editorProjection,
   orderedNodes,
   jsonNode,
-  upgradeAggregate,
   type GraphOperation,
   type InstalledNodeType,
   type WorkflowNode,
 } from "./graph";
-import { NodeConfigEditor } from "./NodeConfigEditor";
 import { FunctionGeneration } from "./FunctionGeneration";
 import { useAiSettings } from "./AiSettings";
 import type { PlanningApplied, PlanningJob } from "./planning";
@@ -84,8 +82,6 @@ import {
   disconnectEdgeOperations,
   applyCanvasOperations,
   connectionAdapterOperations,
-  filterInsertionAvailable,
-  filterConfigOperations,
   removeNodeOperations,
 } from "./graphCommands";
 import { draftNeedsReload } from "./queryPolicy";
@@ -140,36 +136,6 @@ const palette: Record<
     name: "Action Node",
     detail: "Describe what this step should do",
     icon: "PY",
-  },
-  "file.read_xlsx": {
-    name: "Read XLSX",
-    detail: "Selected worksheet → typed table",
-    icon: "XLSX",
-  },
-  "file.read_csv": {
-    name: "Read CSV",
-    detail: "CSV file → typed table",
-    icon: "CSV",
-  },
-  "table.aggregate": {
-    name: "Calculate metrics",
-    detail: "Table → exact figures",
-    icon: "Σ",
-  },
-  "table.filter": {
-    name: "Filter rows",
-    detail: "Text or exact decimal conditions",
-    icon: "FILTER",
-  },
-  "report.render_pdf": {
-    name: "Create PDF",
-    detail: "Metrics → private report",
-    icon: "PDF",
-  },
-  "artifact.output": {
-    name: "Report result",
-    detail: "Return a private artifact",
-    icon: "↓",
   },
 };
 const canvasStepTypes = [
@@ -485,6 +451,7 @@ function GraphBuilder({
   const staleCommand = draftNeedsReload(false, save.error, publish.error);
   const locked =
     !canEdit ||
+    hasFileSteps(editing?.value) ||
     save.isPending ||
     publish.isPending ||
     applyGeneration.isPending ||
@@ -981,6 +948,8 @@ function GraphBuilder({
     );
   if (!editing || !metadata.data)
     return <Loading label="Opening workflow builder…" />;
+  if (hasFileSteps(editing.value))
+    return <Navigate to={`/app/workflows/${workflowId}`} replace />;
   if (
     !testSource &&
     editing.value.ui?.guided_builder === true &&
@@ -1000,9 +969,6 @@ function GraphBuilder({
   const branchInput = branchEdge
     ? previousJsonStep(editing.value, branchEdge.from)
     : undefined;
-  const resultBinding = editing.value.outputs.report;
-  const resultId =
-    resultBinding?.source === "node" ? resultBinding.node_id : "";
   const workflowFields = (
     <div className="settings-row draft-fields">
       <div>
@@ -1642,76 +1608,14 @@ function GraphBuilder({
                     />
                   )}
                 </>
-              ) : (
-                <NodeConfigEditor
-                  key={`${selected.id}:${selected.type_version}`}
-                  node={selected}
-                  disabled={locked || !!activeAction || !!codeEditing}
-                  onDirty={setSettingsDirty}
-                  onUpgrade={() =>
-                    act(() =>
-                      commit(
-                        diffGraph(
-                          editing.value,
-                          upgradeAggregate(editing.value, selected.id),
-                        ).operations,
-                      ),
-                    )
-                  }
-                  onApply={(changes) =>
-                    commit(
-                      selected.type === "table.filter"
-                        ? filterConfigOperations(
-                            editing.value,
-                            selected.id,
-                            changes,
-                          )
-                        : [
-                            {
-                              op: "update_node_config",
-                              node_id: selected.id,
-                              changes,
-                            },
-                          ],
-                    )
-                  }
-                />
-              )}
+              ) : null}
               <div className="graph-node-actions">
-                {selected.id === editing.value.entry_node_id &&
-                  filterInsertionAvailable(editing.value) && (
-                    <button
-                      type="button"
-                      className="button button-small button-secondary"
-                      disabled={
-                        graphLocked ||
-                        editing.value.nodes.length >=
-                          capabilities.limits.graph_max_nodes
-                      }
-                      onClick={() =>
-                        act(() => {
-                          const id = newStepId();
-                          commit(
-                            addNodeOperations(
-                              editing.value,
-                              "table.filter",
-                              id,
-                            ),
-                          );
-                          select(id, true);
-                        })
-                      }
-                    >
-                      Add report filter
-                    </button>
-                  )}
                 <button
                   type="button"
                   className="button button-small button-secondary"
                   disabled={
                     graphLocked ||
                     editing.value.entry_node_id === selected.id ||
-                    selected.type === "table.filter" ||
                     selected.type === mergeNodeType
                   }
                   onClick={() =>
@@ -1865,51 +1769,6 @@ function GraphBuilder({
                 {resultDownloadFormat(editing.value.ui) === "file"
                   ? "Return an object with filename and either content (text) or content_base64 (binary)."
                   : "The run page prepares the download from the selected step’s saved result."}
-              </p>
-            </div>
-          )}
-          {hasFileSteps(editing.value) && (
-            <div className="graph-result-setting">
-              <label htmlFor="graph-result">Report result</label>
-              <select
-                id="graph-result"
-                value={resultId}
-                disabled={graphLocked}
-                onChange={(event) =>
-                  act(() =>
-                    commit([
-                      {
-                        op: "set_outputs",
-                        outputs: event.target.value
-                          ? {
-                              ...editing.value.outputs,
-                              report: {
-                                source: "node",
-                                node_id: event.target.value,
-                                pointer: "/artifact_id",
-                              },
-                            }
-                          : Object.fromEntries(
-                              Object.entries(editing.value.outputs).filter(
-                                ([key]) => key !== "report",
-                              ),
-                            ),
-                      },
-                    ]),
-                  )
-                }
-              >
-                <option value="">Choose output step</option>
-                {editing.value.nodes
-                  .filter((node) => node.type === "artifact.output")
-                  .map((node) => (
-                    <option key={node.id} value={node.id}>
-                      {node.label}
-                    </option>
-                  ))}
-              </select>
-              <p className="field-help">
-                Choose the step that returns the downloadable file.
               </p>
             </div>
           )}
