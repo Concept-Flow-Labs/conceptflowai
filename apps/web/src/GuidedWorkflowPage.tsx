@@ -661,7 +661,7 @@ function GuidedWorkflowEditor({ initial }: { initial?: Versioned<Draft> }) {
                       changes: { approved_source_hash: hash },
                     },
                   ],
-                  "Saved the tested Action.",
+                  "Saved the reviewed Action.",
                 )
               }
             />

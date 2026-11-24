@@ -135,7 +135,7 @@ describe("guided workflow creation", () => {
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Save and publish/);
   });
 
-  it("shows generated Python alongside the test and uses the canvas to select steps", () => {
+  it("offers to save generated Python before running an optional test", () => {
     const blank = blankWorkflow("wf_guided", "Workflow");
     const definition = applyCanvasOperations(blank, [
       ...addNodeOperations(blank, "python.function", "action"),
@@ -149,9 +149,14 @@ describe("guided workflow creation", () => {
 
     expect(html).toContain('aria-label="Workflow canvas"');
     expect(html).not.toContain("Step list");
+    expect(html).toContain("Review Action");
     expect(html).toContain("Generated Python code");
     expect(html).toContain(
       "<code>def main():\n    return &quot;&lt;tag&gt;&quot;",
+    );
+    expect(html).toMatch(/<button class="button">Save node<\/button>/);
+    expect(html).toContain(
+      "<details><summary>Test Action (optional)</summary>",
     );
     expect(html).toContain("Test input (JSON)");
   });

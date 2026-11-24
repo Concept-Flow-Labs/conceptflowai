@@ -45,7 +45,9 @@ export function GuidedAction({
   const { session, workspace } = useWorkspace();
   const ai = useAiSettings();
   const { requirements, job: jobId, phase, answers = {} } = conversation;
-  const mode = phase ?? (node.config.source ? "test" : "clarify");
+  const source =
+    typeof node.config.source === "string" ? node.config.source : "";
+  const mode = phase ?? (source ? "test" : "clarify");
   const [testInput, setTestInput] = useState("");
   const identity = useRef<CommandIdentity | null>(null);
   const applied = useRef("");
@@ -142,7 +144,7 @@ export function GuidedAction({
     for (const change of proposal.changes)
       if (change.kind === "schema_mapping") onActivity(change.label);
     onActivity(
-      "Generated code passed syntax and connection checks. Ready to test.",
+      "Generated code passed syntax and connection checks. Ready to review.",
     );
   }, [proposal, jobId, disabled, onGenerated, onActivity]);
 
@@ -167,8 +169,7 @@ export function GuidedAction({
   });
   const accept = useMutation({
     mutationFn: async () => {
-      if (!test.data?.valid) throw new Error("Pass the node test first.");
-      await onSave(await sha256(new Blob([String(node.config.source)])));
+      await onSave(await sha256(new Blob([source])));
     },
   });
   const waiting =
@@ -190,10 +191,9 @@ export function GuidedAction({
   if (mode === "test") {
     const example = inputExample(node.config.input_schema);
     return (
-      <section className="guided-node" aria-labelledby="guided-test-heading">
-        <h2 id="guided-test-heading">Test Action</h2>
-        <p>The test runs the generated code in isolation.</p>
-        {typeof node.config.source === "string" && node.config.source && (
+      <section className="guided-node" aria-labelledby="guided-review-heading">
+        <h2 id="guided-review-heading">Review Action</h2>
+        {source && (
           <div>
             <h3 id="guided-source-heading">Generated Python code</h3>
             <pre
@@ -201,40 +201,21 @@ export function GuidedAction({
               aria-labelledby="guided-source-heading"
               tabIndex={0}
             >
-              <code>{node.config.source}</code>
+              <code>{source}</code>
             </pre>
           </div>
         )}
-        <label htmlFor="guided-node-input">Test input (JSON)</label>
-        <textarea
-          id="guided-node-input"
-          className="mono"
-          rows={5}
-          placeholder={example ?? undefined}
-          value={testInput}
-          disabled={busy}
-          onChange={(event) => {
-            setTestInput(event.target.value);
-            test.reset();
-          }}
-        />
+        <p>
+          Review the code before saving. Saving approves this exact version.
+        </p>
         <div className="heading-actions">
           <button
-            className="button button-secondary"
-            disabled={busy || !testInput.trim()}
-            onClick={() => test.mutate()}
+            className="button"
+            disabled={busy || !source.trim()}
+            onClick={() => accept.mutate()}
           >
-            {test.isPending ? "Testing…" : "Test"}
+            Save node
           </button>
-          {test.data?.valid && (
-            <button
-              className="button"
-              disabled={busy}
-              onClick={() => accept.mutate()}
-            >
-              Save node
-            </button>
-          )}
           <button
             className="button button-secondary"
             disabled={busy}
@@ -243,14 +224,39 @@ export function GuidedAction({
             Back to chatbot
           </button>
         </div>
-        <ErrorNotice error={test.error || accept.error} />
-        <ValidationIssues issues={test.data?.issues ?? []} />
-        {test.data?.valid && (
-          <>
-            <h3>Test output</h3>
-            <pre>{JSON.stringify(test.data.output, null, 2)}</pre>
-          </>
-        )}
+        <ErrorNotice error={accept.error} />
+        <details>
+          <summary>Test Action (optional)</summary>
+          <p>The test runs the generated code in isolation.</p>
+          <label htmlFor="guided-node-input">Test input (JSON)</label>
+          <textarea
+            id="guided-node-input"
+            className="mono"
+            rows={5}
+            placeholder={example ?? undefined}
+            value={testInput}
+            disabled={busy}
+            onChange={(event) => {
+              setTestInput(event.target.value);
+              test.reset();
+            }}
+          />
+          <button
+            className="button button-secondary"
+            disabled={busy || !source.trim() || !testInput.trim()}
+            onClick={() => test.mutate()}
+          >
+            {test.isPending ? "Testing…" : "Test"}
+          </button>
+          <ErrorNotice error={test.error} />
+          <ValidationIssues issues={test.data?.issues ?? []} />
+          {test.data?.valid && (
+            <>
+              <h3>Test output</h3>
+              <pre>{JSON.stringify(test.data.output, null, 2)}</pre>
+            </>
+          )}
+        </details>
       </section>
     );
   }

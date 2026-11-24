@@ -24,11 +24,11 @@ Choose **Full screen** to expand the canvas and **Exit full screen** to return.
   chatbot asks plain-language questions about decisions that affect the result.
   Choose **Generate code** when it confirms the requirements. The generator
   chooses key names and uses the preceding step's output to make the new
-  Action's input compatible. **Test Action** opens automatically and shows
-  **Generated Python code**. Supply JSON, choose **Test**, and review the
-  output. Choose **Save node** to accept that code or **Back to chatbot** to
-  revise the requirements and repeat. Select the Action on the canvas to view
-  its code again.
+  Action's input compatible. **Review Action** opens automatically and shows
+  **Generated Python code**. Choose **Save node** to approve and save the code.
+  To check the result first, expand **Test Action (optional)**, supply JSON,
+  and choose **Test**. Choose **Back to chatbot** to revise the requirements.
+  Select the Action on the canvas to view its code again.
 - For an AI Node, write **Instructions** and choose **Save AI Node**. The node
   analyzes the workflow input or the previous step’s result and returns text.
   [AI Node setup](#ai-nodes)
@@ -165,7 +165,7 @@ choose **Restore workflow** in **Workflow details** before editing.
 
 ## Create a Python function workflow
 
-In existing graph workflows, Action Nodes run Python in isolation. To generate and test one:
+In existing graph workflows, Action Nodes run Python in isolation. To generate and review one:
 
 1. Add an **Action Node**, enter its **Requirements** and choose **Generate
    function**. Add further Actions for each transformation. The editor passes
@@ -176,8 +176,8 @@ In existing graph workflows, Action Nodes run Python in isolation. To generate a
    `main(inputs)` for the whole value. Return a JSON-compatible value.
 3. Choose **Schemas, approval & testing** to see the declared schemas and
    saved source. To change schemas, choose **Apply function settings** and
-   **Save draft** after editing them. Enter **Test input (JSON value)** and
-   choose **Test function**. The test
+   **Save draft** after editing them. To run an optional test, enter
+   **Test input (JSON value)** and choose **Test function**. The test
    executes the source in isolation and validates the result for those inputs.
 4. Select the source review checkbox and choose **Approve reviewed source**,
    **Apply function settings** and **Save draft**. Editing or regenerating the
