@@ -101,6 +101,34 @@ def test_selected_route_is_merged_and_continues(
             )
             assert created.status_code == 201, created.text
             url = f"/api/v1/workflows/{created.json()['workflow']['id']}"
+            preview_headers = headers(client, created.headers["etag"], "merge-preview")
+            preview_payload = {"inputs": {"text": "match"}, "through_node_id": "merge"}
+            partial = client.post(
+                url + "/preview-run", headers=preview_headers, json=preview_payload
+            )
+            assert partial.status_code == 202, partial.text
+            preview_url = partial.headers["location"]
+            replay = client.post(
+                url + "/preview-run", headers=preview_headers, json=preview_payload
+            )
+            assert replay.status_code == 202 and replay.headers["location"] == preview_url
+            conflict = client.post(
+                url + "/preview-run",
+                headers=preview_headers,
+                json={**preview_payload, "through_node_id": "finish"},
+            )
+            assert conflict.status_code == 409, conflict.text
+            for _ in range(4):
+                assert worker.run_once()
+            assert not worker.run_once()
+            preview = client.get(preview_url).json()
+            assert preview["revision"] == 0
+            assert preview["state"] == "SUCCEEDED"
+            assert preview["outputs"] == {"result": "matched:match"}
+            assert all(
+                step["node_id"] != "finish" for step in client.get(preview_url + "/steps").json()
+            )
+            assert all(instruction != "Finish the workflow." for instruction, _ in sent)
             published = client.post(
                 url + "/publish", headers=headers(client, created.headers["etag"], "merge-publish")
             )

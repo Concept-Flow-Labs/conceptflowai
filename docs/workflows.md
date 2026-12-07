@@ -297,6 +297,19 @@ Saved drafts survive reloads. A conflicting edit from another tab requires
 **Reload saved draft** and review before replacing local changes. Keep the terminal running
 `conceptflowai start` open while using the app.
 
+### Run through a step
+
+Save the draft and open **Run draft preview**. Under **Preview scope**, choose
+**Run through** followed by the step name. Supply the workflow's typed inputs,
+then choose **Run through step**. The preview starts at the workflow entry,
+executes the steps needed to reach the selected step, and shows its value as
+the result in the run inspector. Steps beyond the selection can be unfinished.
+
+Choose an Action, AI, Connection, or Merge step. For a conditional branch, choose
+a step before the branch, its matching Merge, or a step after that Merge. The
+supplied inputs determine which route runs. Connector reads use approved account
+grants, and a connector write anywhere in the selected scope blocks the preview.
+
 ## Debug an Action from a run
 
 Open a run you started and expand **Attempt history** on a Python Action. From

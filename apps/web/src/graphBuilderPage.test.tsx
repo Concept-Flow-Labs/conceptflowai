@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { GraphBuilderPage } from "./GraphBuilderPage";
+import { DraftPreview, GraphBuilderPage } from "./GraphBuilderPage";
+import { blankWorkflow, createNode } from "./graph";
 
 vi.mock("./App", () => ({
   useWorkspace: () => ({
@@ -41,5 +42,34 @@ describe("new graph workflow", () => {
     expect(html).toMatch(
       /<button[^>]*disabled[^>]*>Generate proposal<\/button>/,
     );
+  });
+});
+
+describe("partial draft preview", () => {
+  it("offers a reachable step when the whole draft is not ready", () => {
+    const definition = blankWorkflow("wf_preview", "Preview");
+    definition.entry_node_id = "first";
+    definition.nodes = [
+      { ...createNode("python.function", "first"), label: "First Action" },
+      { ...createNode("python.function", "unwired"), label: "Unwired Action" },
+    ];
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <DraftPreview
+            workflowId="workflow"
+            token="token"
+            definition={definition}
+            canRunWholeDraft={false}
+            disabled={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(html).toContain("Preview scope");
+    expect(html).toContain("Run through First Action");
+    expect(html).not.toContain("Unwired Action");
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Run draft<\/button>/);
   });
 });

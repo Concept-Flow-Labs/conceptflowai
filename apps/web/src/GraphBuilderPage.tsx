@@ -85,6 +85,7 @@ import {
   functionWorkflow,
   isObject,
   schemasCompatible,
+  valueNode,
   valueIssues,
 } from "./functionSchemas";
 import { JsonInputForm } from "./FunctionFields";
@@ -1940,12 +1941,13 @@ function GraphBuilder({
           error={validation.error}
           onRetry={() => void validation.refetch()}
         />
-        {workflowId && canEdit && !dirty && validation.data?.publishable && (
+        {workflowId && canEdit && !dirty && (
           <DraftPreview
             key={editing.token}
             workflowId={workflowId}
             token={editing.token}
-            inputSchema={editing.value.input_schema}
+            definition={editing.value}
+            canRunWholeDraft={validation.data?.publishable === true}
             disabled={graphLocked}
           />
         )}
@@ -1977,30 +1979,43 @@ function GraphBuilder({
   );
 }
 
-function DraftPreview({
+export function DraftPreview({
   workflowId,
   token,
-  inputSchema,
+  definition,
+  canRunWholeDraft,
   disabled,
 }: {
   workflowId: string;
   token: string;
-  inputSchema: WorkflowDefinition["input_schema"];
+  definition: WorkflowDefinition;
+  canRunWholeDraft: boolean;
   disabled: boolean;
 }) {
   const { session, workspace } = useWorkspace();
   const capture = useCommandScope(workspace.id);
   const navigate = useNavigate();
   const [inputs, setInputs] = useState<Record<string, unknown>>({});
+  const [throughNodeId, setThroughNodeId] = useState("");
   const identity = useRef<CommandIdentity | null>(null);
+  const inputSchema = definition.input_schema;
+  const steps = orderedNodes(definition).filter(
+    (node) => valueNode(node.type) && commonResultStep(definition, node.id),
+  );
+  const scopeReady = throughNodeId
+    ? steps.some((node) => node.id === throughNodeId)
+    : canRunWholeDraft;
   const issues = valueIssues(inputSchema, inputs);
   const example = inputExample(inputSchema);
   const run = useMutation({
     mutationFn: async () => {
-      if (disabled || issues.length)
-        throw new Error("Complete the draft inputs before running.");
+      if (disabled || !scopeReady || issues.length)
+        throw new Error("Choose a preview scope and complete its inputs.");
       const isCurrent = capture();
-      const body = { inputs };
+      const body = {
+        inputs,
+        ...(throughNodeId ? { through_node_id: throughNodeId } : {}),
+      };
       identity.current = commandIdentity(
         identity.current,
         JSON.stringify(body),
@@ -2018,6 +2033,7 @@ function DraftPreview({
       if (isCurrent()) navigate(`/app/runs/${value.id}`);
     },
   });
+  if (!steps.length && !canRunWholeDraft) return null;
   return (
     <details>
       <summary>Run draft preview</summary>
@@ -2032,6 +2048,28 @@ function DraftPreview({
           Previews support Actions, configured AI Nodes, and read-only connector
           operations.
         </p>
+        {steps.length > 0 && (
+          <label>
+            Preview scope
+            <select
+              value={throughNodeId}
+              disabled={disabled || run.isPending}
+              onChange={(event) => {
+                setThroughNodeId(event.target.value);
+                run.reset();
+              }}
+            >
+              <option value="" disabled={!canRunWholeDraft}>
+                {canRunWholeDraft ? "Whole draft" : "Choose a step"}
+              </option>
+              {steps.map((node) => (
+                <option key={node.id} value={node.id}>
+                  Run through {node.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <JsonInputForm
           schema={inputSchema}
           value={inputs}
@@ -2050,9 +2088,13 @@ function DraftPreview({
         <ErrorNotice error={run.error} />
         <button
           className="button button-secondary"
-          disabled={disabled || run.isPending || !!issues.length}
+          disabled={disabled || run.isPending || !scopeReady || !!issues.length}
         >
-          {run.isPending ? "Starting preview…" : "Run draft"}
+          {run.isPending
+            ? "Starting preview…"
+            : throughNodeId
+              ? "Run through step"
+              : "Run draft"}
         </button>
       </form>
     </details>

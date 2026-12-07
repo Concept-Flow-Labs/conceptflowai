@@ -410,6 +410,8 @@ const fallbackMessages: Record<string, string> = {
     "The model provider is temporarily unavailable. Try a fresh request later.",
   RUN_NOT_FOUND: "This run is unavailable or belongs to another account.",
   WORKFLOW_NODE_RETIRED: "This workflow uses retired file report steps.",
+  WORKFLOW_PREVIEW_READ_ONLY:
+    "Choose a preview scope that contains only read-only connector operations.",
   WORKFLOW_NOT_FOUND: "This workflow is unavailable in your workspace.",
   UNSUPPORTED_NODE_VERSION:
     "This step version is not registered. Reload available steps and review the draft.",

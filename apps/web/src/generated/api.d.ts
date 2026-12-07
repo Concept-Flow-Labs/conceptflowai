@@ -7120,6 +7120,8 @@ export interface operations {
                     inputs?: {
                         [key: string]: unknown;
                     };
+                    /** Through Node Id */
+                    through_node_id?: string | null;
                 };
             };
         };

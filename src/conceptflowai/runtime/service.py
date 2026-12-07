@@ -12,8 +12,12 @@ from sqlalchemy.orm import Session
 from conceptflowai.config import Settings
 from conceptflowai.runtime.kernel import ExecutionKernel, KernelError
 from conceptflowai.runtime.repository import PreparedRun, RunRecord, RunRepository
-from conceptflowai.workflows.control import CONTROL_TYPES
-from conceptflowai.workflows.documents import canonical_hash, publication_snapshot
+from conceptflowai.workflows.control import BRANCH_TYPES, CONTROL_TYPES, MERGE_NODE
+from conceptflowai.workflows.documents import (
+    WorkflowDocumentError,
+    canonical_hash,
+    publication_snapshot,
+)
 from conceptflowai.workflows.models import WorkflowDraft
 from conceptflowai.workflows.repository import RevisionRecord
 from conceptflowai.workflows.service import command_hash
@@ -33,6 +37,57 @@ class RunRequest(BaseModel):
 class PreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     inputs: dict[str, Any] = Field(default_factory=dict)
+    through_node_id: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,99}$")
+
+
+def preview_through_node(definition: dict[str, Any], node_id: str) -> dict[str, Any]:
+    """Keep the target and its control ancestors for normal preview validation."""
+    nodes = {node["id"]: node for node in definition["nodes"]}
+    target = nodes.get(node_id)
+    if target is None or target["type"] not in JSON_NODE_TYPES | {MERGE_NODE}:
+        raise WorkflowDocumentError(
+            "PREVIEW_STEP_INVALID", "Choose an Action, AI, Connection, or Merge step."
+        )
+
+    parents: dict[str, list[str]] = {}
+    for edge in definition["edges"]:
+        parents.setdefault(edge["to"], []).append(edge["from"])
+    included = {node_id}
+    pending = [node_id]
+    while pending:
+        for parent in parents.get(pending.pop(), []):
+            if parent not in included:
+                included.add(parent)
+                pending.append(parent)
+
+    scoped_nodes = [node for node in definition["nodes"] if node["id"] in included]
+    scoped_edges = [
+        edge for edge in definition["edges"] if edge["from"] in included and edge["to"] in included
+    ]
+    for node in scoped_nodes:
+        if node["type"] in BRANCH_TYPES and node["config"].get("merge_node_id") not in included:
+            raise WorkflowDocumentError(
+                "PREVIEW_STEP_INSIDE_BRANCH",
+                "Choose a step before the branch, its Merge, or a step after that Merge.",
+            )
+
+    aliases = {
+        node["config"].get("connection_alias")
+        for node in scoped_nodes
+        if node["type"] == "connector.operation"
+    }
+    return {
+        **definition,
+        "nodes": scoped_nodes,
+        "edges": scoped_edges,
+        "connection_bindings": {
+            alias: grant
+            for alias, grant in definition["connection_bindings"].items()
+            if alias in aliases
+        },
+        "outputs": {"result": {"source": "node", "node_id": node_id, "pointer": "/value"}},
+        "ui": {},
+    }
 
 
 class ActionInputView(BaseModel):
@@ -200,20 +255,21 @@ class RunService:
         from conceptflowai.connectors.catalog import get_operation
 
         def prepare(draft: WorkflowDraft) -> tuple[RevisionRecord, PreparedRun]:
-            for node in draft.definition["nodes"]:
-                if node["type"] in CONTROL_TYPES | {"python.function", "ai.analyze"}:
-                    continue
-                if (
-                    node["type"] != "connector.operation"
-                    or get_operation(
-                        node["config"]["operation_id"], require_implemented=True
-                    ).effect
-                    != "read"
-                ):
-                    raise KernelError("WORKFLOW_PREVIEW_READ_ONLY")
-            snapshot = publication_snapshot(
-                draft.definition, 1, self.kernel.installed_implementations()
-            )
+            definition = draft.definition
+            if request.through_node_id is not None:
+                definition = preview_through_node(definition, request.through_node_id)
+            if any(
+                node["type"] not in CONTROL_TYPES | JSON_NODE_TYPES for node in definition["nodes"]
+            ):
+                raise KernelError("WORKFLOW_PREVIEW_READ_ONLY")
+            snapshot = publication_snapshot(definition, 1, self.kernel.installed_implementations())
+            if any(
+                get_operation(node["config"]["operation_id"], require_implemented=True).effect
+                != "read"
+                for node in snapshot.definition["nodes"]
+                if node["type"] == "connector.operation"
+            ):
+                raise KernelError("WORKFLOW_PREVIEW_READ_ONLY")
             revision = RevisionRecord(
                 id=uuid4(),
                 workflow_id=workflow_id,
@@ -229,11 +285,9 @@ class RunService:
             )
             return revision, self._prepare(revision, request.inputs)
 
+        command = {"preview_draft": token, "inputs": request.inputs}
+        if request.through_node_id is not None:
+            command["through_node_id"] = request.through_node_id
         return self.repository.preview(
-            user_id,
-            workflow_id,
-            token,
-            key,
-            command_hash({"preview_draft": token, "inputs": request.inputs}),
-            prepare,
+            user_id, workflow_id, token, key, command_hash(command), prepare
         )

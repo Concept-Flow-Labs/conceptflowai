@@ -89,6 +89,7 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | --- | --- |
 | Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#generate-a-function-with-ai) |
 | Inspect the JSON a Python Action received and reuse it in an isolated test | [Debug an Action from a run](docs/workflows.md#debug-an-action-from-a-run) |
+| Preview a saved draft through a selected step before the rest is ready | [Run through a step](docs/workflows.md#run-through-a-step) |
 | Continue a failed JSON workflow from its saved checkpoint | [Resume a failed workflow](docs/workflows.md#resume-a-failed-workflow) |
 | Run on a schedule or from an authenticated webhook | [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
 | Connect to a database, API or outgoing webhook | [Connector catalog and permissions](docs/connectors.md) |
