@@ -197,12 +197,9 @@ def create_app(
     ai_node_model = (
         configuration.ai_node_model if configuration.planning_external_processing_allowed else None
     )
-    execution_enabled = bool(
-        configuration.python_nodes_enabled or configuration.connectors_enabled or ai_node_model
-    )
     if runtime_kernel is not None:
         kernel = runtime_kernel
-    elif execution_enabled:
+    else:
         from conceptflowai.nodes.registry import installed_kernel
 
         kernel = installed_kernel(
@@ -216,8 +213,7 @@ def create_app(
             if configuration.connectors_enabled
             else None,
         )
-    else:
-        kernel = ExecutionKernel(max_inline_bytes=configuration.step_inline_json_max_bytes)
+    execution_enabled = bool(kernel.installed_implementations())
     implementations = workflow_implementations
     if implementations is None:
         implementations = kernel.installed_implementations()

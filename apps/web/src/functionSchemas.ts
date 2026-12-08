@@ -461,12 +461,14 @@ const jsonNodeTypes = [
   "python.function",
   "connector.operation",
   "ai.analyze",
+  "data.map_fields",
 ] as const;
 export const jsonNode = (type: string): boolean =>
   jsonNodeTypes.some((kind) => kind === type);
 export const conditionalNodeType = "logic.if";
 export const matchNodeType = "logic.match";
 export const mergeNodeType = "logic.merge";
+export const fieldMappingNodeType = "data.map_fields";
 export const branchNode = (type: string) =>
   type === conditionalNodeType || type === matchNodeType;
 export const controlNode = (type: string) =>

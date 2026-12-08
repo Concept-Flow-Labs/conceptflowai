@@ -1,0 +1,34 @@
+{
+  "graph_schema_version": "1.0",
+  "workflow_id": "wf_map_fields",
+  "revision": 1,
+  "name": "Map fields contract fixture",
+  "description": "",
+  "input_schema": {
+    "type": "object",
+    "properties": {"reference": {"type": "string"}, "count": {"type": "integer"}, "note": {"type": "string"}},
+    "required": ["reference", "count"],
+    "additionalProperties": false
+  },
+  "entry_node_id": "map",
+  "nodes": [{
+    "id": "map",
+    "type": "data.map_fields",
+    "type_version": "1.0.0",
+    "label": "Map Fields",
+    "inputs": {"value": {"source": "input", "pointer": ""}},
+    "config": {
+      "input_schema": {
+        "type": "object",
+        "properties": {"reference": {"type": "string"}, "count": {"type": "integer"}, "note": {"type": "string"}},
+        "required": ["reference", "count"],
+        "additionalProperties": false
+      },
+      "fields": [{"source": "reference", "target": "id"}, {"source": "count", "target": "count"}]
+    }
+  }],
+  "edges": [],
+  "connection_bindings": {},
+  "outputs": {"result": {"source": "node", "node_id": "map", "pointer": "/value"}},
+  "policy": {"run_timeout_seconds": 1800, "max_parallel_steps": 1, "max_attempts": 1, "max_ai_tokens": 0, "max_external_actions": 0}
+}

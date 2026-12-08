@@ -1,8 +1,11 @@
 import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
+import { fieldMappingSchema } from "@conceptflowai/workflow-schema/compatibility";
 import manifests from "../../../packages/node-manifests/manifests.json";
 import type { Patch } from "./api";
 import {
   emptyObjectSchema,
+  fieldMappingNodeType,
+  isObject,
   jsonNode,
   schemaValid,
   schemaAtPointer,
@@ -38,6 +41,7 @@ export const AUTHORABLE_NODE_TYPES = [
   "python.function",
   "connector.operation",
   "ai.analyze",
+  fieldMappingNodeType,
   "logic.if",
   "logic.match",
   "logic.merge",
@@ -46,6 +50,7 @@ export {
   branchNode,
   conditionalNodeType,
   controlNode,
+  fieldMappingNodeType,
   jsonNode,
   jsonWorkflowNode,
   matchNodeType,
@@ -93,6 +98,8 @@ export function branchRoutes(
 }
 
 export function valueSchema(node: WorkflowNode): unknown {
+  if (node.type === fieldMappingNodeType)
+    return fieldMappingSchema(node.config);
   return node.type === mergeNodeType
     ? node.config.value_schema
     : node.config.output_schema;
@@ -301,7 +308,10 @@ function connectionPorts(
   const from = node(definition, source),
     to = node(definition, target);
   if (jsonNode(from.type) && jsonNode(to.type)) {
-    if (!schemasCompatible(from.config.output_schema, to.config.input_schema))
+    if (
+      to.type !== fieldMappingNodeType &&
+      !schemasCompatible(valueSchema(from), to.config.input_schema)
+    )
       fail(
         "INCOMPATIBLE_PORTS",
         "The JSON output does not prove compatibility with the next input schema.",
@@ -315,6 +325,34 @@ function connectionPorts(
   }
 
   fail("INCOMPATIBLE_PORTS", "Connect two compatible workflow steps.");
+}
+
+export function matchingFields(
+  input: unknown,
+  expected: unknown,
+): { source: string; target: string }[] {
+  if (
+    !schemaValid(input) ||
+    !schemaValid(expected) ||
+    input.type !== "object" ||
+    expected.type !== "object" ||
+    !isObject(input.properties) ||
+    !isObject(expected.properties)
+  )
+    return [];
+  const selected: { source: string; target: string }[] = [];
+  for (const [name, schema] of Object.entries(expected.properties)) {
+    if (!Object.hasOwn(input.properties, name)) continue;
+    if (!schemasCompatible(input.properties[name], schema)) return [];
+    selected.push({ source: name, target: name });
+  }
+  return selected.length <= 100 &&
+    schemasCompatible(
+      fieldMappingSchema({ input_schema: input, fields: selected }),
+      expected,
+    )
+    ? selected
+    : [];
 }
 function checkConnection(
   definition: WorkflowDefinition,
@@ -414,6 +452,9 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
     "logic.if": {},
     "logic.match": {},
     "logic.merge": {},
+    [fieldMappingNodeType]: {
+      input_schema: structuredClone(emptyObjectSchema),
+    },
     "python.function": {
       source: "",
       input_schema: structuredClone(emptyObjectSchema),
@@ -491,7 +532,8 @@ export function nodePorts(value: WorkflowNode): {
         },
       ],
     };
-  if (jsonNode(value.type))
+  if (jsonNode(value.type)) {
+    const output = valueSchema(value);
     return {
       inputs: [
         {
@@ -508,12 +550,11 @@ export function nodePorts(value: WorkflowNode): {
           id: "value",
           name: "value",
           kind: "json",
-          schema: schemaValid(value.config.output_schema)
-            ? value.config.output_schema
-            : undefined,
+          schema: schemaValid(output) ? output : undefined,
         },
       ],
     };
+  }
 
   return { inputs: [], outputs: [] };
 }
@@ -525,6 +566,7 @@ export function connectionOperations(
   target: string,
   sourceHandle?: string | null,
   targetHandle?: string | null,
+  mappingId?: string,
 ): GraphOperation[] {
   const from = node(definition, source);
   const to = node(definition, target);
@@ -583,7 +625,10 @@ export function connectionOperations(
         input_name: route + "_value",
         binding,
       });
-    } else if (jsonNode(to.type) && previous) {
+    } else if (
+      jsonNode(to.type) &&
+      (previous || to.type === fieldMappingNodeType)
+    ) {
       operations.push({
         op: "set_binding",
         node_id: target,
@@ -594,6 +639,49 @@ export function connectionOperations(
     return operations;
   }
   checkConnection(definition, source, target);
+  if (
+    mappingId &&
+    jsonNode(from.type) &&
+    jsonNode(to.type) &&
+    to.type !== fieldMappingNodeType &&
+    (sourceHandle == null || sourceHandle === "value") &&
+    (targetHandle == null || targetHandle === "value")
+  ) {
+    const input = valueSchema(from);
+    if (!schemasCompatible(input, to.config.input_schema)) {
+      const fields = matchingFields(input, to.config.input_schema);
+      if (fields.length) {
+        const mapping = createNode(fieldMappingNodeType, mappingId);
+        mapping.config = { input_schema: input, fields };
+        mapping.inputs.value = {
+          source: "node",
+          node_id: source,
+          pointer: "/value",
+        };
+        return [
+          { op: "add_node", node: mapping },
+          {
+            op: "connect_control",
+            from_node_id: source,
+            to_node_id: mappingId,
+            port: "success",
+          },
+          {
+            op: "set_binding",
+            node_id: target,
+            input_name: "value",
+            binding: { source: "node", node_id: mappingId, pointer: "/value" },
+          },
+          {
+            op: "connect_control",
+            from_node_id: mappingId,
+            to_node_id: target,
+            port: "success",
+          },
+        ];
+      }
+    }
+  }
   const pair = connectionPorts(definition, source, target);
   if (
     (sourceHandle != null && sourceHandle !== pair.output) ||
@@ -1026,7 +1114,7 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
       }
       if (
         !schemaValid(item.config.input_schema) ||
-        !schemaValid(item.config.output_schema)
+        !schemaValid(valueSchema(item))
       )
         issues.push({
           code:
@@ -1034,10 +1122,14 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
               ? "PYTHON_SCHEMA_INVALID"
               : item.type === "ai.analyze"
                 ? "AI_NODE_SCHEMA_INVALID"
-                : "CONNECTOR_SCHEMA_INVALID",
+                : item.type === fieldMappingNodeType
+                  ? "INVALID_FIELD_MAPPING"
+                  : "CONNECTOR_SCHEMA_INVALID",
           nodeId: item.id,
           message:
-            "Declare supported input and output schemas for this JSON step.",
+            item.type === fieldMappingNodeType
+              ? "Choose input fields and distinct output names, or use automatic mapping."
+              : "Declare supported input and output schemas for this JSON step.",
         });
       if (item.type === "python.function" && !item.config.approved_source_hash)
         issues.push({
@@ -1067,7 +1159,9 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
           code:
             item.type === "python.function"
               ? "PYTHON_BINDING_SCHEMA_MISMATCH"
-              : "CONNECTOR_BINDING_SCHEMA_MISMATCH",
+              : item.type === fieldMappingNodeType
+                ? "FIELD_MAPPING_INPUT_MISMATCH"
+                : "CONNECTOR_BINDING_SCHEMA_MISMATCH",
           nodeId: item.id,
           message:
             "Connect a guaranteed value matching this step's declared input schema.",

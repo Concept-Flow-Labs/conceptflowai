@@ -89,6 +89,7 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | --- | --- |
 | Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#generate-a-function-with-ai) |
 | Inspect the JSON a Python Action received and reuse it in an isolated test | [Debug an Action from a run](docs/workflows.md#debug-an-action-from-a-run) |
+| Pass data through automatically or select and rename fields visually | [Map fields](docs/workflows.md#map-fields) |
 | Preview a saved draft through a selected step before the rest is ready | [Run through a step](docs/workflows.md#run-through-a-step) |
 | Continue a failed JSON workflow from its saved checkpoint | [Resume a failed workflow](docs/workflows.md#resume-a-failed-workflow) |
 | Run on a schedule or from an authenticated webhook | [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
@@ -98,8 +99,8 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | Import, copy or archive a workflow | [Library and reuse](docs/workflows.md#reuse-a-workflow) |
 | Permanently remove a workflow and its draft from the library | [Delete a workflow](docs/workflows.md#delete-a-workflow) |
 
-The graph editor shows all six node types under **Available steps**. It offers
-**Action Node**, **Connection Node**, **AI Node**, **Conditional Node**,
+Under **Available steps**, the graph editor offers **Action Node**,
+**Connection Node**, **AI Node**, **Map Fields**, **Conditional Node**,
 **Multi-Conditions Node**, and **Merge Node**. Add a Conditional or
 Multi-Conditions Node to enable Merge. Configure Python, a connector broker,
 or a model as needed for your steps.

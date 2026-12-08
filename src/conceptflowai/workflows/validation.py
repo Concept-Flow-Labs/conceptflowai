@@ -26,12 +26,15 @@ from conceptflowai.workflows.control import (
     analyze_control,
     branch_ports,
 )
+from conceptflowai.workflows.field_mapping import FIELD_MAPPING_NODE, field_mapping_schema
 from conceptflowai.workflows.schema_compatibility import is_schema_assignable
 
 JsonObject = dict[str, Any]
 MAX_DOCUMENT_BYTES = 1_048_576
 MAX_DOCUMENT_DEPTH = 32
-JSON_NODE_TYPES = frozenset({"python.function", "connector.operation", "ai.analyze"})
+JSON_NODE_TYPES = frozenset(
+    {"python.function", "connector.operation", "ai.analyze", FIELD_MAPPING_NODE}
+)
 RETIRED_REPORT_NODE_TYPES = frozenset(
     {
         "file.read_csv",
@@ -225,7 +228,11 @@ def effective_node_schemas(
     """Resolve the same declared node ports for static validation and execution."""
     if node["type"] in JSON_NODE_TYPES:
         selected_input = node["config"].get("input_schema")
-        selected_output = node["config"].get("output_schema")
+        selected_output = (
+            field_mapping_schema(node["config"])
+            if node["type"] == FIELD_MAPPING_NODE
+            else node["config"].get("output_schema")
+        )
         if (
             not isinstance(selected_input, dict)
             or not isinstance(selected_output, dict)
@@ -508,7 +515,8 @@ def validate_workflow(document: Any) -> ValidationResult:
                 _input_schema_issues(node["config"]["value_schema"], f"{path}/config/value_schema")
             )
         if node["type"] in JSON_NODE_TYPES and not config_errors:
-            for field in ("input_schema", "output_schema"):
+            mapping = node["type"] == FIELD_MAPPING_NODE
+            for field in ("input_schema",) if mapping else ("input_schema", "output_schema"):
                 schema = node["config"].get(field)
                 at = f"{path}/config/{field}"
                 if not isinstance(schema, dict):
@@ -517,6 +525,14 @@ def validate_workflow(document: Any) -> ValidationResult:
                     )
                 else:
                     issues.extend(_input_schema_issues(schema, at))
+            if mapping and field_mapping_schema(node["config"]) is None:
+                issues.append(
+                    ValidationIssue(
+                        "INVALID_FIELD_MAPPING",
+                        path + "/config/fields",
+                        "Choose declared input fields and use distinct output names.",
+                    )
+                )
             if node["type"] == "connector.operation":
                 # Lazy import: catalog policy models depend on workflow hashing.
                 from conceptflowai.connectors.catalog import get_operation

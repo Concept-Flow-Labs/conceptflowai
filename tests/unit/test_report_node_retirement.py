@@ -23,13 +23,14 @@ ACTIVE_NODE_TYPES = {
     "python.function",
     "connector.operation",
     "ai.analyze",
+    "data.map_fields",
     "logic.if",
     "logic.match",
     "logic.merge",
 }
 
 
-def test_only_the_six_supported_types_are_advertised_and_installed() -> None:
+def test_only_supported_types_are_advertised_and_installed() -> None:
     registry = json.loads(_contract_path("manifests.json").read_text())
     assert {node["type"] for node in registry["nodes"]} == ACTIVE_NODE_TYPES
     assert {node["type"] for node in registry["retired_nodes"]} == RETIRED_REPORT_NODE_TYPES

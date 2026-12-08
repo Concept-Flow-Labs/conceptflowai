@@ -4,7 +4,90 @@ import {
   applyCanvasOperations,
   connectionAdapterOperations,
 } from "./graphCommands";
-import { applyGraphOperation, blankWorkflow, diffGraph } from "./graph";
+import {
+  applyGraphOperation,
+  blankWorkflow,
+  connectionOperations,
+  createNode,
+  diffGraph,
+  fieldMappingNodeType,
+  matchingFields,
+  valueSchema,
+} from "./graph";
+
+const record = (properties: Record<string, { type: string }>) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+describe("automatic field mapping", () => {
+  it("inherits the connected input and updates the result schema without manual mapping", () => {
+    const empty = blankWorkflow("workflow", "Mapped workflow");
+    const initial = applyCanvasOperations(
+      empty,
+      addNodeOperations(empty, fieldMappingNodeType, "map"),
+    );
+    const schema = record({
+      reference: { type: "string" },
+      count: { type: "integer" },
+    });
+    const updated = applyCanvasOperations(initial, [
+      { op: "set_input_schema", schema },
+    ]);
+    expect(updated.nodes[0].config.input_schema).toEqual(schema);
+    expect(valueSchema(updated.nodes[0])).toEqual(schema);
+    const mapped = applyCanvasOperations(updated, [
+      {
+        op: "update_node_config",
+        node_id: "map",
+        changes: { fields: [{ source: "reference", target: "id" }] },
+      },
+    ]);
+    expect(valueSchema(mapped.nodes[0])).toEqual(
+      record({ id: { type: "string" } }),
+    );
+  });
+
+  it("inserts a visible mapping for exact compatible fields and never guesses missing names", () => {
+    const graph = blankWorkflow("workflow", "Mapped workflow");
+    const source = createNode("python.function", "source");
+    source.config.output_schema = record({
+      id: { type: "string" },
+      extra: { type: "integer" },
+    });
+    const target = createNode("python.function", "target");
+    target.config.input_schema = record({ id: { type: "string" } });
+    graph.nodes = [source, target];
+    graph.entry_node_id = source.id;
+    const updated = applyCanvasOperations(
+      graph,
+      connectionOperations(
+        graph,
+        "source",
+        "target",
+        "value",
+        "value",
+        "automatic",
+      ),
+    );
+    expect(updated.nodes[2].type).toBe(fieldMappingNodeType);
+    expect(updated.nodes[2].config.fields).toEqual([
+      { source: "id", target: "id" },
+    ]);
+    expect(updated.edges).toEqual([
+      { from: "source", to: "automatic", port: "success" },
+      { from: "automatic", to: "target", port: "success" },
+    ]);
+    expect(
+      matchingFields(valueSchema(source), record({ ID: { type: "string" } })),
+    ).toEqual([]);
+    expect(
+      matchingFields(valueSchema(source), record({ id: { type: "integer" } })),
+    ).toEqual([]);
+  });
+});
 
 describe("palette command defaults", () => {
   it("appends mismatched Connection Nodes and inserts a scoped Action to adapt the values", () => {

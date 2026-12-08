@@ -330,6 +330,43 @@ def test_authoring_inserts_one_ai_step_and_preserves_existing_action() -> None:
         )
 
 
+def test_authoring_can_add_the_builtin_mapping_without_generated_python() -> None:
+    state = state_with_function()
+    state.value = state.value.model_copy(
+        update={"purpose": "workflow_authoring", "graph_mode": "insert", "graph_port": "success"}
+    )
+    existing = state.current["nodes"][0]
+    operations = [
+        {
+            "op": "add_node",
+            "node": {
+                "id": "map",
+                "type": "data.map_fields",
+                "type_version": "1.0.0",
+                "label": "Choose the result field",
+                "config": {
+                    "input_schema": existing["config"]["output_schema"],
+                    "fields": [{"source": "x", "target": "total"}],
+                },
+                "inputs": {
+                    "value": {"source": "node", "node_id": "code", "pointer": "/value"},
+                },
+            },
+        },
+        {"op": "connect_control", "from_node_id": "code", "to_node_id": "map", "port": "success"},
+        {
+            "op": "set_outputs",
+            "outputs": {"result": {"source": "node", "node_id": "map", "pointer": "/value"}},
+        },
+    ]
+    result = compile_branching_candidate(
+        json.dumps(envelope({"operations": operations}, mode="patch", token=state.token)),
+        submit(state).input_payload,
+    )
+    assert result.proposal is not None
+    assert result.proposal.definition["nodes"][1]["type"] == "data.map_fields"
+
+
 def test_authoring_keeps_source_but_requires_review_when_action_requirements_change() -> None:
     state = state_with_function()
     state.value = state.value.model_copy(

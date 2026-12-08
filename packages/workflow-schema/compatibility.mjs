@@ -143,3 +143,23 @@ function assignable(source, target) {
 export function isSchemaAssignable(source, target) {
   return validCompatibilitySchema(source) && validCompatibilitySchema(target) && assignable(source, target);
 }
+/** Derive a record's output schema from explicit field selections. */
+export function fieldMappingSchema(config) {
+  const source = config?.input_schema;
+  const fields = config?.fields === undefined ? [] : config.fields;
+  if (!source || typeof source !== 'object' || Array.isArray(source) || !Array.isArray(fields)) return null;
+  if (!fields.length) return source;
+  const required = source.required ?? [];
+  if (source.type !== 'object' || !source.properties || !Array.isArray(required)) return null;
+  const properties = new Map();
+  const requiredTargets = [];
+  for (const field of fields) {
+    if (!field || typeof field.source !== 'string'
+      || !Object.hasOwn(source.properties, field.source) || typeof field.target !== 'string'
+      || Array.from(field.target).length < 1 || Array.from(field.target).length > 128
+      || properties.has(field.target)) return null;
+    properties.set(field.target, source.properties[field.source]);
+    if (required.includes(field.source)) requiredTargets.push(field.target);
+  }
+  return {type: 'object', properties: Object.fromEntries(properties), required: requiredTargets, additionalProperties: false};
+}

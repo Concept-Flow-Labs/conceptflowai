@@ -6,15 +6,20 @@ are generated mechanically. Both validators exercise the same linear, exclusive
 branch, nested branch and rejection fixtures. Contract validity does not grant
 artifact access, install an implementation, publish a revision or authorize a run.
 
-The installed application executes the manual linear CSV/selected XLSX → optional
-typed row filter → exact aggregation → trusted PDF → private download profile.
 The JSON execution profile supports exclusive routes with `logic.if` and
 `logic.match`. Either node can pair with `logic.merge` and continue along
 a shared path. Publication and run admission check the server's installed
-registry and execution profile.
+registry and execution profile. Retired report definitions remain available
+for historical records.
 
 The JSON profile supports typed `python.function`, `ai.analyze`,
-`connector.operation` steps alongside the control nodes. Connector configuration pins a versioned catalog
+`connector.operation`, and `data.map_fields` steps alongside control nodes.
+Map Fields takes a typed `value` input. With omitted or empty `fields`, the
+output retains the complete input and its schema. Explicit projections select
+declared object properties with distinct target names. The output schema
+preserves each selected property's type and whether it is required.
+
+Connector configuration pins a versioned catalog
 operation, an account-binding alias and closed argument/result schemas. Arguments
 must prove compatibility with the operation contract; account ownership, active
 grants, deployment readiness and exact write approvals are server checks.

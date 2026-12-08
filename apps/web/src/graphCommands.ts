@@ -3,6 +3,7 @@ import {
   emptyObjectSchema,
   isObject,
   schemaValid,
+  schemaAtPointer,
   schemasCompatible,
 } from "./functionSchemas";
 import {
@@ -13,12 +14,15 @@ import {
   mergeNodeType,
   mergeRoute,
   editorProjection,
+  fieldMappingNodeType,
   GraphError,
   orderedNodes,
   type GraphOperation,
   type InstalledNodeType,
   jsonNode,
   jsonWorkflowNode,
+  matchingFields,
+  valueSchema,
 } from "./graph";
 
 export function removeNodeOperations(
@@ -62,7 +66,7 @@ export function removeNodeOperations(
       next &&
       jsonNode(previous.type) &&
       jsonNode(next.type) &&
-      schemasCompatible(previous.config.output_schema, next.config.input_schema)
+      schemasCompatible(valueSchema(previous), next.config.input_schema)
     ) {
       removal.push(
         {
@@ -232,7 +236,7 @@ export function applyCanvasOperations(
   definition: WorkflowDefinition,
   operations: GraphOperation[],
 ): WorkflowDefinition {
-  return operations.reduce((current, operation) => {
+  const updated = operations.reduce((current, operation) => {
     // React Flow emits companion edge removals after removing their node.
     // Canonical node removal already clears those edges.
     if (
@@ -252,6 +256,42 @@ export function applyCanvasOperations(
       return current;
     return applyGraphOperation(current, operation);
   }, definition);
+  if (!updated.nodes.some((node) => node.type === fieldMappingNodeType))
+    return updated;
+  const byId = new Map(updated.nodes.map((node) => [node.id, node]));
+  for (const step of orderedNodes(updated)) {
+    if (step.type !== fieldMappingNodeType) continue;
+    const binding = step.inputs.value;
+    const producer =
+      binding?.source === "node" ? byId.get(binding.node_id) : undefined;
+    const output = producer && valueSchema(producer);
+    const input =
+      binding?.source === "input"
+        ? schemaAtPointer(updated.input_schema, binding.pointer)
+        : binding?.source === "node" && schemaValid(output)
+          ? schemaAtPointer(
+              {
+                type: "object",
+                properties: { value: output },
+                required: ["value"],
+                additionalProperties: false,
+              },
+              binding.pointer,
+            )
+          : null;
+    if (
+      input &&
+      JSON.stringify(input) !== JSON.stringify(step.config.input_schema)
+    )
+      byId.set(step.id, {
+        ...step,
+        config: { ...step.config, input_schema: input },
+      });
+  }
+  return {
+    ...updated,
+    nodes: updated.nodes.map((step) => byId.get(step.id) ?? step),
+  };
 }
 
 export function addNodeOperations(
@@ -293,7 +333,7 @@ export function addNodeOperations(
           : { source: "input", pointer: "" },
       };
       const schema =
-        previous?.config.output_schema ??
+        (previous && valueSchema(previous)) ??
         (schemaValid(definition.input_schema)
           ? definition.input_schema
           : emptyObjectSchema);
@@ -303,6 +343,8 @@ export function addNodeOperations(
           input_schema: structuredClone(schema),
           output_schema: structuredClone(schema),
         };
+      if (type === fieldMappingNodeType)
+        addedNode.config.input_schema = structuredClone(schema);
       if (
         type === "ai.analyze" &&
         (previous ||
@@ -384,16 +426,18 @@ export function addNodeOperations(
   return operations;
 }
 
-/** Insert an editable Action between an incompatible pair of JSON ports. */
+/** Insert a mapping or editable Action between an incompatible pair of JSON ports. */
 export function connectionAdapterOperations(
   definition: WorkflowDefinition,
   fromId: string,
   toId: string,
   actionId: string,
+  mode: "action" | "fields" = "action",
 ): GraphOperation[] {
   const from = definition.nodes.find((node) => node.id === fromId);
   const to = definition.nodes.find((node) => node.id === toId);
   const binding = to?.inputs.value;
+  const output = from && valueSchema(from);
   if (
     !from ||
     !to ||
@@ -405,15 +449,24 @@ export function connectionAdapterOperations(
     !definition.edges.some(
       (edge) => edge.from === fromId && edge.to === toId,
     ) ||
-    !schemaValid(from.config.output_schema) ||
+    !schemaValid(output) ||
     !schemaValid(to.config.input_schema) ||
-    schemasCompatible(from.config.output_schema, to.config.input_schema)
+    schemasCompatible(output, to.config.input_schema)
   )
     return [];
-  const action = createNode("python.function", actionId);
-  action.label = "Adapt connection data";
-  action.config.input_schema = structuredClone(from.config.output_schema);
-  action.config.output_schema = structuredClone(to.config.input_schema);
+  const action = createNode(
+    mode === "fields" ? fieldMappingNodeType : "python.function",
+    actionId,
+  );
+  const fields =
+    mode === "fields" ? matchingFields(output, to.config.input_schema) : [];
+  if (mode === "fields" && !fields.length) return [];
+  if (mode === "fields") action.config.fields = fields;
+  else {
+    action.label = "Adapt connection data";
+    action.config.output_schema = structuredClone(to.config.input_schema);
+  }
+  action.config.input_schema = structuredClone(output);
   action.inputs.value = binding;
   const bridge = {
     source: "node",

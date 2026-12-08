@@ -3,6 +3,27 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {Script} from 'node:vm';
 import {isSchemaAssignable, validateWorkflow} from './validate.mjs';
+import {fieldMappingSchema} from './compatibility.mjs';
+
+test('field mapping is optional and its explicit output types are derived', async () => {
+  const document = JSON.parse(await readFile(new URL('./fixtures/map-fields.valid.json', import.meta.url), 'utf8'));
+  const config = document.nodes[0].config;
+  assert.equal(validateWorkflow(document).valid, true);
+  assert.deepEqual(fieldMappingSchema(config), {
+    type: 'object',
+    properties: {id: {type: 'string'}, count: {type: 'integer'}},
+    required: ['id', 'count'],
+    additionalProperties: false,
+  });
+  delete config.fields;
+  assert.equal(validateWorkflow(document).valid, true);
+  assert.deepEqual(fieldMappingSchema(config), config.input_schema);
+  config.fields = [{source: 'note', target: 'other'}];
+  assert.equal(validateWorkflow(document).valid, true);
+  assert.deepEqual(fieldMappingSchema(config).required, []);
+  config.fields = [{source: 'missing', target: 'other'}];
+  assert.ok(validateWorkflow(document).issues.some(issue => issue.code === 'INVALID_FIELD_MAPPING'));
+});
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/sales-report.valid.json', import.meta.url), 'utf8'));
 const compatibilityCases = JSON.parse(await readFile(new URL('./fixtures/schema-compatibility.v1.cases.json', import.meta.url), 'utf8'));

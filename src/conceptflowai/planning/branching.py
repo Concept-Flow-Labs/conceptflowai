@@ -80,6 +80,9 @@ Each node has id, type, type_version, label, inputs, and config. Use the supplie
 JSON steps take input value and return /value. Input bindings use source input and pointer.
 Step bindings use source node, node_id and pointer. Literals use source literal and value.
 Declare typed record inputs with properties, required and additionalProperties false.
+Prefer data.map_fields to an Action for selecting or renaming fields. Set input_schema to
+the bound value's schema. Omit fields to pass through the value unchanged. For a projection,
+fields lists declared source property names and distinct target names. Output types are inferred.
 A new Action has blank source and approved_source_hash. Use set_layout with ui containing
 only action_requirements to provide its behavior in plain language, keyed by Action ID.
 The user generates and reviews its code separately. For an existing Action you can also

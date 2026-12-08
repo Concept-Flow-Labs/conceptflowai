@@ -56,6 +56,23 @@ opens **Review Action**, and **Test Action (optional)** tests the generated
 function. Choose **Save node** to approve it. **Run Workflow** previews the saved
 draft and **Save and publish** creates a fixed version.
 
+## Map fields
+
+Connect steps on the canvas as usual. Compatible values pass directly between
+steps. When the following step needs a smaller record and the matching fields
+have the same names and compatible types, the canvas adds a **Map Fields** step
+automatically. If a required field is missing or incompatible, check the
+connection before running.
+
+You can also add **Map Fields** from **Available steps**. It picks up the
+connected input and passes it through by default. To keep or rename specific
+fields, open **Field mapping**, choose **Add field**, and select an input field
+and output name. Choose **Save mapping** to apply your choices or **Use
+automatic mapping** to pass the input through again. Selected fields retain
+their original types. An optional field appears only when the input includes it.
+You can also describe
+the selection or renaming under **AI activity**.
+
 ## AI Nodes
 
 [Configure an AI Node model](../README.md#configure-ai-nodes) to enable **AI Node**. In a blank workflow the builder creates a required `text` input. When

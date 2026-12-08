@@ -106,10 +106,16 @@ def test_capabilities_reports_only_implemented_runtime_features() -> None:
     result = response.json()
     assert result["limits"]["upload_max_bytes"] == 1000
     assert result["graph_schema_versions"] == ["1.0"]
-    assert result["executable_node_types"] == []
+    assert result["executable_node_types"] == [
+        "data.map_fields",
+        "logic.if",
+        "logic.match",
+        "logic.merge",
+    ]
     assert result["model_providers"] == []
     assert result["features"].pop("workflow_persistence") is True
     assert result["features"].pop("connector_catalog") is True
+    assert result["features"].pop("execution") is True
     assert not any(result["features"].values())
 
 
@@ -127,8 +133,9 @@ def test_capabilities_advertise_ai_node_only_when_external_processing_is_enabled
     with TestClient(create_app(configured, Probe())) as client:
         response = client.get("/api/v1/capabilities")
     assert response.status_code == 200
+    expected = ["data.map_fields", "logic.if", "logic.match", "logic.merge"]
     assert response.json()["executable_node_types"] == (
-        ["ai.analyze", "logic.if", "logic.match", "logic.merge"] if external_processing else []
+        ["ai.analyze", *expected] if external_processing else expected
     )
     assert model not in response.text
 

@@ -1,4 +1,4 @@
-import {isSchemaAssignable} from './compatibility.mjs';
+import {fieldMappingSchema, isSchemaAssignable} from './compatibility.mjs';
 export {isSchemaAssignable} from './compatibility.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import schema from './workflow.schema.json' with {type: 'json'};
@@ -69,17 +69,19 @@ function pointerSchema(value, pointer) {
 
 
 const compatible = isSchemaAssignable;
+const jsonNode = node => ['python.function', 'connector.operation', 'ai.analyze', 'data.map_fields'].includes(node.type);
 const isBranch = node => ['logic.if', 'logic.match'].includes(node?.type);
 const branchPorts = node => node.type === 'logic.if' ? ['true', 'false']
   : [...(Array.isArray(node.config.cases) ? node.config.cases.flatMap(item => typeof item?.port === 'string' ? [item.port] : []) : []), 'default'];
 
 function effectiveManifest(node, branch) {
   const manifest = manifests.get(`${node.type}@${node.type_version}`);
-  if (manifest && ['python.function', 'connector.operation', 'ai.analyze'].includes(node.type)) {
-    if (inputSchemaIssues(node.config.input_schema).length || inputSchemaIssues(node.config.output_schema).length) return manifest;
+  if (manifest && jsonNode(node)) {
+    const output = node.type === 'data.map_fields' ? fieldMappingSchema(node.config) : node.config.output_schema;
+    if (inputSchemaIssues(node.config.input_schema).length || inputSchemaIssues(output).length) return manifest;
     return {...manifest,
       input_schema: {type: 'object', properties: {value: node.config.input_schema}, required: ['value'], additionalProperties: false},
-      output_schema: {type: 'object', properties: {value: node.config.output_schema}, required: ['value'], additionalProperties: false},
+      output_schema: {type: 'object', properties: {value: output}, required: ['value'], additionalProperties: false},
     };
   }
   if (!manifest || node.type !== 'logic.merge' || inputSchemaIssues(node.config.value_schema, '/config/value_schema').length) return manifest;
@@ -355,8 +357,12 @@ export function validateWorkflow(document) {
       if (new Set(outputNames).size !== outputNames.length || outputNames.some(name => node.config.group_by.includes(name))) issues.push(issue('INVALID_NODE_CONFIG', `${path}/config/metrics`, 'Metric output names must be unique and distinct from grouping columns.'));
     }
     if (node.type === 'logic.merge') issues.push(...inputSchemaIssues(node.config.value_schema, `${path}/config/value_schema`));
-    if (validConfig && ['python.function', 'connector.operation', 'ai.analyze'].includes(node.type)) {
-      for (const field of ['input_schema', 'output_schema']) issues.push(...inputSchemaIssues(node.config[field], `${path}/config/${field}`));
+    if (validConfig && jsonNode(node)) {
+      const fields = node.type === 'data.map_fields' ? ['input_schema'] : ['input_schema', 'output_schema'];
+      for (const field of fields) issues.push(...inputSchemaIssues(node.config[field], `${path}/config/${field}`));
+      if (node.type === 'data.map_fields' && !fieldMappingSchema(node.config)) {
+        issues.push(issue('INVALID_FIELD_MAPPING', `${path}/config/fields`, 'Choose declared input fields and use distinct output names.'));
+      }
       if (node.type === 'connector.operation') {
         const operation = connectorCatalog.operations.find(value => value.operation_id === node.config.operation_id && value.version === 1);
         if (!operation) issues.push(issue('CONNECTOR_OPERATION_UNKNOWN', `${path}/config/operation_id`, 'Select a versioned operation from the installed connector catalog.'));

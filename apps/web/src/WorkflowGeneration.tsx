@@ -21,6 +21,7 @@ import {
   branchNode,
   branchRoutes,
   controlNode,
+  fieldMappingNodeType,
   type WorkflowNode,
 } from "./graph";
 import { isObject } from "./functionSchemas";
@@ -401,6 +402,24 @@ export function WorkflowGeneration({
                   {node.type === "ai.analyze" && (
                     <p>{String(node.config.instructions)}</p>
                   )}
+                  {node.type === fieldMappingNodeType &&
+                    (Array.isArray(node.config.fields) &&
+                    node.config.fields.length ? (
+                      <ul aria-label="Mapped fields">
+                        {node.config.fields.map(
+                          (field: unknown, index: number) =>
+                            isObject(field) &&
+                            typeof field.source === "string" &&
+                            typeof field.target === "string" ? (
+                              <li key={index}>
+                                {field.source} → {field.target}
+                              </li>
+                            ) : null,
+                        )}
+                      </ul>
+                    ) : (
+                      <p>Pass through all fields.</p>
+                    ))}
                   {isObject(actionRequirements) &&
                     typeof actionRequirements[node.id] === "string" && (
                       <p>{String(actionRequirements[node.id])}</p>

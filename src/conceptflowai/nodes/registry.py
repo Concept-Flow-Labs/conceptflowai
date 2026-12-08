@@ -7,6 +7,7 @@ from pathlib import Path
 from conceptflowai.runtime.kernel import ExecutableNode, ExecutionKernel, KernelError
 from conceptflowai.workflows.control import CONTROL_TYPES
 from conceptflowai.workflows.documents import InstalledImplementation, canonical_hash
+from conceptflowai.workflows.field_mapping import FIELD_MAPPING_NODE
 
 _SOURCE_MODULES = (
     "process_safety.py",
@@ -35,6 +36,22 @@ def _conditional_handler(
     return inputs
 
 
+def _map_fields(
+    inputs: dict[str, object], config: dict[str, object], _context: object
+) -> dict[str, object]:
+    value = inputs["value"]
+    fields = config.get("fields")
+    if not isinstance(fields, list) or not fields:
+        return {"value": value}
+    if not isinstance(value, dict):
+        raise KernelError("NODE_INPUT_INVALID")
+    return {
+        "value": {
+            field["target"]: value[field["source"]] for field in fields if field["source"] in value
+        }
+    }
+
+
 def _configured_entries(
     python_image_digest: str | None,
     connector_broker_digest: str | None = None,
@@ -61,6 +78,20 @@ def _configured_entries(
             InstalledImplementation(canonical_hash({"type": kind, "sources": control_sources})),
             _conditional_handler,
         )
+    entries[FIELD_MAPPING_NODE, "1.0.0"] = ExecutableNode(
+        InstalledImplementation(
+            canonical_hash(
+                {
+                    "type": FIELD_MAPPING_NODE,
+                    "sources": control_sources,
+                    "mapping": hashlib.sha256(
+                        (root / "workflows/field_mapping.py").read_bytes()
+                    ).hexdigest(),
+                }
+            )
+        ),
+        _map_fields,
+    )
     if python_image_digest is not None:
         import re
 

@@ -70,6 +70,8 @@ import {
   editorProjection,
   orderedNodes,
   jsonNode,
+  valueSchema,
+  fieldMappingNodeType,
   type GraphOperation,
   type InstalledNodeType,
   type WorkflowNode,
@@ -111,6 +113,7 @@ import { MultiConditionsEditor } from "./MultiConditionsEditor";
 import { MergeNodeEditor } from "./MergeNodeEditor";
 import { actionTestSource, type ActionTestSource } from "./actionRunInput";
 import { WorkflowGeneration } from "./WorkflowGeneration";
+import { FieldMappingEditor } from "./FieldMappingEditor";
 import { useCommandScope } from "./useCommandScope";
 
 const newWorkflowName = "Untitled workflow";
@@ -128,6 +131,11 @@ const palette: Record<
     name: "AI Node",
     detail: "Analyze input using instructions",
     icon: "AI",
+  },
+  [fieldMappingNodeType]: {
+    name: "Map Fields",
+    detail: "Pass data through or select and rename fields",
+    icon: "MAP",
   },
   "logic.if": {
     name: "Conditional Node",
@@ -159,6 +167,7 @@ const canvasStepTypes = [
   "python.function",
   "connector.operation",
   "ai.analyze",
+  fieldMappingNodeType,
   conditionalNodeType,
   matchNodeType,
   mergeNodeType,
@@ -246,7 +255,9 @@ function GraphBuilder({
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [resetVersion, setResetVersion] = useState(0);
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const [connectorEditing, setConnectorEditing] = useState<string | null>(null);
+  const [canvasSettingsEditing, setCanvasSettingsEditing] = useState<
+    string | null
+  >(null);
   const [codeEditing, setCodeEditing] = useState<string | null>(null);
   const [localError, setLocalError] = useState<unknown>(null);
   const [activeAction, setActiveAction] = useState<string | null>(null);
@@ -525,6 +536,10 @@ function GraphBuilder({
   const graphLocked =
     locked || settingsDirty || !!activeAction || !!codeEditing;
   const selected = editing?.value.nodes.find((node) => node.id === selectedId);
+  function trackCanvasSettings(id: string, dirty: boolean) {
+    setCanvasSettingsEditing(dirty ? id : null);
+    setSettingsDirty(dirty);
+  }
   const canvasNodes: CanvasNode[] = projection.nodes.map((node) => ({
     ...node,
     type: "workflowStep",
@@ -629,6 +644,27 @@ function GraphBuilder({
                 ])
               }
             />
+          ) : node.data.type === fieldMappingNodeType ? (
+            <FieldMappingEditor
+              key={`${node.id}:${resetVersion}:${JSON.stringify(editing.value.nodes.find((item) => item.id === node.id)?.config.fields)}`}
+              node={editing.value.nodes.find((item) => item.id === node.id)!}
+              disabled={
+                locked ||
+                !!activeAction ||
+                !!codeEditing ||
+                (settingsDirty && canvasSettingsEditing !== node.id)
+              }
+              onDirty={(dirty) => trackCanvasSettings(node.id, dirty)}
+              onSave={(fields) =>
+                commit([
+                  {
+                    op: "update_node_config",
+                    node_id: node.id,
+                    changes: { fields },
+                  },
+                ])
+              }
+            />
           ) : (
             <ConnectorNodeEditor
               key={`${node.id}:${resetVersion}`}
@@ -638,12 +674,9 @@ function GraphBuilder({
                 locked ||
                 !!activeAction ||
                 !!codeEditing ||
-                (settingsDirty && connectorEditing !== node.id)
+                (settingsDirty && canvasSettingsEditing !== node.id)
               }
-              onDirty={(dirty) => {
-                setConnectorEditing(dirty ? node.id : null);
-                setSettingsDirty(dirty);
-              }}
+              onDirty={(dirty) => trackCanvasSettings(node.id, dirty)}
               onApply={(operations) => configureConnection(node.id, operations)}
             />
           )}
@@ -751,7 +784,7 @@ function GraphBuilder({
       if (
         controlNode(from.type) ||
         controlNode(to.type) ||
-        schemasCompatible(from.config.output_schema, to.config.input_schema)
+        schemasCompatible(valueSchema(from), to.config.input_schema)
       )
         continue;
       if (
@@ -761,6 +794,19 @@ function GraphBuilder({
       ) {
         waitingForAction = true;
         continue;
+      }
+      if (next.nodes.length < capabilities.limits.graph_max_nodes) {
+        const mapping = connectionAdapterOperations(
+          next,
+          edge.from,
+          edge.to,
+          newStepId(),
+          "fields",
+        );
+        if (mapping.length) {
+          next = applyCanvasOperations(next, mapping);
+          continue;
+        }
       }
       if (
         ai.blocker ||
@@ -860,7 +906,11 @@ function GraphBuilder({
       !editing?.value.nodes.some((node) => branchNode(node.type))
     )
       return false;
-    if (controlNode(type) || type === "ai.analyze")
+    if (
+      controlNode(type) ||
+      type === "ai.analyze" ||
+      type === fieldMappingNodeType
+    )
       return !!capabilities.executable_node_types?.includes(type);
     if (type === "connector.operation") return capabilities.features.connectors;
     return capabilities.features.custom_python;
@@ -885,7 +935,7 @@ function GraphBuilder({
         ? "Added an Action. Enter its requirements to generate and check its schemas."
         : type === "ai.analyze"
           ? "Added an AI Node. Enter its instructions."
-          : controlNode(type)
+          : controlNode(type) || type === fieldMappingNodeType
             ? `Added a ${palette[type].name}.`
             : "Added a Connection. Choose the connector to check how it fits.",
     );
@@ -911,6 +961,9 @@ function GraphBuilder({
         connection.target,
         connection.sourceHandle,
         connection.targetHandle,
+        editing.value.nodes.length < capabilities.limits.graph_max_nodes
+          ? newStepId()
+          : undefined,
       ),
     );
   }
@@ -991,7 +1044,7 @@ function GraphBuilder({
       replaceEditing(editable(fresh.data));
       setSelectedId(null);
       setSettingsDirty(false);
-      setConnectorEditing(null);
+      setCanvasSettingsEditing(null);
       setCodeEditing(null);
       setAutomaticActions([]);
       setResetVersion((version) => version + 1);
@@ -1114,7 +1167,7 @@ function GraphBuilder({
                   if (!draft.data) return;
                   replaceEditing(editable(draft.data));
                   setSettingsDirty(false);
-                  setConnectorEditing(null);
+                  setCanvasSettingsEditing(null);
                   setAutomaticActions([]);
                   setResetVersion((version) => version + 1);
                   setSelectedId(null);
@@ -1539,6 +1592,11 @@ function GraphBuilder({
                           sourceId,
                           targetId,
                           chosenRoute,
+                          undefined,
+                          editing.value.nodes.length <
+                            capabilities.limits.graph_max_nodes
+                            ? newStepId()
+                            : undefined,
                         ),
                       ),
                     )
@@ -1681,7 +1739,8 @@ function GraphBuilder({
                     >
                       {selected.type === "ai.analyze"
                         ? "Open AI Node on canvas"
-                        : controlNode(selected.type)
+                        : controlNode(selected.type) ||
+                            selected.type === fieldMappingNodeType
                           ? `Open ${selected.label} on canvas`
                           : "Open connector on canvas"}
                     </button>
@@ -1805,7 +1864,12 @@ function GraphBuilder({
               <WorkflowInputEditor
                 key={JSON.stringify(editing.value.input_schema)}
                 schema={editing.value.input_schema}
-                disabled={locked || !!activeAction || !!codeEditing}
+                disabled={
+                  locked ||
+                  !!activeAction ||
+                  !!codeEditing ||
+                  !!canvasSettingsEditing
+                }
                 onDirty={setSettingsDirty}
                 onApply={(schema) =>
                   commit([{ op: "set_input_schema", schema }])
