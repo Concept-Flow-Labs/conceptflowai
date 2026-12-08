@@ -43,6 +43,7 @@ from conceptflowai.standalone.state import (
     read_json,
     write_private,
 )
+from conceptflowai.standalone.workflow_cli import add_workflow_commands, workflow_command
 
 STATUS_FORMAT = "conceptflowai-native-supervisor-v1"
 
@@ -432,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         prog="conceptflowai",
         title="Commands",
-        metavar="{start,login,status,stop}",
+        metavar="{start,login,status,stop,workflow}",
     )
     start = commands.add_parser(
         "start", help="Start the local app", description="Start the local app."
@@ -458,6 +459,7 @@ def main(argv: list[str] | None = None) -> int:
         ("config", "Show the path to the configuration file"),
     ):
         commands.add_parser(command, description=description).add_argument("--home")
+    add_workflow_commands(commands.add_parser("workflow", help="Author and validate workflows"))
     arguments = list(sys.argv[1:] if argv is None else argv)
     if not arguments:
         parser.print_help()
@@ -468,6 +470,8 @@ def main(argv: list[str] | None = None) -> int:
     elif arguments[0].startswith("-") and arguments[0] not in {"-h", "--help", "--version"}:
         arguments.insert(0, "start")
     args = parser.parse_args(arguments)
+    if args.command == "workflow":
+        return workflow_command(args.workflow_command, args.path)
     try:
         home = _home(args.home)
         if args.command == "start":

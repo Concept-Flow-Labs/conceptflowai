@@ -100,9 +100,10 @@ the resulting wheel in a separate virtual environment using the [install instruc
 
 The wheel compatibility job installs that same build with pip on CPython 3.13,
 3.14 and 3.15 on macOS and Linux, plus the latest stable Python 3 on Linux.
-It signs in, runs a CSV report, downloads its PDF and checks the optional
-database driver imports. macOS also requires the isolated function runner
-to pass. Each matrix job tests split and coalesced IMAP responses over local TLS,
+It compiles and validates a Python-authored workflow, signs in to the local
+app, runs the Map Fields workflow, and checks optional database driver imports.
+macOS also requires the isolated function runner and result downloads to pass.
+Each matrix job tests split and coalesced IMAP responses over local TLS,
 CSV/XLSX attachment recognition, and TLS and authentication settings for both
 MySQL drivers. To run the connector test modules locally, select an interpreter
 as shown below.
@@ -638,6 +639,9 @@ require the session, trusted Origin and CSRF token; independent webhook admissio
 require their bearer token instead; drafts/publication use exact
 ETags and idempotency keys. Published revisions pin installed implementation and
 asset hashes. Exports are unresolved portable definitions and grant no authority.
+To create a draft via the API, use the compiled graph as the `definition` in
+`POST /api/v1/workspaces/{workspace_id}/workflows`. The app assigns the stored
+workflow ID when creating the draft.
 The installed runtime executes one step at a time. Conditional and
 Multi-Conditions Nodes select one route in JSON workflows. SQL stores the
 decision and skipped steps with the existing run state. A paired Merge Node

@@ -175,7 +175,7 @@ def test_help_starts_with_the_default_command_and_lists_everyday_actions(
     assert result.value.code == 0
     output = capsys.readouterr().out
     assert "Run conceptflowai start to open your workflow editor" in output
-    assert all(command in output for command in ("start", "login", "status", "stop"))
+    assert all(command in output for command in ("start", "login", "status", "stop", "workflow"))
     assert all(option not in output for option in ("standalone", "config", "--home", "--python"))
     start.assert_not_called()
 

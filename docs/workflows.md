@@ -73,6 +73,40 @@ their original types. An optional field appears only when the input includes it.
 You can also describe
 the selection or renaming under **AI activity**.
 
+## Author a workflow in Python
+
+In a Python file you trust, define a `workflow` using
+`conceptflowai.sdk.Workflow`. Supply a stable project key and a typed workflow
+input schema. Steps run in the order you declare them and receive the previous
+step's complete result. The first step receives the workflow input.
+
+```python
+from conceptflowai.sdk import Workflow
+
+workflow = Workflow(
+    "my-project/my-workflow",
+    name="My workflow",
+    input_schema={
+        "type": "object",
+        "properties": {"label": {"type": "string"}},
+        "required": ["label"],
+        "additionalProperties": False,
+    },
+).map_fields("rename", fields={"name": "label"})
+```
+
+`map_fields` maps output names to input names. Omit `fields` to pass through
+the whole value. Use `action` with a self-contained Python `source` and an
+explicit `output_schema` for custom logic. Each Action needs source review
+before publication.
+
+Run `conceptflowai workflow compile workflow.py > workflow.json` to execute your
+local authoring file and write the canonical graph. Run
+`conceptflowai workflow validate workflow.json` to inspect graph diagnostics.
+Both commands run without starting the app. Validation checks the graph and its
+execution rules. Publication, installed dependencies, Python source review, and
+running workflows use the application.
+
 ## AI Nodes
 
 [Configure an AI Node model](../README.md#configure-ai-nodes) to enable **AI Node**. In a blank workflow the builder creates a required `text` input. When

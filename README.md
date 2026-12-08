@@ -105,6 +105,19 @@ Under **Available steps**, the graph editor offers **Action Node**,
 Multi-Conditions Node to enable Merge. Configure Python, a connector broker,
 or a model as needed for your steps.
 
+## Author a workflow in Python
+
+Define a linear workflow with `conceptflowai.sdk.Workflow`, then compile its
+typed graph and validate it locally.
+
+```sh
+conceptflowai workflow compile workflow.py > workflow.json
+conceptflowai workflow validate workflow.json
+```
+
+These commands work offline. See [Python workflow authoring](docs/workflows.md#author-a-workflow-in-python)
+for the supported steps and Python source review.
+
 ## Configure AI assistance
 
 Add your provider’s key to a private file named `.env` in the folder where you

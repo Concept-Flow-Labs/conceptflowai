@@ -109,6 +109,18 @@ class LocalApp:
         ]
         graph["outputs"] = {"result": {"source": "node", "node_id": "output", "pointer": "/value"}}
         graph["ui"] = {"result_download_format": "file"}
+        published, path = self.publish_and_run(workspace, graph, {})
+        assert published["definition"]["ui"]["result_download_format"] == "file"
+        assert self.request("GET", path + "/result/json", 200).json()["content"] == "Ready"
+        assert self.request("GET", path + "/result/pdf", 200).content.startswith(b"%PDF-")
+        file = self.request("GET", path + "/result/file", 200)
+        assert file.headers["content-disposition"] == 'attachment; filename="output.txt"'
+        assert file.content == b"Ready"
+        print("Published Python workflow completed and all three result downloads passed.")
+
+    def publish_and_run(
+        self, workspace: str, graph: dict[str, Any], inputs: dict[str, Any]
+    ) -> tuple[dict[str, Any], str]:
         created = self.request(
             "POST",
             f"/api/v1/workspaces/{workspace}/workflows",
@@ -119,18 +131,15 @@ class LocalApp:
         published = self.request(
             "POST", workflow + "/publish", 201, headers={"If-Match": created.headers["etag"]}
         ).json()
-        assert published["definition"]["ui"]["result_download_format"] == "file"
         run = self.request(
-            "POST", workflow + "/runs", 202, json={"revision": published["revision"], "inputs": {}}
+            "POST",
+            workflow + "/runs",
+            202,
+            json={"revision": published["revision"], "inputs": inputs},
         ).json()
         path = "/api/v1/runs/" + run["id"]
         self.wait_for(path, "SUCCEEDED", {"ACCEPTED", "RUNNING", "QUEUED"})
-        assert self.request("GET", path + "/result/json", 200).json()["content"] == "Ready"
-        assert self.request("GET", path + "/result/pdf", 200).content.startswith(b"%PDF-")
-        file = self.request("GET", path + "/result/file", 200)
-        assert file.headers["content-disposition"] == 'attachment; filename="output.txt"'
-        assert file.content == b"Ready"
-        print("Published Python workflow completed and all three result downloads passed.")
+        return published, path
 
     def check_retired_reports(self, workspace: str) -> None:
         assert self.request("GET", "/api/v1/templates", 200).json() == []
@@ -159,8 +168,47 @@ class LocalApp:
         assert response.json()["error"]["code"] == "WORKFLOW_NODE_RETIRED"
 
 
+def compile_graph(launcher: Path, directory: Path) -> dict[str, Any]:
+    project = directory / "workflow.py"
+    project.write_text(
+        """from conceptflowai.sdk import Workflow
+workflow = Workflow(
+    "wheel/map", name="Field mapping check",
+    input_schema={
+        "type": "object",
+        "properties": {"label": {"type": "string"}, "count": {"type": "integer"}},
+        "required": ["label", "count"],
+        "additionalProperties": False,
+    },
+).map_fields("rename", fields={"name": "label"})
+""",
+        encoding="utf-8",
+    )
+    compiled = directory / "workflow.json"
+    with compiled.open("w", encoding="utf-8") as output:
+        subprocess.run(
+            [str(launcher), "workflow", "compile", str(project)],
+            cwd=directory,
+            stdout=output,
+            check=True,
+            timeout=15,
+        )
+    checked = subprocess.run(
+        [str(launcher), "workflow", "validate", str(compiled)],
+        cwd=directory,
+        capture_output=True,
+        check=True,
+        timeout=15,
+    )
+    assert json.loads(checked.stdout) == {"valid": True, "issues": []}
+    print("Installed workflow SDK compiled and validated the graph.")
+    graph: dict[str, Any] = json.loads(compiled.read_text(encoding="utf-8"))
+    return graph
+
+
 def smoke(directory: Path) -> None:
     launcher = Path(sys.executable).with_name("conceptflowai")
+    graph = compile_graph(launcher, directory)
     app_home = directory / "app"
     command = [
         str(launcher),
@@ -210,6 +258,10 @@ def smoke(directory: Path) -> None:
             assert "text/html" in app.request("GET", "/app/", 200).headers["Content-Type"]
             workspace = app.login()
             app.check_retired_reports(workspace)
+            _, mapping_run = app.publish_and_run(workspace, graph, {"label": "record", "count": 3})
+            assert app.request("GET", mapping_run + "/result/json", 200).json() == {
+                "name": "record"
+            }
             if ready["python"]:
                 app.run_function_download(workspace)
         if ready["python"]:
@@ -221,7 +273,7 @@ def smoke(directory: Path) -> None:
             print("Isolated Python runner returned 42.")
         else:
             print("Host confinement unavailable. The Python runner check was skipped.")
-        print(f"CPython {sys.version.split()[0]}: authenticated CSV-to-PDF workflow passed.")
+        print(f"CPython {sys.version.split()[0]}: authenticated Map Fields workflow passed.")
     finally:
         if process.poll() is None:
             process.terminate()
