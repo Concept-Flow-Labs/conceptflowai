@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import subprocess
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import monotonic
@@ -425,6 +426,22 @@ def test_native_cleanup_does_not_claim_success_if_docker_is_unavailable(
 
     monkeypatch.setattr(drill._DockerFixture, "command", unavailable)
     assert fixture.cleanup() is False
+
+
+@pytest.mark.parametrize(("cleanup", "expected"), [(False, 30.0), (True, 20.0)])
+def test_native_docker_command_timeout_respects_fixture_deadlines(
+    monkeypatch: pytest.MonkeyPatch, cleanup: bool, expected: float
+) -> None:
+    fixture = drill._DockerFixture(uuid4().hex, deadline=130, cleanup_deadline=160)
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+
+    def run(arguments: list[str], *, timeout: float, **_: Any) -> None:
+        assert timeout == expected
+        raise subprocess.TimeoutExpired(arguments, timeout)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(drill.NativeRestoreError, match="NATIVE_DOCKER_COMMAND_TIMEOUT"):
+        fixture.command(["container", "exec", "fixture"], timeout=60, cleanup=cleanup)
 
 
 def test_native_fixture_secrets_are_not_command_arguments_or_ambient_credentials(

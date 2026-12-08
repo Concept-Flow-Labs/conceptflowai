@@ -143,8 +143,10 @@ Other engine/deployment profiles fail closed and need separate networking review
 # After separate execution approval:
 .venv/bin/python infra/testing/browser_fixture.py start \
   --source-root /private/tmp/conceptflowai-library-checkpoint
-.venv/bin/python infra/testing/browser_fixture.py status --state-dir <returned-private-path>
-.venv/bin/python infra/testing/browser_fixture.py stop --state-dir <returned-private-path>
+# Set this to the state directory printed by the start command.
+state_dir=/private/tmp/returned-state-directory
+.venv/bin/python infra/testing/browser_fixture.py status --state-dir "$state_dir"
+.venv/bin/python infra/testing/browser_fixture.py stop --state-dir "$state_dir"
 ```
 
 Start requires the existing locked local development virtualenv and an

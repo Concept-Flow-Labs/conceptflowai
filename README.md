@@ -9,8 +9,9 @@ steps. Start with a blank workflow or import a supported workflow definition.
 
 Use **Python 3.13 or newer** on macOS or Linux. Install the local release from its Python
 wheel. If you already have the `.whl` file, go straight to the commands below.
-When available, you can get it from a successful GitHub **Checks** run by
-downloading and unzipping **conceptflowai-python-distributions** under **Artifacts**.
+If you have GitHub repository access, download and unzip
+**conceptflowai-python-distributions** under **Artifacts** in a successful
+**Checks** run.
 You can also build the wheel from the repository.
 [Checks runs](https://github.com/shubhamdipt/conceptflowai/actions/workflows/checks.yml) · [Build instructions](docs/development.md#build-a-wheel-from-this-repository)
 
@@ -267,6 +268,8 @@ to run workflows pinned to it.
 
 For hot reload, troubleshooting, and building a wheel from source, see the
 [development guide](docs/development.md#start-with-docker-compose).
+From a bootstrapped checkout, run `make check` for the application checks and
+`make test-docs` for guide links and code examples.
 
 ConceptFlowAI is available under the [MIT License](LICENSE). Select
 **Third-party licenses** in the web app footer to view license terms and

@@ -704,6 +704,7 @@ For supported bindings, filters and contract fixtures, see the
 
 ```sh
 make check
+make test-docs
 make build-web
 make test-contracts
 make test-integration
@@ -714,8 +715,11 @@ make compose-check
 `make check` runs Python lint, formatting, strict type checks, isolated tests,
 JavaScript contract tests, frontend lint/types/unit tests and generated declaration
 drift checks. `make build-web` additionally compiles and bundles the browser app.
-Integration
-tests use the real services from `make dev-up` and the same `.env` configuration
+`make test-docs` checks repository links and heading anchors in the public guides,
+parses shell, JSON and Python snippets, loads the custom provider example, and
+compiles and validates the documented SDK workflow offline.
+
+Integration tests use the real services from `make dev-up` and the same `.env` configuration
 as the API. `make test-integration` fails if configuration is missing or a
 dependency is unavailable. Integration tests create UUID-named disposable databases
 using `.env.migrations` and remove only those databases afterward. They check

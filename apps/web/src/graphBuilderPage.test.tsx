@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { DraftPreview, GraphBuilderPage } from "./GraphBuilderPage";
+import { DraftPreview } from "./DraftPreview";
+import { GraphBuilderPage } from "./GraphBuilderPage";
 import { blankWorkflow, createNode } from "./graph";
 
 vi.mock("./App", () => ({

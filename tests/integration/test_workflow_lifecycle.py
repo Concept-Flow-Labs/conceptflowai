@@ -758,6 +758,7 @@ def test_archived_workflow_cannot_be_changed_through_application_sql(
         run_values = {
             column.name: copy.deepcopy(getattr(run_row, column.name))
             for column in Run.__table__.columns
+            if column.computed is None
         }
     archive_repository(workflows, actors)
     with (

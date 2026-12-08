@@ -51,6 +51,7 @@ _IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 _RESOURCE_ID = re.compile(r"^[0-9a-f]{64}$")
 _MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 _MAX_DOCKER_OUTPUT = 1024 * 1024
+_DOCKER_COMMAND_TIMEOUT = 35.0
 _CAPTURE = """
 test -f /source/.minio.sys/format.json
 tar --format=posix --xattrs --xattrs-include='*' --acls --selinux --numeric-owner \
@@ -161,8 +162,11 @@ class _DockerFixture:
         *,
         environment: dict[str, str] | None = None,
         cleanup: bool = False,
+        timeout: float = _DOCKER_COMMAND_TIMEOUT,
     ) -> str | None:
-        output = self.raw_command(arguments, environment=environment, cleanup=cleanup)
+        output = self.raw_command(
+            arguments, environment=environment, cleanup=cleanup, timeout=timeout
+        )
         try:
             return output.decode("utf-8").strip()
         except UnicodeError:
@@ -175,10 +179,13 @@ class _DockerFixture:
         environment: dict[str, str] | None = None,
         cleanup: bool = False,
         input_data: bytes | None = None,
+        timeout: float = _DOCKER_COMMAND_TIMEOUT,
     ) -> bytes:
         self.last_operation = " ".join(arguments[:2])
         deadline = self.cleanup_deadline if cleanup else self.deadline
-        remaining = min(20.0 if cleanup else 35.0, (deadline or self.deadline) - time.monotonic())
+        remaining = min(
+            20.0 if cleanup else timeout, (deadline or self.deadline) - time.monotonic()
+        )
         if remaining <= 0:
             raise NativeRestoreError("NATIVE_DRILL_TIMEOUT")
         try:
@@ -191,6 +198,8 @@ class _DockerFixture:
                 check=False,
                 env=self.environment if environment is None else self.environment | environment,
             )
+        except subprocess.TimeoutExpired:
+            raise NativeRestoreError("NATIVE_DOCKER_COMMAND_TIMEOUT") from None
         except (OSError, subprocess.SubprocessError):
             raise NativeRestoreError("NATIVE_DOCKER_UNAVAILABLE") from None
         if result.returncode:

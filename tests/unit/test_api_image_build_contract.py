@@ -8,10 +8,15 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = ROOT / "infra/images/api.Dockerfile"
 
 
-def runtime_instructions() -> list[tuple[str, list[str]]]:
-    runtime = DOCKERFILE.read_text().replace("\\\n", " ").rsplit("\nFROM ", 1)[1]
+def stage_instructions(name: str | None = None) -> list[tuple[str, list[str]]]:
+    stages = DOCKERFILE.read_text().replace("\\\n", " ").split("\nFROM ")[1:]
+    stage = (
+        stages[-1]
+        if name is None
+        else next(stage for stage in stages if stage.splitlines()[0].endswith(f" AS {name}"))
+    )
     result: list[tuple[str, list[str]]] = []
-    for line in runtime.splitlines()[1:]:
+    for line in stage.splitlines()[1:]:
         tokens = shlex.split(line, comments=True)
         if tokens:
             result.append((tokens[0], tokens[1:]))
@@ -41,7 +46,7 @@ def copied_paths(
 
 
 def test_noneditable_image_install_has_release_hook_and_bootstrap_inputs_first() -> None:
-    instructions = runtime_instructions()
+    instructions = stage_instructions()
     install = next(
         index
         for index, (command, args) in enumerate(instructions)
@@ -72,7 +77,7 @@ def test_noneditable_image_install_has_release_hook_and_bootstrap_inputs_first()
 
 
 def test_image_preserves_the_server_static_assets_directory() -> None:
-    instructions = runtime_instructions()
+    instructions = stage_instructions()
     environment = {
         key: value
         for command, arguments in instructions
@@ -84,4 +89,10 @@ def test_image_preserves_the_server_static_assets_directory() -> None:
     assets = PurePosixPath(environment["WEB_ASSETS_DIRECTORY"])
     assert assets == PurePosixPath("/app/web")
     assert copied_paths(instructions)[assets] == ("web-build", "/app/apps/web/dist")
-    assert "RUN pnpm build:web" in DOCKERFILE.read_text().split("FROM python:")[0]
+
+
+def test_web_build_has_the_connector_catalog_for_typescript() -> None:
+    instructions = stage_instructions("web-build")
+    build = instructions.index(("RUN", ["pnpm", "build:web"]))
+    source = "src/conceptflowai/connectors/assets/catalog.v1.json"
+    assert copied_paths(instructions[:build])[PurePosixPath("/app") / source] == (None, source)

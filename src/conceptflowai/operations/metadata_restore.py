@@ -49,6 +49,7 @@ APPLICATION_IMAGE = "conceptflowai-api:dev"
 ROOT = Path(__file__).resolve().parents[3]
 MAX_DUMP_BYTES = 64 * 1024 * 1024
 MAX_BASELINE_BYTES = 1024 * 1024
+SILO_IAM_STEP_TIMEOUT = 60.0
 REMAINING_GATES = (
     "REAL_BACKUP_CAPTURE_AND_EXTERNAL_KEY_RECOVERY_NOT_TESTED",
     "LATEST_EXTERNAL_ERASURE_AND_REVOCATION_JOURNALS_MUST_BE_REPLAYED",
@@ -195,7 +196,6 @@ def stage_source(destination: Path, *, root: Path = ROOT) -> str:
         Path("infra/compose/initdb/010-roles.sql"),
         Path("packages/node-manifests/manifests.json"),
         Path("packages/workflow-schema/workflow.schema.json"),
-        Path("packages/workflow-schema/fixtures/sales-report.valid.json"),
     }
     for directory in ("src", "migrations"):
         for path in (root / directory).rglob("*"):
@@ -526,12 +526,10 @@ def _seed(admin: Engine, app: Engine, environment: dict[str, str]) -> dict[str, 
     from conceptflowai.nodes.registry import installed_kernel
     from conceptflowai.runtime.models import ArtifactReference
     from conceptflowai.runtime.repository import PreparedRun, RunRepository
-    from conceptflowai.scheduling.repository import (
-        BindingSpec,
-        CollectionSpec,
-        SchedulingRepository,
-    )
+    from conceptflowai.scheduling.repository import CollectionSpec, SchedulingRepository
+    from conceptflowai.sdk import Workflow
     from conceptflowai.tenancy.repository import TenancyRepository
+    from conceptflowai.triggers.repository import JsonTriggerRepository, TriggerSpec
     from conceptflowai.workflows.documents import CreateWorkflowRequest
     from conceptflowai.workflows.repository import RevisionRecord, WorkflowRepository
     from conceptflowai.workflows.service import WorkflowService
@@ -645,20 +643,32 @@ def _seed(admin: Engine, app: Engine, environment: dict[str, str]) -> dict[str, 
     storage_admin.close()
     kernel = installed_kernel()
     workflows = WorkflowService(WorkflowRepository(app), kernel.installed_implementations())
-    template = json.loads(
-        (ROOT / "packages/workflow-schema/fixtures/sales-report.valid.json").read_text()
+    definition = (
+        Workflow(
+            "synthetic/recovery",
+            name="Synthetic recovery workflow",
+            input_schema={
+                "type": "object",
+                "properties": {"artifact_ref": {"type": "string"}},
+                "required": ["artifact_ref"],
+                "additionalProperties": False,
+            },
+        )
+        .map_fields("preserve_reference")
+        .compile()
     )
     workflow, draft = workflows.create(
         owner,
         workspace,
-        CreateWorkflowRequest(name="Synthetic recovery report", definition=template),
+        CreateWorkflowRequest(name=definition["name"], definition=definition),
         uuid4().hex,
     )
     revision = workflows.publish(owner, workflow.id, draft.draft_edit_token, uuid4().hex)
+    inputs = {"artifact_ref": str(artifact.id)}
 
     def prepare(session: Any, saved: RevisionRecord) -> PreparedRun:
         return PreparedRun(
-            inputs={"sales_file": str(artifact.id)},
+            inputs=inputs,
             ordered_node_ids=list(
                 kernel.verify_snapshot(
                     saved.definition,
@@ -675,6 +685,22 @@ def _seed(admin: Engine, app: Engine, environment: dict[str, str]) -> dict[str, 
     run = RunRepository(app).accept(
         owner, workflow.id, revision.revision, uuid4().hex, "b" * 64, prepare
     )
+    triggers = JsonTriggerRepository(app, kernel)
+    timer = triggers.create(
+        owner,
+        workflow.id,
+        TriggerSpec(
+            "Synthetic paused timer",
+            "timer",
+            revision.revision,
+            revision.execution_hash,
+            inputs=inputs,
+            recurrence={"kind": "daily", "timezone": "UTC", "local_time": "12:00"},
+        ),
+        uuid4().hex,
+        "d" * 64,
+    ).trigger
+    triggers.transition(owner, timer.id, "pause", timer.state_version, uuid4().hex)
     repeating = SchedulingRepository(app)
     collection = repeating.create_collection(
         owner,
@@ -685,21 +711,6 @@ def _seed(admin: Engine, app: Engine, environment: dict[str, str]) -> dict[str, 
         uuid4().hex,
         "c" * 64,
     )
-    binding = repeating.create_binding(
-        owner,
-        workspace,
-        BindingSpec(
-            workflow.id,
-            revision.revision,
-            revision.execution_hash,
-            collection.id,
-            collection.policy_version,
-            {"kind": "daily", "timezone": "UTC", "local_time": "12:00"},
-        ),
-        uuid4().hex,
-        "d" * 64,
-    )
-    repeating.pause_binding(owner, binding.id, binding.state_version)
     sources = ConnectionsRepository(app)
     source = sources.create(
         owner,
@@ -747,7 +758,7 @@ def _seed(admin: Engine, app: Engine, environment: dict[str, str]) -> dict[str, 
         "publication_guard_hash": _publication_guard_hash(admin),
         "pin": [str(pins[0].id), str(pins[0].artifact_id), pins[0].required_until.isoformat()],
         "collection_id": str(collection.id),
-        "binding_id": str(binding.id),
+        "timer_id": str(timer.id),
         "connection_id": str(source.id),
         "migration_head": head,
         "roles": _roles(admin),
@@ -773,6 +784,7 @@ def _verify_restored(
     from conceptflowai.runtime.models import ArtifactReference
     from conceptflowai.runtime.repository import RunRepository
     from conceptflowai.scheduling.repository import SchedulingRepository
+    from conceptflowai.triggers.repository import JsonTriggerRepository
     from conceptflowai.workflows.models import WorkflowRevision
     from conceptflowai.workflows.repository import WorkflowRepository
 
@@ -807,7 +819,8 @@ def _verify_restored(
         == baseline["publication"],
         "METADATA_PUBLICATION_CHANGED",
     )
-    installed_kernel().verify_snapshot(
+    kernel = installed_kernel()
+    kernel.verify_snapshot(
         revision.definition,
         revision.definition_hash,
         revision.execution_hash,
@@ -862,9 +875,12 @@ def _verify_restored(
         "METADATA_QUEUED_RUN_CHANGED",
     )
     repeating = SchedulingRepository(app)
+    timer = JsonTriggerRepository(app, kernel).get(owner, UUID(baseline["timer_id"]))
     _require(
         repeating.get_collection(owner, UUID(baseline["collection_id"])).state == "PAUSED"
-        and repeating.get_binding(owner, UUID(baseline["binding_id"])).state == "PAUSED"
+        and timer.kind == "timer"
+        and timer.state == "PAUSED"
+        and timer.next_due_at is None
         and ConnectionsRepository(app).get(owner, UUID(baseline["connection_id"])).state
         == "PAUSED",
         "METADATA_RESTORE_NOT_PAUSED",
@@ -1067,19 +1083,45 @@ def _bootstrap_silo(
     bootstrap.mkdir()
     for name in ("api-policy.json", "worker-policy.json"):
         shutil.copyfile(ROOT / "infra/compose/object-store" / name, bootstrap / name)
-    (bootstrap / "initialize.sh").write_text("""set -eu
-mcli alias set proof http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
-mcli admin policy create proof proof-api /proof-bootstrap/api-policy.json >/dev/null
-mcli admin user add proof conceptflowai-local conceptflowai-object-local-secret >/dev/null
-mcli admin policy attach proof proof-api --user conceptflowai-local >/dev/null
-mcli admin policy create proof proof-worker /proof-bootstrap/worker-policy.json >/dev/null
-mcli admin user add proof conceptflowai-worker conceptflowai-object-worker-secret >/dev/null
-mcli admin policy attach proof proof-worker --user conceptflowai-worker >/dev/null
-""")
     fixture.command(["container", "cp", str(bootstrap), resource.identifier + ":/proof-bootstrap"])
+    execute = ["container", "exec", resource.identifier]
+    # Expand the fixture's root credentials inside its own container.
     fixture.command(
-        ["container", "exec", resource.identifier, "/bin/sh", "/proof-bootstrap/initialize.sh"]
+        [
+            *execute,
+            "/bin/sh",
+            "-ec",
+            'mcli alias set proof http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"',
+        ],
+        timeout=SILO_IAM_STEP_TIMEOUT,
     )
+    # Bound each IAM operation independently of the rest of the batch.
+    for role, user, password in (
+        ("api", "conceptflowai-local", "conceptflowai-object-local-secret"),
+        ("worker", "conceptflowai-worker", "conceptflowai-object-worker-secret"),
+    ):
+        policy = "proof-" + role
+        fixture.command(
+            [
+                *execute,
+                "mcli",
+                "admin",
+                "policy",
+                "create",
+                "proof",
+                policy,
+                f"/proof-bootstrap/{role}-policy.json",
+            ],
+            timeout=SILO_IAM_STEP_TIMEOUT,
+        )
+        fixture.command(
+            [*execute, "mcli", "admin", "user", "add", "proof", user, password],
+            timeout=SILO_IAM_STEP_TIMEOUT,
+        )
+        fixture.command(
+            [*execute, "mcli", "admin", "policy", "attach", "proof", policy, "--user", user],
+            timeout=SILO_IAM_STEP_TIMEOUT,
+        )
 
 
 def _application_image(fixture: native._DockerFixture) -> str:
@@ -1101,7 +1143,6 @@ def _application_archive(directory: Path) -> bytes:
         Path("infra/compose/initdb/010-roles.sql"),
         Path("packages/node-manifests/manifests.json"),
         Path("packages/workflow-schema/workflow.schema.json"),
-        Path("packages/workflow-schema/fixtures/sales-report.valid.json"),
     }
     total = 0
     for path in sorted(directory.rglob("*")):
@@ -1458,7 +1499,9 @@ def _run(evidence_path: Path | None) -> MetadataRestoreEvidence:
                 environment,
             )
             clients.append(original)
+            stage = "synthetic-storage-iam-bootstrap"
             _bootstrap_silo(fixture, source_silo, private)
+            stage = "synthetic-current-schema-seed"
             seed, _ = _application_helper(
                 fixture, app_image, source_pg, source, environment, "seed"
             )

@@ -353,7 +353,6 @@ with an updated Action name.
 **Test function** runs saved source with inputs you supply.
 
 Use **Settings** to change the model or external-processing permission.
-Report planning asks for consent to its own context.
 
 ## Validate before running
 
@@ -385,8 +384,8 @@ draft**. Publication creates a fixed revision that you can run repeatedly.
 Choose **Open workflow and runs** to run the current published version.
 
 - **Typed inputs.** Fill in the form for that revision. Choose **Validate before
-  Run**, then **Run validated version**. A successful run displays the selected
-  **JSON result**.
+  Run**, then **Run validated version**. The **Workflow result** section shows
+  the selected result.
 The run page shows step states and attempts. **Cancel run** requests
 cancellation and preserves completed steps in history.
 
@@ -411,10 +410,11 @@ then choose **Run through step**. The preview starts at the workflow entry,
 executes the steps needed to reach the selected step, and shows its value as
 the result in the run inspector. Steps beyond the selection can be unfinished.
 
-Choose an Action, AI, Connection, or Merge step. For a conditional branch, choose
-a step before the branch, its matching Merge, or a step after that Merge. The
-supplied inputs determine which route runs. Connector reads use approved account
-grants, and a connector write anywhere in the selected scope blocks the preview.
+Choose an Action, AI Node, Connection Node, Map Fields, Merge Node, or Join.
+In an exclusive-branch workflow, choose a step before the branch, its matching
+Merge, or a step after that Merge. The supplied inputs determine which route
+runs. Connector reads use approved account grants, and a connector write anywhere
+in the selected scope blocks the preview.
 
 ## Debug an Action from a run
 

@@ -325,9 +325,12 @@ time.sleep(60)
     try:
         import select
 
-        ready, _, _ = select.select([process.stdout], [], [], 20)
+        # A fresh cluster has separate bounded initialization and startup phases.
+        ready, _, _ = select.select([process.stdout], [], [], 100)
         assert ready, "Owned native launcher did not become ready"
-        record = json.loads(process.stdout.readline())
+        line = process.stdout.readline()
+        assert line, "Owned native launcher exited before becoming ready"
+        record = json.loads(line)
         process.kill()
         process.wait(timeout=5)
         deadline = time.monotonic() + 15

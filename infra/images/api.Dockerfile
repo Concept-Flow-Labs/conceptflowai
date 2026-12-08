@@ -11,6 +11,7 @@ COPY apps/web ./apps/web
 COPY packages/workflow-schema ./packages/workflow-schema
 COPY packages/node-manifests ./packages/node-manifests
 COPY docs/contracts ./docs/contracts
+COPY src/conceptflowai/connectors/assets/catalog.v1.json ./src/conceptflowai/connectors/assets/catalog.v1.json
 RUN pnpm build:web
 
 FROM python:3.13.18-slim-bookworm

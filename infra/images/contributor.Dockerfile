@@ -11,7 +11,9 @@ RUN ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack 
     && apt-get update \
     && apt-get install -y --no-install-recommends make procps \
     && rm -rf /var/lib/apt/lists/* \
-    && install -d -o 10001 -g 10001 /workspace /home/contributor
+    && groupadd --gid 10001 contributor \
+    && useradd --uid 10001 --gid contributor --create-home --shell /usr/sbin/nologin contributor \
+    && install -d -o 10001 -g 10001 /workspace
 
 WORKDIR /workspace
 ENV HOME=/home/contributor \
@@ -27,7 +29,8 @@ RUN uv sync --locked --no-install-project --no-cache
 COPY --chown=10001:10001 package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY --chown=10001:10001 apps/web/package.json ./apps/web/
 COPY --chown=10001:10001 packages/workflow-schema/package.json ./packages/workflow-schema/
-RUN pnpm install --frozen-lockfile && rm -rf .cache/pnpm
+# The offline license inventory reads package indexes from the pnpm store.
+RUN pnpm install --frozen-lockfile
 COPY --chown=10001:10001 Makefile README.md LICENSE alembic.ini hatch_build.py ./
 COPY --chown=10001:10001 src ./src
 COPY --chown=10001:10001 migrations ./migrations
@@ -35,6 +38,7 @@ COPY --chown=10001:10001 packages ./packages
 COPY --chown=10001:10001 apps/web ./apps/web
 COPY --chown=10001:10001 docs/contracts ./docs/contracts
 COPY --chown=10001:10001 infra ./infra
+RUN node apps/web/scripts/generate-notices.mjs --dev
 
 FROM toolchain AS broker
 USER root

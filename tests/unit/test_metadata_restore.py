@@ -45,6 +45,29 @@ def test_plan_is_offline_and_never_allows_promotion(
     assert any("JOURNALS_MUST_BE_REPLAYED" in gate for gate in result["remaining_gates"])
 
 
+def test_silo_bootstrap_gives_each_iam_operation_its_own_docker_command(tmp_path: Path) -> None:
+    fixture = Mock(spec=native._DockerFixture)
+    container = native._Resource("container", "isolated-silo", "source", "owned-id")
+    proof._bootstrap_silo(fixture, container, tmp_path)
+
+    calls = fixture.command.call_args_list
+    copy, alias, *operations = [call.args[0] for call in calls]
+    assert copy[:2] == ["container", "cp"]
+    assert all(call.kwargs == {"timeout": proof.SILO_IAM_STEP_TIMEOUT} for call in calls[1:])
+    assert alias[:5] == ["container", "exec", "owned-id", "/bin/sh", "-ec"]
+    assert "http://127.0.0.1:9000" in alias[5]
+    assert all(
+        args[:5] == ["container", "exec", "owned-id", "mcli", "admin"] for args in operations
+    )
+    assert [args[5:8] for args in operations] == [
+        ["policy", "create", "proof"],
+        ["user", "add", "proof"],
+        ["policy", "attach", "proof"],
+    ] * 2
+    for role, command in zip(("api", "worker"), operations[::3], strict=True):
+        assert command[8:] == [f"proof-{role}", f"/proof-bootstrap/{role}-policy.json"]
+
+
 def test_synthetic_journal_requires_independent_latest_watermark(tmp_path: Path) -> None:
     assert proof.synthetic_journal_checks(tmp_path) == (
         "INDEPENDENT_JOURNAL_WATERMARK_VERIFIED",
@@ -134,7 +157,6 @@ def test_approved_source_staging_rejects_symlinks_and_environment_files(tmp_path
         "infra/compose/initdb/010-roles.sql",
         "packages/node-manifests/manifests.json",
         "packages/workflow-schema/workflow.schema.json",
-        "packages/workflow-schema/fixtures/sales-report.valid.json",
         "src/conceptflowai/example.py",
         "migrations/example.py",
     ):

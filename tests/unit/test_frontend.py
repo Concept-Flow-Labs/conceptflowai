@@ -43,6 +43,24 @@ def test_frontend_configuration_fails_closed_for_missing_build(tmp_path: Path) -
         create_app(configuration, Probe())
 
 
+def test_woff2_assets_have_a_media_type_without_system_mime_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = frontend(tmp_path)
+    (root / "assets" / "font.woff2").write_bytes(b"wOF2")
+    monkeypatch.setattr("starlette.responses.guess_type", lambda _: (None, None))
+    configuration = settings().model_copy(update={"web_assets_directory": root})
+    with TestClient(create_app(configuration, Probe())) as client:
+        path = "/app/assets/font.woff2"
+        response = client.get(path)
+        assert response.status_code == 200 and response.content == b"wOF2"
+        assert response.headers["content-type"] == "font/woff2"
+        assert client.head(path).headers["content-type"] == "font/woff2"
+        assert (
+            client.get(path, headers={"If-None-Match": response.headers["etag"]}).status_code == 304
+        )
+
+
 def test_native_backend_leaves_browser_routes_to_vite(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

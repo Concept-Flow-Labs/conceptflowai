@@ -621,8 +621,14 @@ def test_workflow_openapi_body_references_and_capabilities(client: TestClient) -
     assert "operations" in body["properties"]
     capabilities = client.get("/api/v1/capabilities").json()
     assert capabilities["features"]["workflow_persistence"] is True
-    assert capabilities["features"]["execution"] is False
-    assert capabilities["executable_node_types"] == []
+    assert capabilities["features"]["execution"] is True
+    assert capabilities["executable_node_types"] == [
+        "data.map_fields",
+        "logic.if",
+        "logic.join",
+        "logic.match",
+        "logic.merge",
+    ]
 
 
 def test_private_artifact_ids_never_authorize_cross_owner_or_cross_workspace(

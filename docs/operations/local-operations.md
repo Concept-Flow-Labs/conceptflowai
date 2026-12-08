@@ -116,12 +116,13 @@ make restore-drill RESTORE_ARGS=--execute
 CFA_METADATA_RESTORE=1 uv run --locked pytest tests/integration/test_metadata_restore.py
 ```
 
-The drill creates synthetic users, a private CSV, a published workflow and a
-queued run in UUID-labelled containers and volumes on an isolated loopback
-network. It captures a PostgreSQL dump and a stopped Silo volume, then restores
-both into fresh volumes. It verifies restricted roles and cross-tenant access
-controls, publication and retention pins, and the owner's ability to download an
-older object version by its original ID despite a newer delete marker.
+The drill creates synthetic users, a private CSV, a published JSON workflow,
+a paused timer and a queued run in UUID-labelled containers and volumes on an
+isolated loopback network. It captures a PostgreSQL dump and a stopped Silo
+volume, then restores both into fresh volumes. It verifies restricted roles,
+cross-tenant access controls, publication and retention pins, and the owner's
+ability to download an older object version by its original ID despite a newer
+delete marker.
 
 The target API and workers stay stopped, its grants stay paused and the queued
 run stays unexecuted. The drill verifies a separately held journal watermark and
@@ -129,7 +130,9 @@ replays a deletion recorded after the snapshot through the restricted operator
 API. It checks that repeating replay preserves the fence and the retention pin.
 
 The drill records the image IDs, source fingerprints, verification results and
-cleanup status in a mode-0600 receipt under `/private/tmp`. Cleanup covers
+cleanup status in a mode-0600 receipt under `/private/tmp`. If Docker reaches a
+command deadline, the receipt reports `NATIVE_DOCKER_COMMAND_TIMEOUT` and the
+stage that was running. Cleanup covers
 only the labelled test resources. The receipt always reports
 `promotion_allowed=false`. Production recovery also requires key recovery,
 latest journal and provider reconciliation, old-deployment fencing and measured

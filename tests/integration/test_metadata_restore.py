@@ -32,9 +32,7 @@ def test_current_metadata_and_original_native_versions_restore_paused() -> None:
     assert evidence.table_counts["workflow_revisions"] == 1
     assert evidence.table_counts["runs"] == evidence.table_counts["artifact_references"] == 1
     assert (
-        evidence.table_counts["schedule_bindings"]
-        == evidence.table_counts["source_connections"]
-        == 1
+        evidence.table_counts["json_triggers"] == evidence.table_counts["source_connections"] == 1
     )
     assert len(evidence.versions) == 3 and len(evidence.delete_markers) == 1
     assert "TENANT_RLS_AND_SCOPED_DOWNLOAD_DENIAL" in evidence.checks

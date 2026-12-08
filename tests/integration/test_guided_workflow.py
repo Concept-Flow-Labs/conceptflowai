@@ -171,7 +171,9 @@ def test_ai_node_runs_in_draft_preview_and_after_publication(
             sign_in(client)
             assert client.get("/api/v1/capabilities").json()["executable_node_types"] == [
                 "ai.analyze",
+                "data.map_fields",
                 "logic.if",
+                "logic.join",
                 "logic.match",
                 "logic.merge",
             ]

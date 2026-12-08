@@ -19,7 +19,7 @@ export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 .PHONY: scheduler-setup scheduler-worker scheduler-once
 .PHONY: python-sandbox-build python-sandbox-broker
 .PHONY: plan-integration-isolated test-integration-isolated test-integration-harness
-.PHONY: operations-help
+.PHONY: operations-help test-docs
 .PHONY: package standalone native-backend native-web help-dev
 .PHONY: backup-check restore-drill
 RESTORE_ARGS ?=
@@ -51,7 +51,7 @@ help-dev:
 	  'artifact-worker   Run the separate artifact validation worker' \
 	  'artifact-scan-once Process one pending artifact validation job' \
 	  'artifacts-cleanup Expire metadata and collect eligible orphan object versions' \
-	  'runtime-worker   Run the separate durable linear runtime worker' \
+	  'runtime-worker   Run the separate durable workflow runtime worker' \
 	  'runtime-once     Process one eligible runtime step' \
 	  'runtime-reconcile Recover expired leases, cancellations and missed wakeups' \
 	  'runtime-dispatch Dispatch pending identifier-only outbox wakeups' \
@@ -78,6 +78,7 @@ help-dev:
 	  'test-security     Run targeted security checks and disposable SQL/Redis acceptance' \
 	  'test-runtime-faults Run bounded child/recovery checks and disposable SQL/Redis acceptance' \
 	  'test-contracts    Validate shared fixtures in Python and JavaScript' \
+	  'test-docs         Check public guide links and code examples' \
 	  'generate-contracts Generate TypeScript from the shared JSON Schema' \
 	  'test-integration  Test real dependencies (requires dev-up)' \
 	  'plan-integration-isolated Preview disposable Linux integration resources; no Docker actions' \
@@ -231,6 +232,9 @@ test-contracts: test-js-contracts
 
 test-js-contracts:
 	$(PNPM) test:contracts
+
+test-docs:
+	$(UV) run --locked pytest infra/testing/test_documentation.py
 
 generate-contracts:
 	$(PNPM) generate:contracts
