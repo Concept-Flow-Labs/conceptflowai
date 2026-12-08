@@ -11,12 +11,14 @@ from uuid import UUID
 from pydantic import Field, field_validator
 
 from conceptflowai.config import Settings
+from conceptflowai.connectors.contracts import ConnectorError
 from conceptflowai.planning.branching import (
-    BRANCHING_PROMPT_HASH,
-    BRANCHING_VERSION,
+    AUTHORING_VERSION,
+    GRAPH_PURPOSES,
     branching_catalog,
     branching_proposal,
     branching_request,
+    graph_prompt,
 )
 from conceptflowai.planning.configuration import ModelPolicy, ProviderPolicy
 from conceptflowai.planning.domain import (
@@ -49,6 +51,7 @@ from conceptflowai.planning.repository import (
     PlanningRepository,
     PlanningSubmission,
 )
+from conceptflowai.workflows.control import BRANCH_TYPES, branch_ports
 from conceptflowai.workflows.documents import (
     ImplementationRegistry,
     PatchRequest,
@@ -69,12 +72,15 @@ class PlanningRequest(StrictModel):
     purpose: Literal[
         "workflow",
         "branching_workflow",
+        "workflow_authoring",
         "python_function",
         "python_source_review",
         "python_requirements",
         "guided_python_function",
     ] = "workflow"
     node_id: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+    graph_mode: Literal["edit", "insert"] | None = None
+    graph_port: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,99}$")
     provider: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     model: str = Field(min_length=1, max_length=200)
     prompt: str = Field(min_length=1, max_length=6000)
@@ -129,7 +135,12 @@ class ApplyRequest(StrictModel):
 def planning_command(request: PlanningRequest) -> dict[str, Any]:
     # New default source-selection fields must not change an old CSV command's
     # idempotency fingerprint after an additive API upgrade.
-    command = request.model_dump(mode="json", exclude={"sheet_name", "header_row", "review_source"})
+    command = request.model_dump(
+        mode="json",
+        exclude={"sheet_name", "header_row", "review_source", "graph_mode", "graph_port"},
+    )
+    if request.graph_mode is not None or request.graph_port is not None:
+        command.update(graph_mode=request.graph_mode, graph_port=request.graph_port)
     if request.review_source is not None:
         command["review_source"] = request.review_source
     if request.purpose == "workflow" and request.node_id is None:
@@ -165,12 +176,11 @@ class PlanningService:
         self.workflows, self.implementations = workflows, implementations
 
     def provider(self, provider_id: str, model_id: str) -> tuple[ProviderPolicy, ModelPolicy]:
-        if getattr(self.settings, "python_nodes_enabled", False):
-            for provider in self.settings.provider_policies():
-                if provider.id == provider_id:
-                    for model in provider.models:
-                        if model.id == model_id:
-                            return provider, model
+        for provider in self.settings.provider_policies():
+            if provider.id == provider_id:
+                for model in provider.models:
+                    if model.id == model_id:
+                        return provider, model
         raise PlanningServiceError(
             "PLANNING_PROVIDER_UNAVAILABLE", "Choose a configured model.", 409
         )
@@ -210,7 +220,10 @@ class PlanningService:
                 403,
             )
         review = request.purpose == "python_source_review"
-        branching = request.purpose == "branching_workflow"
+        branching = request.purpose in GRAPH_PURPOSES
+        authoring = request.purpose == "workflow_authoring"
+        if not authoring and (request.graph_mode is not None or request.graph_port is not None):
+            raise PlanningServiceError("BRANCHING_CONTEXT_INVALID", "Select a workflow step.")
         if review != (request.review_source is not None):
             raise PlanningServiceError(
                 "PYTHON_REVIEW_CONTEXT_INVALID", "Provide source only for a Python review."
@@ -221,7 +234,7 @@ class PlanningService:
             or request.sheet_name is not None
             or request.header_row != 1
             or (
-                request.node_id is not None
+                not authoring and request.node_id is not None
                 if branching
                 else request.node_id is None
                 or not getattr(self.settings, "python_nodes_enabled", False)
@@ -230,7 +243,7 @@ class PlanningService:
         ):
             raise PlanningServiceError(
                 "BRANCHING_CONTEXT_INVALID" if branching else "PYTHON_GENERATION_CONTEXT_INVALID",
-                "Save a JSON draft before generating a branching workflow."
+                "Save a JSON draft before requesting workflow edits."
                 if branching
                 else "Save and select an enabled Python function without file context.",
             )
@@ -255,7 +268,7 @@ class PlanningService:
                 "header_row": 1,
             },
             "catalog": (
-                branching_catalog(self.implementations)
+                branching_catalog(self.implementations, authoring=authoring)
                 if branching
                 else catalog_snapshot(self.implementations)
             ),
@@ -275,7 +288,33 @@ class PlanningService:
                 raise PlanningServiceError(
                     "BRANCHING_CONTEXT_INVALID", "Use a draft with installed JSON workflow steps."
                 )
-            payload["purpose"] = "branching_workflow"
+            payload["purpose"] = request.purpose
+            if authoring:
+                node = next(
+                    (node for node in definition["nodes"] if node["id"] == request.node_id),
+                    None,
+                )
+                ports = (
+                    branch_ports(node) if node and node["type"] in BRANCH_TYPES else ("success",)
+                )
+                if (
+                    (request.graph_mode is None) != (request.node_id is None)
+                    or request.node_id is not None
+                    and node is None
+                    or (
+                        request.graph_port not in ports
+                        if request.graph_mode == "insert"
+                        else request.graph_port is not None
+                    )
+                ):
+                    raise PlanningServiceError(
+                        "BRANCHING_CONTEXT_INVALID", "Select a current step and output route."
+                    )
+                payload["context"]["scope"] = {
+                    "mode": request.graph_mode or "workflow",
+                    "node_id": request.node_id,
+                    "port": request.graph_port,
+                }
             return self._submit(
                 user_id, workspace_id, key, planning_command(request), provider, model, payload
             )
@@ -344,8 +383,10 @@ class PlanningService:
         payload: dict[str, Any],
         parent: PlanningJobRecord | None = None,
     ) -> PlanningJobRecord:
-        branching = payload.get("purpose") == "branching_workflow"
-        version = BRANCHING_VERSION if branching else function_version(payload)
+        branching = payload.get("purpose") in GRAPH_PURPOSES
+        version, prompt_hash = (
+            graph_prompt(payload) if branching else (function_version(payload), None)
+        )
         model_request = branching_request if branching else function_request
         try:
             request_body(
@@ -409,7 +450,7 @@ class PlanningService:
                 model=model.id,
                 policy_version=self.settings.planning_policy_version,
                 prompt_version=version,
-                prompt_hash=BRANCHING_PROMPT_HASH if branching else function_prompt_hash(version),
+                prompt_hash=prompt_hash or function_prompt_hash(version),
                 schema_hash=canonical_hash(model_output_schema()),
                 catalog_hash=payload["catalog"]["registry_hash"],
                 context_hash=canonical_hash(context),
@@ -444,7 +485,8 @@ class PlanningService:
         self, user_id: UUID, job_id: UUID, request: ClarificationRequest, key: str
     ) -> PlanningJobRecord:
         parent = self.repository.get(user_id, job_id)
-        if parent.prompt_version not in FUNCTION_INSTRUCTION_VERSIONS:
+        authoring = parent.prompt_version == AUTHORING_VERSION
+        if not authoring and parent.prompt_version not in FUNCTION_INSTRUCTION_VERSIONS:
             raise PlanningServiceError(
                 "REPORT_PLANNING_RETIRED", "File report planning has been retired.", 410
             )
@@ -479,22 +521,38 @@ class PlanningService:
                 "PLANNING_ANSWERS_INVALID", "Answer the displayed questions."
             )
         payload = copy.deepcopy(self.repository.input_payload(user_id, job_id))
+        if authoring:
+            version, prompt_hash = graph_prompt(payload)
+            catalog = branching_catalog(self.implementations, authoring=True)
+            workflow, draft = self.workflows.get(user_id, UUID(payload["context"]["workflow_id"]))
+            if (
+                workflow.workspace_id != parent.workspace_id
+                or draft.draft_edit_token != payload["context"]["draft_edit_token"]
+            ):
+                raise PlanningServiceError(
+                    "PLANNING_DRAFT_CONFLICT", "Generate again for the current saved draft.", 409
+                )
+        else:
+            version = function_version(payload)
+            prompt_hash = function_prompt_hash(version)
+            catalog = catalog_snapshot(self.implementations)
         if (
-            not getattr(self.settings, "python_nodes_enabled", False)
-            or parent.prompt_version != function_version(payload)
-            or parent.prompt_hash != function_prompt_hash(function_version(payload))
+            (not authoring and not getattr(self.settings, "python_nodes_enabled", False))
+            or parent.prompt_version != version
+            or parent.prompt_hash != prompt_hash
             or parent.schema_hash != canonical_hash(model_output_schema())
             or parent.input_hash != canonical_hash(payload)
             or parent.context_hash != canonical_hash(payload["context"])
-            or payload["catalog"] != catalog_snapshot(self.implementations)
+            or payload["catalog"] != catalog
             or parent.catalog_hash != payload["catalog"]["registry_hash"]
         ):
             raise PlanningServiceError(
-                "PYTHON_GENERATION_CONTEXT_CHANGED",
-                "Start a fresh function request with the current schemas.",
+                "BRANCHING_CONTEXT_CHANGED" if authoring else "PYTHON_GENERATION_CONTEXT_CHANGED",
+                "Start a fresh request with the current draft.",
                 409,
             )
-        captured_function(payload)
+        if not authoring:
+            captured_function(payload)
         provider, model = self.provider(parent.provider, parent.model)
         if payload["model_policy_hash"] != policy_hash(provider, model):
             raise PlanningServiceError(
@@ -540,15 +598,18 @@ class PlanningService:
                 )
             job = self.repository.get(user_id, job_id)
             payload = self.repository.input_payload(user_id, job_id)
-            if payload.get("purpose") == "branching_workflow":
+            if payload.get("purpose") in GRAPH_PURPOSES:
                 try:
                     proposal = result.proposal
                     context = payload["context"]
-                    catalog = branching_catalog(self.implementations)
+                    catalog = branching_catalog(
+                        self.implementations, authoring=payload["purpose"] == "workflow_authoring"
+                    )
+                    prompt_version, prompt_hash = graph_prompt(payload)
                     if (
                         current is None
-                        or job.prompt_version != BRANCHING_VERSION
-                        or job.prompt_hash != BRANCHING_PROMPT_HASH
+                        or job.prompt_version != prompt_version
+                        or job.prompt_hash != prompt_hash
                         or job.schema_hash != canonical_hash(model_output_schema())
                         or job.catalog_hash != catalog["registry_hash"]
                         or payload["catalog"] != catalog
@@ -566,7 +627,14 @@ class PlanningService:
                     if verified != proposal:
                         raise ValueError
                     return verified.definition
-                except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                except (
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    AttributeError,
+                    RecursionError,
+                    ConnectorError,
+                ):
                     raise PlanningServiceError(
                         "BRANCHING_CONTEXT_CHANGED",
                         "Regenerate the proposal against the current saved draft.",

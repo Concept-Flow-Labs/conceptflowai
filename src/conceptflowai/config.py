@@ -467,7 +467,7 @@ class OperationsWorkerSettings(ArtifactConfiguration):
         return self
 
 
-class PlanningWorkerSettings(PlanningConfiguration):
+class PlanningWorkerSettings(PlanningConfiguration, AiNodeConfiguration):
     """Separate worker principal and explicitly configured model credentials."""
 
     model_config = SettingsConfigDict(

@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from conceptflowai.config import PlanningWorkerSettings
+from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.branching import (
     branching_request,
     compile_branching_candidate,
@@ -21,9 +22,10 @@ from conceptflowai.planning.repository import (
     PlanningJobs,
     PlanningSubmission,
 )
-from conceptflowai.planning.service import PlanningServiceError
+from conceptflowai.planning.service import ClarificationRequest, PlanningServiceError
 from conceptflowai.planning.worker import PlanningWorker
 from conceptflowai.workflows.documents import canonical_hash, empty_definition
+from tests.unit.test_connector_workflow import definition as connector_definition
 from tests.unit.test_python_function_planning import (
     IMAGE,
     envelope,
@@ -143,8 +145,12 @@ def test_invalid_or_out_of_scope_branching_operations_are_rejected(problem: str)
         )
 
 
-def test_worker_returns_branching_proposal_for_review() -> None:
+@pytest.mark.parametrize("purpose", ["branching_workflow", "workflow_authoring"])
+def test_worker_returns_graph_proposal_for_review(purpose: str) -> None:
     state, submission, operations = proposal_input()
+    if purpose == "workflow_authoring":
+        state.value = state.value.model_copy(update={"purpose": purpose})
+        submission = submit(state)
     settings = PlanningWorkerSettings(
         _env_file=None,
         planning_database_url="postgresql://fixture:fixture@localhost/fixture",
@@ -261,3 +267,255 @@ def test_branching_proposal_can_start_from_an_empty_draft() -> None:
     assert result.proposal is not None
     assert result.proposal.definition["input_schema"] == current["input_schema"]
     assert len(result.proposal.definition["nodes"]) == 3
+
+
+def test_authoring_inserts_one_ai_step_and_preserves_existing_action() -> None:
+    state = state_with_function()
+    state.service.implementations = installed_kernel(
+        python_image_digest=IMAGE, ai_node_model="synthetic-2026-01-01"
+    ).installed_implementations()
+    state.value = state.value.model_copy(
+        update={"purpose": "workflow_authoring", "graph_mode": "insert", "graph_port": "success"}
+    )
+    existing = state.current["nodes"][0]
+    operations: list[dict[str, Any]] = [
+        {
+            "op": "add_node",
+            "node": {
+                "id": "summarize",
+                "type": "ai.analyze",
+                "type_version": "1.0.0",
+                "label": "Summarize the result",
+                "config": {
+                    "instructions": "Summarize the result.",
+                    "input_schema": existing["config"]["output_schema"],
+                    "output_schema": {"type": "string"},
+                },
+                "inputs": {
+                    "value": {"source": "node", "node_id": "code", "pointer": "/value"},
+                },
+            },
+        },
+        {
+            "op": "connect_control",
+            "from_node_id": "code",
+            "to_node_id": "summarize",
+            "port": "success",
+        },
+        {
+            "op": "set_outputs",
+            "outputs": {"result": {"source": "node", "node_id": "summarize", "pointer": "/value"}},
+        },
+    ]
+    payload = submit(state).input_payload
+    packet = json.loads(
+        branching_request(payload, model="synthetic", max_output_tokens=1000, timeout_seconds=10)
+        .messages[0]
+        .content
+    )
+    assert packet["scope"] == {"mode": "insert", "node_id": "code", "port": "success"}
+    assert "PRIVATE_EXISTING_SOURCE" not in json.dumps(packet)
+    result = compile_branching_candidate(
+        json.dumps(envelope({"operations": operations}, mode="patch", token=state.token)), payload
+    )
+    assert result.proposal is not None
+    assert result.proposal.definition["nodes"][0] == existing
+    assert result.proposal.definition["policy"]["max_ai_tokens"] == 1024
+    assert result.proposal.changes[-1].kind == "set_policy"
+    operations.append({"op": "update_node_config", "node_id": "code", "changes": {}, "label": "X"})
+    with pytest.raises(PlanningCompileError, match="BRANCHING_PROPOSAL_INVALID"):
+        compile_branching_candidate(
+            json.dumps(envelope({"operations": operations}, mode="patch", token=state.token)),
+            payload,
+        )
+
+
+def test_authoring_keeps_source_but_requires_review_when_action_requirements_change() -> None:
+    state = state_with_function()
+    state.value = state.value.model_copy(
+        update={"purpose": "workflow_authoring", "graph_mode": "edit"}
+    )
+    payload = submit(state).input_payload
+    operation = {
+        "op": "update_node_config",
+        "node_id": "code",
+        "changes": {},
+        "label": "Check data",
+    }
+    requirements = {
+        "op": "set_layout",
+        "ui": {"action_requirements": {"code": "Keep positive values."}},
+    }
+    result = compile_branching_candidate(
+        json.dumps(
+            envelope({"operations": [operation, requirements]}, mode="patch", token=state.token)
+        ),
+        payload,
+    )
+    assert result.proposal is not None
+    assert result.proposal.definition["nodes"][0]["label"] == "Check data"
+    assert result.proposal.definition["nodes"][0]["config"] == {
+        **state.current["nodes"][0]["config"],
+        "approved_source_hash": "",
+    }
+    assert result.proposal.definition["ui"]["positions"] == state.current["ui"]["positions"]
+    assert (
+        result.proposal.definition["ui"]["action_requirements"]["code"] == "Keep positive values."
+    )
+    operation["changes"] = {"source": "def main(inputs): return 1"}
+    with pytest.raises(PlanningCompileError, match="BRANCHING_PROPOSAL_INVALID"):
+        compile_branching_candidate(
+            json.dumps(envelope({"operations": [operation]}, mode="patch", token=state.token)),
+            payload,
+        )
+
+
+def test_authoring_adds_merge_after_an_existing_route() -> None:
+    state, submission, operations = proposal_input()
+    initial = compile_branching_candidate(
+        json.dumps(envelope({"operations": operations}, mode="patch", token=state.token)),
+        submission.input_payload,
+    )
+    assert initial.proposal is not None
+    state.current = initial.proposal.definition
+    state.workflows.get.return_value = (
+        SimpleNamespace(workspace_id=state.workspace_id),
+        SimpleNamespace(definition=state.current, draft_edit_token=state.token),
+    )
+    state.value = state.value.model_copy(
+        update={
+            "purpose": "workflow_authoring",
+            "graph_mode": "insert",
+            "graph_port": "success",
+            "node_id": "code",
+        }
+    )
+    merge_operations = [
+        {
+            "op": "add_node",
+            "node": {
+                "id": "merged",
+                "type": "logic.merge",
+                "type_version": "1.0.0",
+                "label": "Join the routes",
+                "inputs": {
+                    "true_value": {"source": "node", "node_id": "code", "pointer": "/value"},
+                    "false_value": {"source": "node", "node_id": "alternate", "pointer": "/value"},
+                },
+                "config": {
+                    "branch_node_id": "route",
+                    "value_schema": state.current["nodes"][0]["config"]["output_schema"],
+                },
+            },
+        },
+        {
+            "op": "update_node_config",
+            "node_id": "route",
+            "changes": {"merge_node_id": "merged"},
+        },
+        *(
+            {
+                "op": "connect_control",
+                "from_node_id": node,
+                "port": "success",
+                "to_node_id": "merged",
+            }
+            for node in ("code", "alternate")
+        ),
+        {
+            "op": "set_outputs",
+            "outputs": {"result": {"source": "node", "node_id": "merged", "pointer": "/value"}},
+        },
+    ]
+    result = compile_branching_candidate(
+        json.dumps(envelope({"operations": merge_operations}, mode="patch", token=state.token)),
+        submit(state).input_payload,
+    )
+    assert result.proposal is not None
+    assert result.proposal.definition["nodes"][-1]["type"] == "logic.merge"
+    assert result.proposal.definition["outputs"]["result"]["node_id"] == "merged"
+
+
+def test_authoring_proposes_new_connector_without_broker_grant() -> None:
+    state = state_with_function()
+    state.service.implementations = installed_kernel(
+        python_image_digest=IMAGE, connector_broker_digest="1" * 64
+    ).installed_implementations()
+    state.current = empty_definition(state.workflow_id, "Empty draft")
+    state.workflows.get.return_value = (
+        SimpleNamespace(workspace_id=state.workspace_id),
+        SimpleNamespace(definition=state.current, draft_edit_token=state.token),
+    )
+    state.value = state.value.model_copy(update={"purpose": "workflow_authoring", "node_id": None})
+    payload = submit(state).input_payload
+    target = connector_definition()
+    target["nodes"][0]["config"] = {"operation_id": "http.get_json"}
+    operations = [
+        {"op": "set_input_schema", "schema": target["input_schema"]},
+        {"op": "add_node", "node": target["nodes"][0]},
+        {"op": "set_entry_node", "node_id": target["entry_node_id"]},
+        {"op": "set_outputs", "outputs": target["outputs"]},
+    ]
+    result = compile_branching_candidate(
+        json.dumps(envelope({"operations": operations}, mode="patch", token=state.token)), payload
+    )
+    assert result.proposal is not None
+    assert result.proposal.definition["connection_bindings"] == {}
+    assert (
+        result.proposal.definition["nodes"][0]["config"]["connection_alias"] == "connection_request"
+    )
+    operations.append(
+        {
+            "op": "set_connection_binding",
+            "alias": "service",
+            "connection_id": str(uuid4()),
+        }
+    )
+    with pytest.raises(PlanningCompileError, match="BRANCHING_PROPOSAL_INVALID"):
+        compile_branching_candidate(
+            json.dumps(envelope({"operations": operations}, mode="patch", token=state.token)),
+            payload,
+        )
+
+
+def test_authoring_clarification_keeps_draft_scope_and_rejects_stale_draft() -> None:
+    state = state_with_function()
+    state.value = state.value.model_copy(
+        update={"purpose": "workflow_authoring", "graph_mode": "edit"}
+    )
+    submission = submit(state)
+    payload = submission.input_payload
+    candidate = envelope(None)
+    candidate.update(
+        kind="clarification",
+        proposed_change=None,
+        questions=[
+            {"id": "label", "label": "What should the label be?", "choices": [], "required": True}
+        ],
+    )
+    result = compile_branching_candidate(json.dumps(candidate), payload)
+    assert result.kind == "clarification"
+    parent = SimpleNamespace(
+        **vars(submission),
+        id=uuid4(),
+        state="SUCCEEDED",
+        result_kind="CLARIFICATION",
+        result=result.model_dump(),
+        workspace_id=state.workspace_id,
+        input_hash=canonical_hash(payload),
+    )
+    state.repository.get.return_value = parent
+    state.repository.input_payload.return_value = payload
+    request = ClarificationRequest.model_validate(
+        {"answers": [{"question_id": "label", "value": "Read the input"}]}
+    )
+    job_id = uuid4()
+    state.service.clarify(state.user_id, job_id, request, "clarification-key")
+    followup = state.repository.accept.call_args.args[4].input_payload
+    assert followup["context"]["scope"] == payload["context"]["scope"]
+    assert followup["clarifications"][0]["answers"] == {"label": "Read the input"}
+    _, draft = state.workflows.get.return_value
+    draft.draft_edit_token = "new-token"
+    with pytest.raises(PlanningServiceError) as rejected:
+        state.service.clarify(state.user_id, job_id, request, "new-key")
+    assert rejected.value.code == "PLANNING_DRAFT_CONFLICT"

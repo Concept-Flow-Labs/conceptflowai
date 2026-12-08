@@ -44,10 +44,18 @@ def endpoint() -> tuple[TestClient, Mock]:
     return TestClient(app, base_url=ORIGIN), service
 
 
-def test_provider_catalog_for_python_only_install(
-    endpoint: tuple[TestClient, Mock], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("runtime", ["python", "connectors", "AI"])
+def test_provider_catalog_for_workflow_runtime(
+    endpoint: tuple[TestClient, Mock], monkeypatch: pytest.MonkeyPatch, runtime: str
 ) -> None:
     client, service = endpoint
+    service.settings = service.settings.model_copy(
+        update={
+            "python_nodes_enabled": runtime == "python",
+            "connectors_enabled": runtime == "connectors",
+            "ai_node_model": "synthetic-2026-01-01" if runtime == "AI" else None,
+        }
+    )
     workspace = uuid4()
     repo = Mock()
     monkeypatch.setattr("conceptflowai.api.planning.TenancyRepository", Mock(return_value=repo))

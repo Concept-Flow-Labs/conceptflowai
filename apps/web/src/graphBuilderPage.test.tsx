@@ -36,7 +36,9 @@ describe("new graph workflow", () => {
     expect(html).toContain("Conditional Node");
     expect(html).toContain("Multi-Conditions Node");
     expect(html).toContain("Merge Node");
-    expect(html).toContain("Generate branching workflow");
+    expect(html).toContain("Describe a workflow or step");
+    expect(html).toContain("Add after a step");
+    expect(html).toContain("Edit a step");
     expect(html).toContain("AI Nodes require a dated OpenAI model");
     expect(html).toMatch(/<button class="button">Save draft<\/button>/);
     expect(html).toMatch(

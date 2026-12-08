@@ -847,7 +847,7 @@ def create_app(
             executable_node_types=sorted({key[0] for key in kernel.installed_implementations()}),
             expression_operators=[],
             model_providers=[provider.id for provider in configuration.provider_policies()]
-            if configuration.python_nodes_enabled or ai_node_model is not None
+            if execution_enabled
             else [],
             features=Features(
                 identity=provider is not None,
@@ -864,8 +864,7 @@ def create_app(
                 live_email=any(
                     policy.sender_verified for policy in configuration.delivery_policies()
                 ),
-                ai_planning=bool(configuration.provider_policies())
-                and configuration.python_nodes_enabled,
+                ai_planning=bool(configuration.provider_policies()) and execution_enabled,
             ),
             limits=Limits(**configuration.model_dump(include=set(Limits.model_fields))),
             artifact_media_types=[CSV_MEDIA_TYPE, XLSX_MEDIA_TYPE]

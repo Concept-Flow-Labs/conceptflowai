@@ -445,6 +445,7 @@ def build_profiles(
         _RuntimeSettings(_env_file=None, **runtime)
         if validated_api.planning_external_processing_allowed:
             scheduler["ai_node_model"] = validated_api.ai_node_model
+            planning["ai_node_model"] = validated_api.ai_node_model
     shared_fields = {
         name
         for name in ArtifactConfiguration.model_fields

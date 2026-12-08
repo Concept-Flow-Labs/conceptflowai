@@ -60,11 +60,11 @@ gives the canvas more room and **Full screen** expands the builder. Connection
 operations use [approved account grants](docs/connectors.md). Writes require
 approval during the run.
 
-To generate a conditional workflow, save the draft and open **Generate branching
-workflow** in **AI activity**. Describe the input, branching rules and what each
-route should do. Review the steps and rules in the proposal and select
-**Apply to draft**. Generate and review the Python code for any new Actions
-before publishing.
+To build with natural language, save the draft and open **Describe a workflow or
+step** under **AI activity**. Choose **Entire workflow**, **Add after a step**,
+or **Edit a step**, then describe what should happen. Answer any questions and
+review the proposal before selecting **Apply to draft**.
+[Author a workflow or step with AI](docs/workflows.md#author-a-workflow-or-step-with-ai)
 
 In the graph editor, select **Conditional Node** to choose between two paths in
 a JSON workflow. Set a condition on a workflow input or earlier step output,
@@ -202,7 +202,7 @@ the contributor project that are no longer used by the selected configuration.
 Run `./infra/compose/dev.sh check` to run contributor checks and
 `./infra/compose/dev.sh down` to stop the stack while keeping its data.
 
-For OpenAI-assisted Action code and branching proposals in the development stack,
+For OpenAI-assisted workflow proposals and Action code in the development stack,
 set `OPENAI_API_KEY` in the repo root's private `.env` and rerun
 `./infra/compose/dev.sh up-python`. The launcher starts the planning worker and
 the provider and model selectors list the OpenAI preset.

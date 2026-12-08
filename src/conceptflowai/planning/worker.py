@@ -15,11 +15,12 @@ from conceptflowai.config import PlanningWorkerSettings
 from conceptflowai.db import RuntimeRoleError, create_database_engine
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.branching import (
-    BRANCHING_PROMPT_HASH,
-    BRANCHING_VERSION,
+    AUTHORING_VERSION,
+    GRAPH_PURPOSES,
     branching_catalog,
     branching_request,
     compile_branching_candidate,
+    graph_prompt,
 )
 from conceptflowai.planning.configuration import ModelPolicy, ProviderPolicy
 from conceptflowai.planning.domain import (
@@ -128,6 +129,9 @@ class PlanningWorker:
             if getattr(settings, "python_nodes_enabled", False)
             else None,
             python_policy_version=getattr(settings, "sandbox_policy_version", "python-function-v1"),
+            ai_node_model=getattr(settings, "ai_node_model", None)
+            if settings.planning_external_processing_allowed
+            else None,
             connector_broker_digest=getattr(settings, "connector_broker_digest", None)
             if getattr(settings, "connectors_enabled", False)
             else None,
@@ -154,7 +158,7 @@ class PlanningWorker:
         model: ModelPolicy | None = None
         try:
             payload = claim.input_payload
-            branching = payload.get("purpose") == "branching_workflow"
+            branching = payload.get("purpose") in GRAPH_PURPOSES
             if not branching and not is_function_job(payload):
                 raise PlanningCompileError("REPORT_PLANNING_RETIRED")
             if not branching and (
@@ -170,16 +174,17 @@ class PlanningWorker:
                 and claim.job.workspace_id in self.settings.planning_external_workspace_denylist
             ):
                 raise PlanningCompileError("PLANNING_EXTERNAL_PROCESSING_DISABLED")
-            version = BRANCHING_VERSION if branching else function_version(payload)
+            version, prompt_hash = (
+                graph_prompt(payload) if branching else (function_version(payload), None)
+            )
             catalog = (
-                branching_catalog(self.implementations)
+                branching_catalog(self.implementations, authoring=version == AUTHORING_VERSION)
                 if branching
                 else catalog_snapshot(self.implementations)
             )
             if (
                 claim.job.prompt_version != version
-                or claim.job.prompt_hash
-                != (BRANCHING_PROMPT_HASH if branching else function_prompt_hash(version))
+                or claim.job.prompt_hash != (prompt_hash or function_prompt_hash(version))
                 or claim.job.schema_hash != canonical_hash(model_output_schema())
                 or claim.job.catalog_hash != catalog["registry_hash"]
                 or claim.job.context_hash != canonical_hash(payload["context"])

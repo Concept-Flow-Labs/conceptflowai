@@ -3,6 +3,10 @@ services:
     environment:
       AI_NODE_MODEL: ${CFA_DEV_AI_NODE_MODEL:?Set a dated OpenAI Responses model ID}
 
+  planning:
+    environment:
+      AI_NODE_MODEL: ${CFA_DEV_AI_NODE_MODEL:?Set a dated OpenAI Responses model ID}
+
   runtime:
     # Read the secret before switching to the normal runtime UID.
     user: root

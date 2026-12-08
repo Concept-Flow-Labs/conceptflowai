@@ -8090,6 +8090,10 @@ export interface operations {
                     artifact_id?: string | null;
                     /** Draft Edit Token */
                     draft_edit_token?: string | null;
+                    /** Graph Mode */
+                    graph_mode?: ("edit" | "insert") | null;
+                    /** Graph Port */
+                    graph_port?: string | null;
                     /**
                      * Header Row
                      * @default 1
@@ -8108,7 +8112,7 @@ export interface operations {
                      * @default workflow
                      * @enum {string}
                      */
-                    purpose?: "workflow" | "branching_workflow" | "python_function" | "python_source_review" | "python_requirements" | "guided_python_function";
+                    purpose?: "workflow" | "branching_workflow" | "workflow_authoring" | "python_function" | "python_source_review" | "python_requirements" | "guided_python_function";
                     /** Review Source */
                     review_source?: string | null;
                     /** Sheet Name */

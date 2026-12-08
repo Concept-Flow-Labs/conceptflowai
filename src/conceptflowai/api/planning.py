@@ -145,7 +145,14 @@ def planning_router(service: PlanningService, security: SessionSecurity) -> APIR
             )
             if access is None:
                 raise APIError(404, "PLANNING_NOT_FOUND", "Workspace not found.")
-        if not service.settings.python_nodes_enabled:
+        if not (
+            service.settings.python_nodes_enabled
+            or service.settings.connectors_enabled
+            or (
+                service.settings.ai_node_model
+                and service.settings.planning_external_processing_allowed
+            )
+        ):
             return []
         return [
             PlanningProviderView(

@@ -93,7 +93,7 @@ export function useAiSettings() {
     : providers.isError
       ? "AI providers could not be loaded."
       : !resolved.available.length
-        ? "Enable an AI provider in Settings to generate Action code or branching proposals."
+        ? "Enable an AI provider in Settings to generate workflow proposals or Action code."
         : !resolved.provider || !resolved.model
           ? "Choose an AI provider and model in Settings."
           : resolved.provider.external_processing && !resolved.allowExternal

@@ -20,20 +20,33 @@ ports. Canvas controls provide zoom and **Fit View**. On desktop, use
 **Hide sidebar** to widen the canvas. Choose **Full screen** to expand the
 canvas and **Exit full screen** to return.
 
-### Generate a branching workflow
+### Author a workflow or step with AI
 
 [Configure an AI provider](../README.md#configure-ai-assistance) in **Settings**.
-Save the draft, then expand **Generate branching workflow** in **AI activity**.
-Describe the inputs, the conditions, and what should happen on each route.
-Choose **Generate proposal** and review the proposed steps, routes and rules.
-Choose **Apply to draft** to save the proposed graph edits. If the draft changes
-during generation, save your work and generate again against the updated draft.
+Save the draft, then expand **Describe a workflow or step** under **AI activity**.
+Choose **Entire workflow** for a new graph or changes across several steps.
+Choose **Add after a step** and select a step and route to insert one node.
+Choose **Edit a step** to revise an existing node's settings or input binding.
 
-The planner can propose Conditional, Multi-Conditions and Merge nodes, wire
-them into the draft, and add Action placeholders. Generate and review source for
-each new Action separately. The planner receives your instructions and the saved
-draft’s step names, routes and schemas. Existing Python source and connector
-credentials stay out of the model request. Publication is a separate action.
+Enter your instructions and choose **Generate proposal**. If the planner needs
+more information, answer the displayed questions and choose **Submit answers**.
+Review the suggested steps and routes, then choose **Apply to draft**. If the
+draft changes during generation, generate a fresh proposal for the saved draft.
+
+The planner uses the node types enabled in the installation. Use **Entire
+workflow** to add a condition together with new routes. To join existing routes,
+choose **Add after a step**, select the last step on one route, and describe
+which paths should rejoin. A proposal can save plain-language requirements for
+an Action. When these requirements change, generate and review the Action code
+again before publishing. Select an approved account for new Connection Nodes.
+AI Nodes require a configured runtime model.
+
+The planner receives your instructions and the saved draft's step names, routes,
+routing rules, and schemas. It may also receive the selected step's saved
+instructions when editing an Action or AI Node. Existing Python source and
+connector credentials stay out of the request. Applying a proposal saves the
+draft. Preview, publication, and external write approval each use their own
+controls.
 
 ### Use the guided editor
 
@@ -60,8 +73,9 @@ Export and duplication of workflows containing AI Nodes require portable model
 policies and are currently unavailable.
 
 For split-service deployments, set the same dated OpenAI model ID in
-`AI_NODE_MODEL` for the API and runtime worker. Set it for the scheduler too
-when using JSON timers. Put `AI_NODE_API_KEY` in the runtime worker’s private
+`AI_NODE_MODEL` for the API and runtime worker. Set it for the planning worker
+when authoring AI Nodes with natural language and for the scheduler when using
+JSON timers. Put `AI_NODE_API_KEY` in the runtime worker’s private
 environment. Apply `PLANNING_EXTERNAL_PROCESSING_ALLOWED` and
 `PLANNING_EXTERNAL_WORKSPACE_DENYLIST` consistently to the API and runtime
 worker. These settings govern model processing for AI Nodes.

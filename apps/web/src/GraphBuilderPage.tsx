@@ -110,7 +110,7 @@ import { ConditionalNodeEditor } from "./ConditionalNodeEditor";
 import { MultiConditionsEditor } from "./MultiConditionsEditor";
 import { MergeNodeEditor } from "./MergeNodeEditor";
 import { actionTestSource, type ActionTestSource } from "./actionRunInput";
-import { BranchingGeneration } from "./BranchingGeneration";
+import { WorkflowGeneration } from "./WorkflowGeneration";
 import { useCommandScope } from "./useCommandScope";
 
 const newWorkflowName = "Untitled workflow";
@@ -1296,10 +1296,11 @@ function GraphBuilder({
       >
         <h2 id="graph-ai-title">AI activity</h2>
         {canEdit && (
-          <BranchingGeneration
+          <WorkflowGeneration
             workflowId={workflowId}
             draftToken={draft.data?.value.draft_edit_token ?? ""}
             disabled={graphLocked || dirty}
+            nodes={editing.value.nodes}
             ai={ai}
             onApply={(job) => applyGeneration.mutateAsync(job)}
           />
