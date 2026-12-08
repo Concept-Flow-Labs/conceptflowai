@@ -1,8 +1,10 @@
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from fastapi.testclient import TestClient
 
+from conceptflowai.api import app as implementation
 from conceptflowai.api.app import create_app
 from tests.unit.test_api import Probe, settings
 
@@ -39,3 +41,21 @@ def test_frontend_configuration_fails_closed_for_missing_build(tmp_path: Path) -
     configuration = settings().model_copy(update={"web_assets_directory": tmp_path})
     with pytest.raises(ValueError, match="frontend build"):
         create_app(configuration, Probe())
+
+
+def test_native_backend_leaves_browser_routes_to_vite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = tmp_path / "apps/web/dist"
+    build.mkdir(parents=True)
+    frontend(build)
+    monkeypatch.setattr(implementation, "__file__", str(tmp_path / "src/conceptflowai/api/app.py"))
+    configuration = settings().model_copy(update={"web_assets_directory": None})
+    cases: tuple[tuple[Literal["local_foundation", "native_standalone"], int], ...] = (
+        ("local_foundation", 200),
+        ("native_standalone", 404),
+    )
+    for profile, status in cases:
+        with TestClient(create_app(configuration, Probe(), deployment_profile=profile)) as client:
+            assert client.get("/app/").status_code == status
+            assert client.get("/health/live").status_code == 200

@@ -869,7 +869,7 @@ def create_app(
         )
 
     web_directory = configuration.web_assets_directory
-    if web_directory is None:
+    if web_directory is None and deployment_profile == "local_foundation":
         local_build = Path(__file__).resolve().parents[3] / "apps" / "web" / "dist"
         if (local_build / "index.html").is_file():
             web_directory = local_build

@@ -2,6 +2,9 @@ UV ?= uv
 PNPM ?= pnpm
 DOCKER ?= docker
 API_PORT ?= 8000
+NATIVE_API_PORT ?= 8001
+NATIVE_WEB_PORT ?= 8000
+NATIVE_HOME ?= $(CURDIR)/.conceptflowai
 ENV_SERVICES ?= api migrations artifacts runtime
 SANDBOX_IMAGE_TAG ?= conceptflowai-python:local-v1
 SANDBOX_DIRECTORY ?= /tmp/cfa-python-$(shell id -u)
@@ -17,7 +20,7 @@ export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 .PHONY: python-sandbox-build python-sandbox-broker
 .PHONY: plan-integration-isolated test-integration-isolated test-integration-harness
 .PHONY: operations-help
-.PHONY: package standalone help-dev
+.PHONY: package standalone native-backend native-web help-dev
 .PHONY: backup-check restore-drill
 RESTORE_ARGS ?=
 
@@ -43,6 +46,8 @@ help-dev:
 	  'build-web         Build the production browser assets' \
 	  'package           Build the complete pip-installable wheel and source archive' \
 	  'standalone        Start the native local app without Docker (after build-web)' \
+	  'native-backend    Start the native API, PostgreSQL and workers for local development' \
+	  'native-web        Start Vite for the native backend in a second terminal' \
 	  'artifact-worker   Run the separate artifact validation worker' \
 	  'artifact-scan-once Process one pending artifact validation job' \
 	  'artifacts-cleanup Expire metadata and collect eligible orphan object versions' \
@@ -259,6 +264,12 @@ package: build-web
 
 standalone:
 	$(UV) run --locked conceptflowai start
+
+native-backend:
+	$(UV) run --locked conceptflowai start --home "$(NATIVE_HOME)" --port "$(NATIVE_API_PORT)" --web-port "$(NATIVE_WEB_PORT)" --no-browser
+
+native-web:
+	CFA_VITE_API_TARGET="http://127.0.0.1:$(NATIVE_API_PORT)" $(PNPM) --filter @conceptflowai/web dev --port "$(NATIVE_WEB_PORT)"
 
 compose-check:
 	$(COMPOSE) --profile identity config --quiet

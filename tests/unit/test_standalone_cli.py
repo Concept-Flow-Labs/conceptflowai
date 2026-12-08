@@ -113,7 +113,7 @@ def test_start_parser_passes_explicit_profile_without_reading_dotenv(
         )
         == 0
     )
-    start.assert_called_once_with(installation.home, 0, "required", False, True)
+    start.assert_called_once_with(installation.home, 0, "required", False, True, web_port=None)
 
 
 @pytest.mark.parametrize("arguments", [["unknown"], ["start", "--python", "unsafe"]])
@@ -132,7 +132,7 @@ def test_start_command_launches_the_complete_local_application(
     monkeypatch.setattr(cli, "_home", home)
     assert cli.main(["start"]) == 0
     home.assert_called_once_with(None)
-    start.assert_called_once_with(installation.home, 8000, "auto", True, False)
+    start.assert_called_once_with(installation.home, 8000, "auto", True, False, web_port=None)
 
 
 def test_missing_azure_settings_name_required_fields_and_keep_key_private(
@@ -184,7 +184,7 @@ def test_existing_scripted_start_commands_remain_compatible(
         )
         == 0
     )
-    start.assert_called_once_with(installation.home, 8080, "disabled", False, True)
+    start.assert_called_once_with(installation.home, 8080, "disabled", False, True, web_port=None)
 
 
 def test_help_starts_with_the_default_command_and_lists_everyday_actions(
@@ -369,6 +369,8 @@ def test_status_is_readable_in_an_interactive_terminal(
         ["/venv/bin/conceptflowai", "standalone", "--json"],
         ["/venv/bin/conceptflowai"],
         ["/venv/bin/conceptflowai", "--port", "8080", "--no-browser"],
+        ["/venv/bin/conceptflowai", "--web-port", "8081", "--port", "8080"],
+        ["/venv/bin/conceptflowai", "--web-port=8081", "--port=8080"],
         ["/venv/bin/python", "/venv/bin/conceptflowai"],
         ["/venv/bin/python", "-m", "conceptflowai.standalone.cli"],
         ["/venv/bin/python", "-I", "-m", "conceptflowai.standalone.cli", "--port", "8080"],
@@ -771,6 +773,54 @@ def test_first_human_startup_shows_the_default_login_without_database_credential
     assert all(password not in output.out for password in installation.role_passwords.values())
 
 
+def test_split_start_uses_backend_readiness_and_reports_the_web_url_without_built_assets(
+    installation: Installation,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, _, _, _, listener = launcher_fixture(installation, monkeypatch)
+    monkeypatch.setattr(cli, "web_directory", Mock(side_effect=AssertionError))
+    browser = Mock()
+    monkeypatch.setattr("conceptflowai.standalone.cli.webbrowser.open", browser)
+    wait_http = Mock(side_effect=cli._wait_http)
+    monkeypatch.setattr(cli, "_wait_http", wait_http)
+
+    assert (
+        cli.main(
+            [
+                "start",
+                "--home",
+                str(installation.home),
+                "--port",
+                "8765",
+                "--web-port",
+                "8766",
+                "--python",
+                "disabled",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["url"] == "http://localhost:8766/app/"
+    assert result["backend_url"] == "http://localhost:8765"
+    assert wait_http.call_args.args[0] == result["backend_url"]
+    listener.bind.assert_called_once_with(("127.0.0.1", 8765))
+    browser.assert_not_called()
+
+
+@pytest.mark.parametrize("web_port", [0, 1023, 65536, 8765])
+def test_invalid_or_matching_web_port_never_starts_database(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch, web_port: int
+) -> None:
+    _, server, _, _, listener = launcher_fixture(installation, monkeypatch)
+    with pytest.raises(StandaloneError, match="STANDALONE_WEB_PORT_INVALID"):
+        cli.standalone(installation.home, 8765, "disabled", False, False, web_port=web_port)
+    listener.bind.assert_not_called()
+    server.start.assert_not_called()
+
+
 @pytest.mark.parametrize("custom_home", [False, True])
 def test_resumed_startup_gives_copyable_login_command_without_reprinting_password(
     tmp_path: Path,
@@ -968,7 +1018,7 @@ def test_busy_port_recommends_an_available_port_for_the_same_workspace(
     start = Mock(return_value=0)
     monkeypatch.setattr(cli, "standalone", start)
     assert cli.main(remedy[1:]) == 0
-    start.assert_called_once_with(home, 0, python_mode, open_browser, json_output)
+    start.assert_called_once_with(home, 0, python_mode, open_browser, json_output, web_port=None)
     listener.bind.assert_called_once_with(("127.0.0.1", 9876))
     server.start.assert_not_called()
 

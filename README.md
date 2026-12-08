@@ -212,8 +212,22 @@ routing in JSON workflows.
 
 ## Contributing
 
-Install Git and Docker with Compose v2. From the repository root, start the local
-development stack with isolated Python functions enabled:
+For Docker-free development on macOS or Linux, install Git, Make, uv, Node.js 22,
+and pnpm 10.11.0. From the repository root run `make bootstrap`, then leave these
+commands running in two terminals:
+
+| Terminal | Command | Runs |
+| --- | --- | --- |
+| Backend | `make native-backend` | API, local PostgreSQL, and workers |
+| Web | `make native-web` | Vite with frontend hot reload |
+
+Open [the development app](http://localhost:8000/app/) and sign in with
+`admin` / `admin` on a fresh checkout workspace. Each checkout stores this
+mode's data in its private `.conceptflowai/` directory.
+[Docker-free contributor setup](docs/development.md#run-from-source-without-docker)
+
+For the Compose contributor stack with isolated Python functions enabled,
+install Git and Docker with Compose v2, then run:
 
 ```sh
 ./infra/compose/dev.sh up-python

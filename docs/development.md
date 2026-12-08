@@ -1,5 +1,44 @@
 # Contributor setup and verification
 
+## Run from source without Docker
+
+On macOS or Linux, install Git, Make, [uv](https://docs.astral.sh/uv/getting-started/installation/),
+Node.js 22.15.0, and [pnpm 10.11.0](https://pnpm.io/installation). From the
+repository root, install the locked dependencies once:
+
+```sh
+make bootstrap
+```
+
+In the first terminal, run `make native-backend`. It starts the loopback API on
+port 8001 and supervises the native PostgreSQL database, runtime, scheduler,
+artifact worker, and connector broker. The native sandbox starts when its
+confinement check passes. The launcher also starts any configured planning,
+mailbox intake, and delivery workers.
+
+In a second terminal at the repository root, run `make native-web`. When the
+backend is ready, open [the app](http://localhost:8000/app/). Vite handles
+frontend hot reload and proxies API requests, including local sign-in and file
+transfers. On a fresh workspace, sign in with `admin` / `admin`.
+
+The development workspace is saved in the checkout's ignored
+`.conceptflowai/` directory. It uses the standalone single-owner sign-in, SQL
+queues, and private local file storage. The Docker contributor workspace has
+separate data and uses Keycloak and Redis. Configure optional native integrations
+using the [standalone configuration guide](operations/local-release.md#configure-an-integration).
+For this workspace's config path run
+`uv run --locked conceptflowai config --home .conceptflowai`.
+
+Press Ctrl+C in each terminal to stop. After backend source edits, restart
+`make native-backend`. To observe a service in another terminal, for example,
+run `tail -f .conceptflowai/logs/runtime.log`. To use different ports, pass the
+same `NATIVE_API_PORT` and `NATIVE_WEB_PORT` values to both Make commands.
+`NATIVE_HOME` on `make native-backend` selects a different private workspace.
+
+If PostgreSQL cannot allocate a shared-memory segment on macOS, save your work
+and restart the Mac before retrying.
+[PostgreSQL kernel resource limits](https://www.postgresql.org/docs/18/kernel-resources.html)
+
 ## Start with Docker Compose
 
 Install Git and Docker with Compose v2. Run these commands from the checkout in

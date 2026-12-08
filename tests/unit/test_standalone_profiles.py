@@ -130,6 +130,28 @@ def imap(owner: tuple[UUID, UUID]) -> dict[str, Any]:
     }
 
 
+def test_split_profile_uses_the_web_origin_for_identity_and_local_storage(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing_web() -> Path:
+        raise AssertionError("Vite supplies the frontend")
+
+    monkeypatch.setattr(profiles, "web_directory", missing_web)
+    documents = build(installation, web_port=8090)
+    api = documents["api"]
+    assert api["listen_port"] == 8010
+    settings = api["settings"]
+    for field in ("app_public_origin", "api_public_origin", "local_storage_public_origin"):
+        assert settings[field] == "http://localhost:8090"
+    assert settings["web_assets_directory"] is None
+    for role in ("artifact", "runtime"):
+        assert (
+            documents[role]["settings"]["local_storage_public_origin"]
+            == settings["local_storage_public_origin"]
+        )
+    assert all("listen_port" not in profile for role, profile in documents.items() if role != "api")
+
+
 def test_default_role_profiles_use_only_their_own_database_credential(
     installation: Installation,
 ) -> None:

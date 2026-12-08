@@ -124,11 +124,12 @@ def _starts_application(command: list[str]) -> bool:
             "standalone",
             "--home",
             "--port",
+            "--web-port",
             "--python",
             "--no-browser",
             "--json",
         }
-        or arguments[0].startswith(("--home=", "--port=", "--python="))
+        or arguments[0].startswith(("--home=", "--port=", "--web-port=", "--python="))
     )
 
 
@@ -251,26 +252,42 @@ def _wait_http(
 
 
 def standalone(
-    home: Path, port: int, python_mode: str, open_browser: bool, json_output: bool
+    home: Path,
+    port: int,
+    python_mode: str,
+    open_browser: bool,
+    json_output: bool,
+    *,
+    web_port: int | None = None,
 ) -> int:
     if os.name != "posix":
         raise StandaloneError("STANDALONE_PLATFORM_UNSUPPORTED")
-    web_directory()
+    if web_port is None:
+        web_directory()
     postgres_binaries()
     with installation_lock(home):
         if not json_output:
             print("Starting ConceptFlowAI…", flush=True)
-        return _run_locked(home, port, python_mode, open_browser, json_output)
+        return _run_locked(home, port, python_mode, open_browser, json_output, web_port=web_port)
 
 
 def _run_locked(
-    home: Path, port: int, python_mode: str, open_browser: bool, json_output: bool
+    home: Path,
+    port: int,
+    python_mode: str,
+    open_browser: bool,
+    json_output: bool,
+    *,
+    web_port: int | None = None,
 ) -> int:
     if os.name != "posix":
         raise StandaloneError("STANDALONE_PLATFORM_UNSUPPORTED")
     if type(port) is not int or port != 0 and not 1024 <= port <= 65535:
         raise StandaloneError("STANDALONE_PORT_INVALID")
-    web_directory()
+    if web_port is not None and (
+        type(web_port) is not int or not 1024 <= web_port <= 65535 or port == web_port
+    ):
+        raise StandaloneError("STANDALONE_WEB_PORT_INVALID")
     postgres_binaries()
     stopping = threading.Event()
     previous = {
@@ -293,6 +310,8 @@ def _run_locked(
             raise
         listener.listen(128)
         selected_port = listener.getsockname()[1]
+        if selected_port == web_port:
+            raise StandaloneError("STANDALONE_WEB_PORT_INVALID")
         installation, created = initialize(home)
         from conceptflowai.sandbox import SandboxError
         from conceptflowai.standalone.sandbox import NativeRunner
@@ -319,9 +338,11 @@ def _run_locked(
             native_python=native_ready,
             python_digest=native_digest,
             owner=owner,
+            web_port=web_port,
         )
         process = psutil.Process()
         origin = f"http://localhost:{selected_port}"
+        web_origin = f"http://localhost:{web_port}" if web_port is not None else origin
         status = {
             "format": STATUS_FORMAT,
             "installation_id": str(installation.id),
@@ -330,7 +351,7 @@ def _run_locked(
             "created": process.create_time(),
             "command_hash": _command_hash(process),
             "state": "starting",
-            "url": origin + "/app/",
+            "url": web_origin + "/app/",
             "version": __version__,
             "python": native_ready,
             "children": [],
@@ -374,11 +395,14 @@ def _run_locked(
                         "pid": os.getpid(),
                         "python": native_ready,
                         "password_file": str(home / "login.json"),
+                        **({"backend_url": origin} if web_port is not None else {}),
                     }
                 ),
                 flush=True,
             )
         else:
+            if web_port is not None:
+                print(f"Backend ready at {origin}. Start Vite in another terminal.", flush=True)
             print("Open ConceptFlowAI at " + status["url"], flush=True)
             if created:
                 print("Username: " + DEFAULT_USERNAME, flush=True)
@@ -395,7 +419,7 @@ def _run_locked(
                     flush=True,
                 )
             print("Keep this terminal open while using the app. Press Ctrl+C to stop.", flush=True)
-        if open_browser:
+        if open_browser and web_port is None:
             with contextlib.suppress(Exception):
                 webbrowser.open(status["url"])
         while not stopping.wait(0.2):
@@ -442,6 +466,7 @@ def main(argv: list[str] | None = None) -> int:
     start.add_argument(
         "--port", type=int, default=8000, help="localhost port; 0 selects an available port"
     )
+    start.add_argument("--web-port", type=int, help="localhost port of a separate Vite dev server")
     start.add_argument("--python", choices=("auto", "required", "disabled"), default="auto")
     start.add_argument("--no-browser", action="store_true")
     start.add_argument(
@@ -476,7 +501,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         home = _home(args.home)
         if args.command == "start":
-            return standalone(home, args.port, args.python, not args.no_browser, args.json)
+            return standalone(
+                home, args.port, args.python, not args.no_browser, args.json, web_port=args.web_port
+            )
         if args.command == "doctor":
             result: dict[str, Any] = {
                 "python": sys.version.split()[0],
@@ -571,6 +598,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif error.code == "STANDALONE_PORT_IN_USE":
             retry_options = ["--port", "0"]
+            if args.web_port is not None:
+                retry_options.extend(["--web-port", str(args.web_port)])
             if args.python != "auto":
                 retry_options.extend(["--python", args.python])
             if args.no_browser:
@@ -581,6 +610,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"Port {args.port} is already in use ({error.code}).\n"
                 "To start on an available port, run "
                 + _local_command(home, "start", *retry_options),
+                file=sys.stderr,
+            )
+        elif error.code == "STANDALONE_WEB_PORT_INVALID":
+            print(
+                "Choose distinct API and web ports. The web port must be 1024–65535 "
+                f"({error.code}).",
                 file=sys.stderr,
             )
         elif error.code == "STANDALONE_MIGRATION_REVIEW_REQUIRED":

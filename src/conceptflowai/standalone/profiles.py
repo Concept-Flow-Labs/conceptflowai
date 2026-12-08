@@ -304,13 +304,14 @@ def build_profiles(
     native_python: bool,
     python_digest: str | None,
     owner: tuple[UUID, UUID],
+    web_port: int | None = None,
 ) -> dict[str, Path]:
     if type(port) is not int or not 1024 <= port <= 65535 or parent_pid <= 1:
         raise StandaloneError("STANDALONE_STARTUP_INVALID")
     if native_python and not python_digest:
         raise StandaloneError("STANDALONE_PYTHON_POLICY_INVALID")
     user = user_configuration(installation)
-    origin = f"http://localhost:{port}"
+    origin = f"http://localhost:{web_port if web_port is not None else port}"
     run = runtime_directory(installation)
     private_directory(installation.home / "profiles", create=True)
     private_directory(installation.home / "run", create=True)
@@ -335,7 +336,7 @@ def build_profiles(
         "api_public_origin": origin,
         "database_url": db("conceptflowai_app"),
         "redis_url": "redis://localhost:1/0",
-        "web_assets_directory": str(web_directory()),
+        "web_assets_directory": str(web_directory()) if web_port is None else None,
         "artifacts_enabled": True,
         "schedules_enabled": True,
         "json_triggers_enabled": True,
@@ -505,6 +506,8 @@ def build_profiles(
         }
         if role == "api":
             value["local_auth"] = {"password_hash": installation.password_hash}
+            if web_port is not None:
+                value["listen_port"] = port
         path = installation.home / "profiles" / f"{role}.json"
         write_private(path, value)
         result[role] = path

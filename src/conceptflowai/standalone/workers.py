@@ -61,6 +61,7 @@ class WorkerProfile:
     home: Path
     settings: dict[str, Any] = field(repr=False)
     local_auth: dict[str, Any] | None = field(default=None, repr=False)
+    listen_port: int | None = None
 
     @classmethod
     def load(cls, path: Path) -> WorkerProfile:
@@ -71,7 +72,7 @@ class WorkerProfile:
             raw = read_json(path)
             required = {"format", "role", "installation_id", "parent_pid", "home", "settings"}
             if (
-                set(raw) - {"local_auth"} != required
+                set(raw) - {"local_auth", "listen_port"} != required
                 or raw["format"] != PROFILE_FORMAT
                 or raw["role"] not in ROLES
                 or not isinstance(raw["settings"], dict)
@@ -88,6 +89,13 @@ class WorkerProfile:
             ):
                 raise ValueError
             local = raw.get("local_auth")
+            listen_port = raw.get("listen_port")
+            if "listen_port" in raw and (
+                raw["role"] != "api"
+                or type(listen_port) is not int
+                or not 1024 <= listen_port <= 65535
+            ):
+                raise ValueError
             if raw["role"] == "api":
                 if (
                     not isinstance(local, dict)
@@ -98,7 +106,9 @@ class WorkerProfile:
                     raise ValueError
             elif "local_auth" in raw:
                 raise ValueError
-            return cls(raw["role"], identity, raw["parent_pid"], home, raw["settings"], local)
+            return cls(
+                raw["role"], identity, raw["parent_pid"], home, raw["settings"], local, listen_port
+            )
         except (ValueError, TypeError, KeyError, AttributeError):
             raise StandaloneError("STANDALONE_WORKER_PROFILE_INVALID") from None
 
@@ -270,7 +280,7 @@ def _api(profile: WorkerProfile, control: WorkerControl, listen_fd: int | None) 
             response.headers["X-ConceptFlowAI-Installation"] = str(profile.installation_id)
             return response
 
-        port = urlsplit(settings.app_public_origin).port or 80
+        port = profile.listen_port or urlsplit(settings.app_public_origin).port or 80
         if listen_fd is not None:
             listener = socket.socket(fileno=listen_fd)
             if (

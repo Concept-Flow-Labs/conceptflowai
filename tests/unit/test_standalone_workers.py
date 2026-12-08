@@ -74,6 +74,7 @@ def test_each_role_loads_only_its_owned_private_profile(home: Path, role: str) -
         {"parent_pid": False},
         {"parent_pid": 999999999},
         {"settings": []},
+        {"listen_port": 8765},
         {"local_auth": None},
         {"local_auth": {"password_hash": "x" * 64}},
         {"unknown": "private-secret"},
@@ -103,6 +104,12 @@ def test_api_receives_only_a_hash_and_no_login_password(home: Path, local: Any) 
     write_private(path, document(home, "api") | {"local_auth": local})
     with pytest.raises(StandaloneError):
         WorkerProfile.load(path)
+
+
+@pytest.mark.parametrize("port", [None, False, "8765", 1023, 65536])
+def test_api_rejects_an_invalid_private_listen_port(home: Path, port: Any) -> None:
+    with pytest.raises(StandaloneError, match="STANDALONE_WORKER_PROFILE_INVALID"):
+        profile(home, "api", listen_port=port)
 
 
 def test_profile_mode_symlink_parent_and_filename_are_checked(home: Path) -> None:
@@ -485,9 +492,12 @@ def test_api_has_native_profile_identity_header_and_no_plaintext_password(
     engine.dispose.assert_called_once()
 
 
-def test_api_rejects_a_broadly_bound_inherited_listener(
-    home: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("address", [("0.0.0.0", 8765), ("127.0.0.1", 8000), ("127.0.0.1", 8765)])
+def test_api_checks_inherited_listener_against_its_private_listen_port(
+    home: Path, monkeypatch: pytest.MonkeyPatch, address: tuple[str, int]
 ) -> None:
+    import uvicorn
+
     import conceptflowai.api.app as implementation
     import conceptflowai.config as config
     import conceptflowai.db as database
@@ -503,11 +513,22 @@ def test_api_rejects_a_broadly_bound_inherited_listener(
     listener = Mock()
     listener.family = socket.AF_INET
     listener.getsockopt.return_value = socket.SOCK_STREAM
-    listener.getsockname.return_value = ("0.0.0.0", 8000)
+    listener.getsockname.return_value = address
     monkeypatch.setattr(socket, "socket", Mock(return_value=listener))
-    instance = profile(home, "api")
-    with pytest.raises(StandaloneError):
-        workers._api(instance, WorkerControl(instance), 99)
+    monkeypatch.setattr(workers, "_listening_socket", Mock(return_value=True))
+    server, server_config = Mock(), Mock()
+    monkeypatch.setattr(uvicorn, "Server", Mock(return_value=server))
+    monkeypatch.setattr(uvicorn, "Config", server_config)
+    instance = profile(home, "api", listen_port=8765)
+    control = WorkerControl(instance)
+    if address == ("127.0.0.1", 8765):
+        workers._api(instance, control, 99)
+        assert server_config.call_args.kwargs["port"] == 8765
+        server.run.assert_called_once_with(sockets=[listener])
+    else:
+        with pytest.raises(StandaloneError, match="STANDALONE_LISTENER_INVALID"):
+            workers._api(instance, control, 99)
+        server.run.assert_not_called()
     listener.close.assert_called_once()
     engine.dispose.assert_called_once()
 
