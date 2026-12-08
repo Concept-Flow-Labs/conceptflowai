@@ -36,6 +36,9 @@ x-workflows-ready: &workflows-ready
   redis:
     condition: service_healthy
 
+x-reload: &reload
+  CFA_DEV_RELOAD: ${CFA_DEV_RELOAD:-true}
+
 services:
   postgres:
     extends: {file: development.yml, service: postgres}
@@ -67,6 +70,14 @@ services:
   api:
     <<: *toolchain
     command:
+      - sh
+      - -ec
+      - |
+        if [ "$$CFA_DEV_RELOAD" != false ]; then
+          set -- "$$@" --reload --reload-dir /workspace/src
+        fi
+        exec "$$@"
+      - --
       - uvicorn
       - conceptflowai.api.app:create_app
       - --factory
@@ -75,15 +86,12 @@ services:
       - --port
       - "8001"
       - --no-proxy-headers
-      - --reload
-      - --reload-dir
-      - /workspace/src
     depends_on:
       <<: *workflows-ready
       keycloak:
         condition: service_healthy
     environment:
-      <<: *planning
+      <<: [*planning, *reload]
       APP_ENV: development
       APP_PUBLIC_ORIGIN: http://localhost:8000
       API_PUBLIC_ORIGIN: http://localhost:8000
@@ -116,8 +124,10 @@ services:
   runtime:
     <<: *toolchain
     command: [python, infra/compose/reload-worker.py, conceptflowai.runtime.worker]
+    stop_signal: SIGINT
     depends_on: *workflows-ready
     environment:
+      <<: *reload
       RUNTIME_DATABASE_URL: postgresql://conceptflowai_runtime_worker:conceptflowai-runtime-worker-local@postgres:5432/conceptflowai
       REDIS_URL: redis://redis:6379/0
     volumes: *source
@@ -146,7 +156,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      <<: *planning
+      <<: [*planning, *reload]
       PLANNING_DATABASE_URL: postgresql://conceptflowai_planning_worker:conceptflowai-planning-worker-local@postgres:5432/conceptflowai
     secrets:
       - openai_api_key
@@ -161,8 +171,10 @@ services:
       loopback:
         condition: service_started
     environment:
+      <<: *reload
       CFA_VITE_API_TARGET: http://api:8001
       CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "500"
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:

@@ -27,6 +27,15 @@ The runtime worker and the optional planning worker reload Python and JSON
 source under `src/` inside their existing containers. Check worker logs for
 the reload when retrying a request after an edit.
 
+To turn off source watching while you use the app, start with
+`CFA_DEV_RELOAD=false ./infra/compose/dev.sh up` or
+`CFA_DEV_RELOAD=false ./infra/compose/dev.sh up-python`. Add `--no-build`
+when your local images are up to date. You can also set `CFA_DEV_RELOAD=false`
+in the private root `.env` to keep this setting across launches. Apply
+bind-mounted source edits with `./infra/compose/dev.sh restart api web runtime`
+and restart `planning` too if it is enabled. To turn automatic reload back on,
+run your startup command with `CFA_DEV_RELOAD=true`.
+
 After changing dependencies, shared packages, configuration files, migrations,
 or broker code, rerun the startup command for your mode (`up` or `up-python`).
 Startup reuses the project, removes orphaned services, and removes the planning
@@ -75,8 +84,9 @@ canvas. AI Nodes run a separate dated model configured at startup.
 
 Use
 `./infra/compose/dev.sh logs -f planning` to inspect the worker's status.
-The API and planning worker reload Python source automatically. If a request
-failed with `PLANNING_CONTEXT_CHANGED`, submit a new request after the worker reloads.
+The API and planning worker reload Python source automatically when source
+watching is enabled. If a request failed with `PLANNING_CONTEXT_CHANGED`, submit
+a new request after the worker reloads.
 For custom provider policies or endpoints, see
 [the host-process integration setup](#configure-ai-providers).
 

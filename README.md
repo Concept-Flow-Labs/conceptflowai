@@ -221,11 +221,16 @@ development stack with isolated Python functions enabled:
 
 Open [the development app](http://localhost:8000/app/) and sign in with `admin` /
 `admin`. Repeating `up-python` reuses the same Docker Compose project and checks
-the images with Docker's build cache. The contributor stack uses PostgreSQL and Redis. File services are configured separately for mailbox imports or historical downloads. Run `./infra/compose/dev.sh up-python --no-build`
-to skip image builds when the local images are up to date. API, browser, and
-worker source edits reload in the running stack. Use `./infra/compose/dev.sh up`
-for development without the Python broker. Startup removes containers from
-the contributor project that are no longer used by the selected configuration.
+the images with Docker's build cache. Use `--no-build` when the local images are
+up to date. The contributor stack uses PostgreSQL and Redis. File services are
+configured separately for mailbox imports or historical downloads.
+
+API, browser, and worker source edits reload by default. To reduce background
+CPU use while using the app, start with
+`CFA_DEV_RELOAD=false ./infra/compose/dev.sh up-python`. Restart the affected
+services after editing source in this mode. Use `./infra/compose/dev.sh up`
+for development without the Python broker. Startup removes containers from the
+contributor project that are no longer used by the selected configuration.
 Run `./infra/compose/dev.sh check` to run contributor checks and
 `./infra/compose/dev.sh down` to stop the stack while keeping its data.
 

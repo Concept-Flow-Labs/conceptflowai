@@ -1,5 +1,6 @@
-"""Reload a contributor worker when its bind-mounted source changes."""
+"""Run a contributor worker with optional reloads on bind-mounted source changes."""
 
+import os
 import signal
 import subprocess
 import sys
@@ -24,6 +25,9 @@ def source_state() -> dict[Path, tuple[int, int]]:
 
 def main() -> None:
     module = sys.argv[1]
+    if os.environ.get("CFA_DEV_RELOAD") == "false":
+        os.execl(sys.executable, sys.executable, "-m", module)
+
     stopping = Event()
     signal.signal(signal.SIGINT, lambda *_: stopping.set())
     signal.signal(signal.SIGTERM, lambda *_: stopping.set())

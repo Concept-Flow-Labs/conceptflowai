@@ -12,6 +12,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 DIGEST = "sha256:" + "0" * 64
 REVISION_LABEL = "org.conceptflowai.openai-key-revision"
+RELOAD_SERVICES = ("api", "runtime", "planning", "web")
 DOCKER_SHIM = """
 import json
 import os
@@ -52,7 +53,13 @@ def main() -> None:
         fixture = Path(temp)
         compose_dir = fixture / "infra/compose"
         compose_dir.mkdir(parents=True)
-        for name in ("dev.sh", "contributor.yml", "contributor-python.yml", "development.yml"):
+        for name in (
+            "dev.sh",
+            "contributor.yml",
+            "contributor-python.yml",
+            "contributor-ai-node.yml",
+            "development.yml",
+        ):
             shutil.copy2(ROOT / "infra/compose" / name, compose_dir)
         launcher = compose_dir / "dev.sh"
         shim = fixture / "docker"
@@ -67,6 +74,8 @@ def main() -> None:
             "FIXTURE_IMAGES_PRESENT": "true",
         }
         for variable in (
+            "CFA_DEV_AI_NODE_MODEL",
+            "CFA_DEV_RELOAD",
             "OPENAI_API_KEY",
             "PLANNING_ENABLED",
             "PLANNING_EXTERNAL_PROCESSING_ALLOWED",
@@ -102,11 +111,56 @@ def main() -> None:
         first_revision = original["services"]["planning"]["labels"][REVISION_LABEL]
         assert len(first_revision) == 64
 
+        def api_args(config: dict[str, Any]) -> list[str]:
+            api = config["services"]["api"]
+            program, flags, script, separator, uvicorn, *arguments = api["command"]
+            assert uvicorn == "uvicorn"
+            return json.loads(
+                subprocess.check_output(
+                    [
+                        program,
+                        flags,
+                        script.replace("$$", "$"),
+                        separator,
+                        sys.executable,
+                        "-c",
+                        "import json,sys; print(json.dumps(sys.argv[1:]))",
+                        *arguments,
+                    ],
+                    env={**environment, "CFA_DEV_RELOAD": api["environment"]["CFA_DEV_RELOAD"]},
+                )
+            )
+
+        for name in RELOAD_SERVICES:
+            assert original["services"][name]["environment"]["CFA_DEV_RELOAD"] == "true"
+        assert api_args(original)[-3:] == ["--reload", "--reload-dir", "/workspace/src"]
+
         dotenv.write_text('OPENAI_API_KEY="fixture-key-a"\n# unrelated edit\n')
         commands, repeated = run("up-python", "--wait-timeout", "30", "--no-build")
         assert all("build" not in command for command in commands)
         assert commands[-1][-3:] == ["--wait-timeout", "30", "--no-build"]
         assert repeated == original
+
+        dotenv.write_text('OPENAI_API_KEY="fixture-key-a"\nCFA_DEV_RELOAD=false\n')
+        _, quiet = run("up-python", "--no-build")
+        for name in RELOAD_SERVICES:
+            assert quiet["services"][name]["environment"]["CFA_DEV_RELOAD"] == "false"
+        assert quiet["services"]["runtime"]["stop_signal"] == "SIGINT"
+        assert api_args(quiet) == api_args(original)[:-3]
+        assert quiet["services"]["planning"]["labels"][REVISION_LABEL] == first_revision
+
+        environment["CFA_DEV_AI_NODE_MODEL"] = "fixture-dated-model"
+        _, quiet_ai = run("up-python", "--no-build")
+        runtime = quiet_ai["services"]["runtime"]
+        assert runtime["environment"]["CFA_DEV_RELOAD"] == "false"
+        assert runtime["stop_signal"] == "SIGINT"
+        assert runtime["secrets"][0]["source"] == "openai_api_key"
+        del environment["CFA_DEV_AI_NODE_MODEL"]
+
+        environment["CFA_DEV_RELOAD"] = "true"
+        _, restored = run("up-python", "--no-build")
+        assert restored == original
+        del environment["CFA_DEV_RELOAD"]
 
         dotenv.write_text("OPENAI_API_KEY=fixture-key-b\n")
         _, rotated = run("up-python", "--no-build")

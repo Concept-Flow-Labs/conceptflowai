@@ -23,11 +23,11 @@ ENV HOME=/home/contributor \
 USER 10001:10001
 
 COPY --chown=10001:10001 pyproject.toml uv.lock .python-version ./
-RUN uv sync --locked --no-install-project
+RUN uv sync --locked --no-install-project --no-cache
 COPY --chown=10001:10001 package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY --chown=10001:10001 apps/web/package.json ./apps/web/
 COPY --chown=10001:10001 packages/workflow-schema/package.json ./packages/workflow-schema/
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile && rm -rf .cache/pnpm
 COPY --chown=10001:10001 Makefile README.md LICENSE alembic.ini hatch_build.py ./
 COPY --chown=10001:10001 src ./src
 COPY --chown=10001:10001 migrations ./migrations

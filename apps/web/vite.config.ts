@@ -2,6 +2,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 const apiTarget = process.env.CFA_VITE_API_TARGET ?? "http://127.0.0.1:8001";
+const reload = process.env.CFA_DEV_RELOAD !== "false";
 
 export default defineConfig(({ command, isPreview }) => ({
   base: "/app/",
@@ -11,6 +12,8 @@ export default defineConfig(({ command, isPreview }) => ({
     host: "localhost",
     port: 8000,
     strictPort: true,
+    watch: reload ? undefined : null,
+    ws: reload ? undefined : false,
     proxy: {
       "/api": { target: apiTarget, changeOrigin: false },
       "/health": { target: apiTarget, changeOrigin: false },
