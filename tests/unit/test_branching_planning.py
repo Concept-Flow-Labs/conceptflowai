@@ -1,6 +1,7 @@
 """Branch generation uses the normal draft admission and planning trust boundaries."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -365,6 +366,54 @@ def test_authoring_can_add_the_builtin_mapping_without_generated_python() -> Non
     )
     assert result.proposal is not None
     assert result.proposal.definition["nodes"][1]["type"] == "data.map_fields"
+
+
+def test_authoring_proposes_parallel_paths_and_preserves_unrelated_policy() -> None:
+    state = state_with_function()
+    state.current = empty_definition(state.workflow_id, "Empty draft")
+    state.workflows.get.return_value = (
+        SimpleNamespace(workspace_id=state.workspace_id),
+        SimpleNamespace(definition=state.current, draft_edit_token=state.token),
+    )
+    state.value = state.value.model_copy(
+        update={"purpose": "workflow_authoring", "graph_mode": None, "node_id": None}
+    )
+    document = json.loads(
+        (
+            Path(__file__).parents[2] / "packages/workflow-schema/fixtures/parallel-join.valid.json"
+        ).read_text()
+    )
+    policy = state.current["policy"] | {"execution_profile": "dag.v1", "max_parallel_steps": 2}
+    operations: list[dict[str, Any]] = [
+        {"op": "set_policy", "policy": policy},
+        {"op": "set_input_schema", "schema": document["input_schema"]},
+        *({"op": "add_node", "node": node} for node in document["nodes"]),
+        {"op": "set_entry_node", "node_id": document["entry_node_id"]},
+        *(
+            {
+                "op": "connect_control",
+                "port": edge["port"],
+                "from_node_id": edge["from"],
+                "to_node_id": edge["to"],
+            }
+            for edge in document["edges"]
+        ),
+        {"op": "set_outputs", "outputs": document["outputs"]},
+    ]
+    payload = submit(state).input_payload
+    result = compile_branching_candidate(
+        json.dumps(envelope({"operations": operations}, mode="patch", token=state.token)),
+        payload,
+    )
+    assert result.proposal is not None
+    assert result.proposal.definition["edges"] == document["edges"]
+    assert result.proposal.definition["policy"] == policy
+    policy["run_timeout_seconds"] -= 1
+    with pytest.raises(PlanningCompileError, match="BRANCHING_PROPOSAL_INVALID"):
+        compile_branching_candidate(
+            json.dumps(envelope({"operations": operations}, mode="patch", token=state.token)),
+            payload,
+        )
 
 
 def test_authoring_keeps_source_but_requires_review_when_action_requirements_change() -> None:

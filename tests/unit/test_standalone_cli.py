@@ -68,6 +68,28 @@ def process_fixture(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return process
 
 
+def test_upgrade_only_opens_the_owned_stopped_installation(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    postgres = Mock()
+    server = Mock()
+    postgres.return_value.__enter__ = Mock(return_value=server)
+    postgres.return_value.__exit__ = Mock(return_value=False)
+    upgrade = Mock()
+    monkeypatch.setattr(cli, "NativePostgres", postgres)
+    monkeypatch.setattr("conceptflowai.standalone.migrations.upgrade_database", upgrade)
+
+    args = ["upgrade", "--home", str(installation.home)]
+    with installation_lock(installation.home):
+        assert cli.main(args) == 2
+    postgres.assert_not_called()
+    assert cli.main(args) == 0
+    postgres.assert_called_once_with(
+        installation.home, installation.owner_password, installation.id.hex
+    )
+    upgrade.assert_called_once_with(server)
+
+
 def test_start_parser_passes_explicit_profile_without_reading_dotenv(
     installation: Installation, monkeypatch: pytest.MonkeyPatch
 ) -> None:

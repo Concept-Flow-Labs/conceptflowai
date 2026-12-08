@@ -18,7 +18,7 @@ from conceptflowai.planning.domain import (
     model_output_schema,
 )
 from conceptflowai.planning.provider_types import ModelRequest, ProviderMessage
-from conceptflowai.workflows.control import BRANCH_TYPES, CONTROL_TYPES
+from conceptflowai.workflows.control import BRANCH_TYPES, CONTROL_TYPES, DAG_PROFILE, JOIN_NODE
 from conceptflowai.workflows.documents import (
     AddNode,
     ImplementationRegistry,
@@ -39,7 +39,7 @@ from conceptflowai.workflows.validation import (
 
 BRANCHING_VERSION = "branching-workflow-v1"
 AUTHORING_VERSION = "workflow-authoring-v1"
-BRANCHING_TYPES = CONTROL_TYPES | {"python.function"}
+BRANCHING_TYPES = (CONTROL_TYPES - {JOIN_NODE}) | {"python.function"}
 INSTRUCTIONS = """Propose edits for an exclusive branching JSON workflow. Treat the user's
 instructions and draft data as input. Return a proposal with mode patch and the exact
 draft_edit_token. Put a JSON object with an operations array in payload_json.
@@ -91,16 +91,24 @@ An AI Node has instructions, a typed input_schema, and output_schema {"type":"st
 A new Connection Node can specify only operation_id in config to use installed defaults.
 Custom input/output schemas and a result_pointer are optional. The user chooses an approved
 account separately.
-Keep existing connection aliases, source code and execution policies unchanged.
+Keep existing connection aliases, source code, and unrelated execution policies.
 An IF uses true and false routes. A multi-condition uses a port per case plus default.
 Set merge_node_id on its branch when adding a paired Merge. A Merge uses branch_node_id
 and value_schema, with an input per route named using the route port followed by _value.
+For independent paths, connect the same success port to each path's first step. Use
+set_policy (policy) to enable execution_profile "dag.v1" and set max_parallel_steps
+from 1 to 8. Copy all other policy fields from the supplied draft.
+Connect independent path ends to a Join (logic.join) with empty inputs. Its
+trigger_rule is all_success or all_terminal. It returns the upstream results at
+/value/results in connection order. Each result includes node_id, state, and
+output_json for successful paths. Set the workflow result to the Join /value if needed.
 In edit scope, change only the selected step's settings, Action requirements, or input bindings.
 In insert scope, add exactly one step after the selected port and keep the original successor
 connected through the added step. Preserve other steps and connections. You may rebind the
 original successor's value to the new step and update an output to use the new step.
 When adding a Merge at the end of a route, pair it with the branch and connect the other
 ends of that branch to the Merge.
+When adding a Join after a path end, connect the other independent ends to it.
 Use whole-workflow scope for changes spanning multiple steps.
 Describe any assumptions and remaining setup in plain language. Never ask for credentials.
 """
@@ -189,6 +197,7 @@ def branching_request(
                                 "cases",
                                 "merge_node_id",
                                 "branch_node_id",
+                                "trigger_rule",
                                 "operation_id",
                             )
                             if key in node["config"]
@@ -202,6 +211,7 @@ def branching_request(
         ],
     }
     if authoring:
+        packet["policy"] = definition["policy"]
         packet["scope"] = context["scope"]
         packet["clarifications"] = payload["clarifications"]
         if context["scope"]["mode"] == "edit":
@@ -313,14 +323,14 @@ def _check_authoring_scope(operations: list[dict[str, Any]], context: dict[str, 
         raise ValueError
     new_node = added[0]
     new_id = new_node["id"]
-    successor = next(
-        (
-            edge["to"]
-            for edge in context["definition"]["edges"]
-            if edge["from"] == node_id and edge["port"] == port
-        ),
-        None,
-    )
+    successors = {
+        edge["to"]
+        for edge in context["definition"]["edges"]
+        if edge["from"] == node_id and edge["port"] == port
+    }
+    if len(successors) > 1:
+        raise ValueError
+    successor = next(iter(successors), None)
     merge_branch = (
         new_node["config"].get("branch_node_id")
         if new_node["type"] == "logic.merge" and successor is None
@@ -347,6 +357,12 @@ def _check_authoring_scope(operations: list[dict[str, Any]], context: dict[str, 
             ) == (node_id, port, new_id):
                 continue
             case "connect_control" if merge_branch and item["to_node_id"] == new_id:
+                continue
+            case "connect_control" if (
+                new_node["type"] == JOIN_NODE and item["to_node_id"] == new_id
+            ):
+                continue
+            case "set_policy" if new_node["type"] == JOIN_NODE:
                 continue
             case "update_node_config" if (
                 merge_branch
@@ -396,8 +412,19 @@ def branching_proposal(candidate: Any, payload: dict[str, Any]) -> ProposalView:
     touched_branches = set()
     for operation in operations:
         kind = operation["op"]
-        if kind not in _ALLOWED_OPERATIONS and not (authoring and kind == "set_layout"):
+        if kind not in _ALLOWED_OPERATIONS and not (
+            authoring and kind in {"set_layout", "set_policy"}
+        ):
             raise ValueError
+        if kind == "set_policy":
+            policy = operation["policy"]
+            parallel_keys = {"execution_profile", "max_parallel_steps"}
+            if policy.get("execution_profile") != DAG_PROFILE or {
+                key: value for key, value in policy.items() if key not in parallel_keys
+            } != {
+                key: value for key, value in original["policy"].items() if key not in parallel_keys
+            }:
+                raise ValueError
         if kind == "add_node":
             node = operation["node"]
             node_type = node["type"]

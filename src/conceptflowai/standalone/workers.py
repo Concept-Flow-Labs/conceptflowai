@@ -347,7 +347,7 @@ def _runtime(profile: WorkerProfile, control: WorkerControl) -> None:
     from conceptflowai.config import RuntimeWorkerSettings
     from conceptflowai.runtime.configuration import configured_kernel
     from conceptflowai.runtime.repository import RuntimeJobs, verify_runtime_worker_role
-    from conceptflowai.runtime.worker import RuntimeWorker
+    from conceptflowai.runtime.worker import RuntimeWorker, runtime_pool
 
     settings = RuntimeWorkerSettings(_env_file=None, **profile.settings)
     engine = _engine(settings.runtime_database_url)
@@ -358,7 +358,7 @@ def _runtime(profile: WorkerProfile, control: WorkerControl) -> None:
         worker.executor = _StoppingExecutor(worker.executor, control.stopping)
         last_reconcile = 0.0
 
-        def tick() -> bool:
+        def tick() -> None:
             nonlocal last_reconcile
             if time.monotonic() - last_reconcile >= settings.runtime_reconcile_interval_seconds:
                 jobs.reconcile()
@@ -370,10 +370,15 @@ def _runtime(profile: WorkerProfile, control: WorkerControl) -> None:
                 if wakeup is None:
                     break
                 jobs.complete_outbox(wakeup.id, wakeup.lease_token)
-            return worker.run_once()
 
-        control.ready()
-        _loop(control, tick, settings.runtime_poll_seconds)
+        with runtime_pool(worker) as execute:
+
+            def poll() -> bool:
+                tick()
+                return execute()
+
+            control.ready()
+            _loop(control, poll, settings.runtime_poll_seconds)
     finally:
         engine.dispose()
 

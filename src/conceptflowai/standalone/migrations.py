@@ -150,5 +150,10 @@ def upgrade_database(server: NativePostgres) -> None:
     """An explicit CLI upgrade; never invoked automatically on an old schema."""
     if schema_revision(server) is None:
         raise NativePostgresError("STANDALONE_DATABASE_NOT_INITIALIZED")
-    with migration_resources() as (_, configuration, directory):
-        _migrate(server, configuration, directory)
+    try:
+        with migration_resources() as (_, configuration, directory):
+            _migrate(server, configuration, directory)
+    except NativePostgresError:
+        raise
+    except Exception:
+        raise NativePostgresError("STANDALONE_DATABASE_UPGRADE_FAILED") from None

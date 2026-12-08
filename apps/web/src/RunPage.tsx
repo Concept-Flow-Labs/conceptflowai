@@ -61,6 +61,7 @@ function RunDetails({ runId }: { runId: string }) {
   });
   const definition = run.data?.value.presentation as
     WorkflowDefinition | undefined;
+  const parallel = run.data?.value.presentation.execution_profile === "dag.v1";
   const steps = useQuery({
     queryKey: ["run-steps", runId],
     queryFn: async () =>
@@ -175,6 +176,7 @@ function RunDetails({ runId }: { runId: string }) {
     workspace.id === record.workspace_id && permissions.canEdit;
   const canResume =
     record.state === "FAILED" &&
+    (!parallel || record.error_code === "CONNECTOR_OUTCOME_UNKNOWN") &&
     functionWorkflow(definition) &&
     workspace.id === record.workspace_id &&
     (record.revision ? permissions.canRun : permissions.canEdit);
@@ -188,8 +190,8 @@ function RunDetails({ runId }: { runId: string }) {
       )
     : [];
   const progress =
-    steps.data?.filter(
-      (step) => step.state === "SUCCEEDED" || step.state === "SKIPPED",
+    steps.data?.filter((step) =>
+      ["SUCCEEDED", "SKIPPED", "FAILED"].includes(step.state),
     ).length ?? 0;
   return (
     <>
@@ -236,38 +238,40 @@ function RunDetails({ runId }: { runId: string }) {
         />
       )}
       {functionWorkflow(definition) &&
-        run.data?.value.state === "SUCCEEDED" && (
+        (record.state === "SUCCEEDED" || (parallel && record.outputs)) && (
           <section className="panel">
             <h2>Workflow result</h2>
-            {record.outputs && Object.hasOwn(record.outputs, "result") && (
-              <div className="button-row">
-                <button
-                  className="button"
-                  type="button"
-                  disabled={exportResult.isPending}
-                  onClick={() => exportResult.mutate(resultFormat)}
-                >
-                  {resultFormat === "pdf"
-                    ? "Download PDF"
-                    : resultFormat === "file"
-                      ? "Download file"
-                      : "Download JSON"}
-                </button>
-                {resultFormat !== "json" && (
+            {record.state === "SUCCEEDED" &&
+              record.outputs &&
+              Object.hasOwn(record.outputs, "result") && (
+                <div className="button-row">
                   <button
-                    className="button button-secondary"
+                    className="button"
                     type="button"
                     disabled={exportResult.isPending}
-                    onClick={() => exportResult.mutate("json")}
+                    onClick={() => exportResult.mutate(resultFormat)}
                   >
-                    Download JSON
+                    {resultFormat === "pdf"
+                      ? "Download PDF"
+                      : resultFormat === "file"
+                        ? "Download file"
+                        : "Download JSON"}
                   </button>
-                )}
-              </div>
-            )}
+                  {resultFormat !== "json" && (
+                    <button
+                      className="button button-secondary"
+                      type="button"
+                      disabled={exportResult.isPending}
+                      onClick={() => exportResult.mutate("json")}
+                    >
+                      Download JSON
+                    </button>
+                  )}
+                </div>
+              )}
             <ErrorNotice error={exportResult.error} />
             <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-              {JSON.stringify(run.data.value.outputs, null, 2)}
+              {JSON.stringify(record.outputs, null, 2)}
             </pre>
           </section>
         )}
@@ -379,6 +383,30 @@ function RunDetails({ runId }: { runId: string }) {
                   ({ id }) => id === step.node_id,
                 );
                 const isAction = node?.type === "python.function";
+                const waitingFor =
+                  parallel && step.state === "PENDING"
+                    ? definition?.edges
+                        .filter((edge) => edge.to === step.node_id)
+                        .map((edge) =>
+                          steps.data?.find(
+                            (parent) => parent.node_id === edge.from,
+                          ),
+                        )
+                        .filter(
+                          (parent) =>
+                            parent &&
+                            !["SUCCEEDED", "SKIPPED", "FAILED"].includes(
+                              parent.state,
+                            ),
+                        )
+                        .map(
+                          (parent) =>
+                            definition.nodes.find(
+                              (item) => item.id === parent?.node_id,
+                            )?.label ?? parent?.node_id,
+                        )
+                        .join(", ")
+                    : undefined;
                 const reused =
                   isResumedRun &&
                   step.state === "SUCCEEDED" &&
@@ -394,20 +422,28 @@ function RunDetails({ runId }: { runId: string }) {
                     <div>
                       <h3>{node?.label ?? `Step ${step.ordinal + 1}`}</h3>
                       <p>
-                        {step.error_code
-                          ? filterFailureMessage(
-                              step.error_code,
-                              selectedCounts,
-                            )
-                          : reused
-                            ? "Completed result reused from the source run."
-                            : step.state === "SKIPPED"
-                              ? "The condition selected another route."
-                              : step.id === filterStep?.id && selectedCounts
-                                ? `${selectedCounts.matched} of ${selectedCounts.input} rows kept; ${selectedCounts.excluded} excluded`
-                                : step.attempts
-                                  ? `${step.attempts} ${step.attempts === 1 ? "attempt" : "attempts"}`
-                                  : "Waiting for the previous step"}
+                        {step.error_code === "UPSTREAM_FAILED"
+                          ? "An upstream step failed."
+                          : step.error_code
+                            ? filterFailureMessage(
+                                step.error_code,
+                                selectedCounts,
+                              )
+                            : reused
+                              ? "Completed result reused from the source run."
+                              : step.state === "SKIPPED"
+                                ? parallel
+                                  ? "The incoming route or Join rule did not run this step."
+                                  : "The condition selected another route."
+                                : step.id === filterStep?.id && selectedCounts
+                                  ? `${selectedCounts.matched} of ${selectedCounts.input} rows kept; ${selectedCounts.excluded} excluded`
+                                  : waitingFor
+                                    ? `Waiting for ${waitingFor}`
+                                    : parallel && step.state === "READY"
+                                      ? "Ready for a worker slot"
+                                      : step.attempts
+                                        ? `${step.attempts} ${step.attempts === 1 ? "attempt" : "attempts"}`
+                                        : "Waiting for the previous step"}
                       </p>
                       {step.error_details && (
                         <p className="danger-text">

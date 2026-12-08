@@ -95,6 +95,7 @@ function effectiveManifest(node, branch) {
 }
 
 function graphPlan(document, nodes, issues) {
+  const dag = document.policy.execution_profile === 'dag.v1';
   const outgoing = new Map([...nodes.keys()].map(id => [id, []]));
   const incoming = new Map([...nodes.keys()].map(id => [id, []]));
   document.edges.forEach((edge, index) => {
@@ -117,10 +118,12 @@ function graphPlan(document, nodes, issues) {
       if (next.length !== ports.length || connected.size !== ports.length || ports.some(port => !connected.has(port))) {
         issues.push(issue('INVALID_BRANCH', '/edges', 'Connect exactly one path per branch route.'));
       }
-    } else if (next.length > 1 && node.type !== 'logic.merge') issues.push(issue('UNSUPPORTED_CONTROL_FLOW', '/edges', 'Only exclusive condition nodes may fork.'));
+    } else if (!dag && next.length > 1 && node.type !== 'logic.merge' && node.type !== 'logic.join') issues.push(issue('UNSUPPORTED_CONTROL_FLOW', '/edges', 'Enable parallel execution to connect multiple paths.'));
     if (node.type === 'logic.merge') {
-      if (previous.length < 2 || next.length > 1) issues.push(issue('INVALID_MERGE', '/edges', 'A merge requires one incoming path per branch route.'));
-    } else if (previous.length > 1) issues.push(issue('UNSUPPORTED_CONTROL_FLOW', '/edges', 'Only a paired exclusive merge may join branches.'));
+      if (previous.length < 2 || (!dag && next.length > 1)) issues.push(issue('INVALID_MERGE', '/edges', 'A merge requires one incoming path per branch route.'));
+    } else if (node.type === 'logic.join') {
+      if (!dag || previous.length < 2 || new Set(previous.map(edge => edge.from)).size !== previous.length) issues.push(issue('INVALID_JOIN', `/nodes/${document.nodes.indexOf(node)}`, 'Enable parallel execution and connect at least two distinct upstream steps.'));
+    } else if (previous.length > 1) issues.push(issue('UNSUPPORTED_CONTROL_FLOW', '/edges', 'Use a Join for parallel paths and a matching Merge for exclusive routes.'));
   }
   if (incoming.get(document.entry_node_id)?.length) issues.push(issue('CYCLIC_GRAPH', '/edges', 'The invocation entry cannot have incoming edges.'));
   const pending = [document.entry_node_id], reachable = new Set();
@@ -346,7 +349,7 @@ export function validateWorkflow(document) {
   const nodes = new Map(document.nodes.map(node => [node.id, node]));
   if (nodes.size !== document.nodes.length) issues.push(issue('DUPLICATE_NODE', '/nodes', 'Node IDs must be unique.'));
   const plan = graphPlan(document, nodes, issues);
-  const graphInvalid = issues.some(item => ['DUPLICATE_NODE', 'UNKNOWN_ENTRY', 'UNKNOWN_EDGE_NODE', 'UNSUPPORTED_CONTROL_FLOW', 'CYCLIC_GRAPH', 'UNREACHABLE_NODE', 'INVALID_BRANCH', 'INVALID_MERGE', 'INVALID_BRANCH_SCOPE', 'UNKNOWN_PORT'].includes(item.code));
+  const graphInvalid = issues.some(item => ['DUPLICATE_NODE', 'UNKNOWN_ENTRY', 'UNKNOWN_EDGE_NODE', 'UNSUPPORTED_CONTROL_FLOW', 'CYCLIC_GRAPH', 'UNREACHABLE_NODE', 'INVALID_BRANCH', 'INVALID_MERGE', 'INVALID_JOIN', 'INVALID_BRANCH_SCOPE', 'UNKNOWN_PORT'].includes(item.code));
   document.nodes.forEach((node, index) => {
     const path = `/nodes/${index}`, manifest = effectiveManifest(node, nodes.get(node.config.branch_node_id));
     if (!manifest) { issues.push(issue('UNSUPPORTED_NODE', path, 'The pinned node is absent from the contract registry.')); return; }

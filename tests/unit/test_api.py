@@ -109,6 +109,7 @@ def test_capabilities_reports_only_implemented_runtime_features() -> None:
     assert result["executable_node_types"] == [
         "data.map_fields",
         "logic.if",
+        "logic.join",
         "logic.match",
         "logic.merge",
     ]
@@ -133,7 +134,7 @@ def test_capabilities_advertise_ai_node_only_when_external_processing_is_enabled
     with TestClient(create_app(configured, Probe())) as client:
         response = client.get("/api/v1/capabilities")
     assert response.status_code == 200
-    expected = ["data.map_fields", "logic.if", "logic.match", "logic.merge"]
+    expected = ["data.map_fields", "logic.if", "logic.join", "logic.match", "logic.merge"]
     assert response.json()["executable_node_types"] == (
         ["ai.analyze", *expected] if external_processing else expected
     )

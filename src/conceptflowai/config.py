@@ -324,6 +324,7 @@ class RuntimeWorkerSettings(ArtifactConfiguration, AiNodeConfiguration):
     runtime_lease_seconds: int = Field(default=30, ge=5, le=120)
     runtime_heartbeat_seconds: float = Field(default=5, ge=0.1, le=30)
     runtime_poll_seconds: float = Field(default=1, ge=0.1, le=10)
+    runtime_worker_slots: int = Field(default=4, ge=1, le=8)
     runtime_reconcile_interval_seconds: float = Field(default=5, ge=0.1, le=60)
     runtime_outbox_lease_seconds: int = Field(default=30, ge=5, le=120)
     runtime_shutdown_grace_seconds: float = Field(default=2, ge=0.1, le=10)

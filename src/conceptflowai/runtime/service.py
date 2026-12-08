@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session
 from conceptflowai.config import Settings
 from conceptflowai.runtime.kernel import ExecutionKernel, KernelError
 from conceptflowai.runtime.repository import PreparedRun, RunRecord, RunRepository
-from conceptflowai.workflows.control import BRANCH_TYPES, CONTROL_TYPES, MERGE_NODE
+from conceptflowai.workflows.control import (
+    BRANCH_TYPES,
+    CONTROL_TYPES,
+    JOIN_NODE,
+    MERGE_NODE,
+)
 from conceptflowai.workflows.documents import (
     WorkflowDocumentError,
     canonical_hash,
@@ -44,9 +49,10 @@ def preview_through_node(definition: dict[str, Any], node_id: str) -> dict[str, 
     """Keep the target and its control ancestors for normal preview validation."""
     nodes = {node["id"]: node for node in definition["nodes"]}
     target = nodes.get(node_id)
-    if target is None or target["type"] not in JSON_NODE_TYPES | {MERGE_NODE}:
+    if target is None or target["type"] not in JSON_NODE_TYPES | {MERGE_NODE, JOIN_NODE}:
         raise WorkflowDocumentError(
-            "PREVIEW_STEP_INVALID", "Choose an Action, AI, Connection, or Merge step."
+            "PREVIEW_STEP_INVALID",
+            "Choose an Action, AI, Connection, Map Fields, Merge, or Join step.",
         )
 
     parents: dict[str, list[str]] = {}

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from conceptflowai.workflows.control import CONTROL_TYPES, analyze_control
+from conceptflowai.workflows.control import CONTROL_TYPES, analyze_control, dag_execution
 from conceptflowai.workflows.validation import (
     AI_NODE_OUTPUT_TOKENS,
     JSON_NODE_TYPES,
@@ -18,7 +18,18 @@ def conditional_execution(document: dict[str, Any]) -> bool:
 
 
 def execution_issues(document: dict[str, Any]) -> tuple[ValidationIssue, ...]:
-    if not conditional_execution(document):
+    dag = dag_execution(document)
+    if dag and any(
+        node["type"] not in JSON_NODE_TYPES | CONTROL_TYPES for node in document["nodes"]
+    ):
+        return (
+            ValidationIssue(
+                "EXECUTION_PROFILE_UNSUPPORTED",
+                "/nodes",
+                "Use JSON steps in a parallel workflow.",
+            ),
+        )
+    if not dag and not conditional_execution(document):
         return linear_execution_issues(document)
     graph = analyze_control(document, node_manifests())
     return (

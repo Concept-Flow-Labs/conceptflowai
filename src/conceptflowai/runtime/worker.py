@@ -12,7 +12,8 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
@@ -33,6 +34,7 @@ from conceptflowai.process_safety import (
 from conceptflowai.runtime.kernel import ExecutionKernel, KernelError, NodeContext, next_node
 from conceptflowai.runtime.repository import RuntimeJobs
 from conceptflowai.runtime.transport import RedisWakeups, TransportError, Wakeup, WakeupTransport
+from conceptflowai.workflows.control import dag_execution
 from conceptflowai.workflows.documents import canonical_hash, canonical_json
 from conceptflowai.workflows.validation import retired_report_issues
 
@@ -346,7 +348,9 @@ class RuntimeWorker:
                 inference_model(settings.ai_node_api_key.get_secret_value()),
             )
 
-    def run_once(self) -> bool:
+    def run_once(self, stopping: threading.Event | None = None) -> bool:
+        if stopping is not None and stopping.is_set():
+            return False
         claim = self.jobs.claim(self.worker_id, self.settings.runtime_lease_seconds)
         if claim is None:
             return False
@@ -360,8 +364,16 @@ class RuntimeWorker:
             )
             inputs = self.kernel.validate_inputs(run.definition, run.inputs)
             binding_run_id = run.binding_run_id or run.id
+            join_options = (
+                {"join_results": claim.join_results} if claim.join_results is not None else {}
+            )
             resolved = self.kernel.resolve_node_inputs(
-                run.definition, step.node_id, inputs, claim.prior_outputs, binding_run_id
+                run.definition,
+                step.node_id,
+                inputs,
+                claim.prior_outputs,
+                binding_run_id,
+                **join_options,
             )
             if not self.jobs.mark_started(step.id, claim.lease_token, canonical_hash(resolved)):
                 return True
@@ -381,15 +393,21 @@ class RuntimeWorker:
                 resolved,
                 NodeContext(run.id, run.workspace_id, step.id, claim.attempt_id),
                 timeout_seconds=timeout,
-                heartbeat=lambda: self.jobs.heartbeat(
-                    step.id, claim.lease_token, self.settings.runtime_lease_seconds
+                heartbeat=lambda: (
+                    (stopping is None or not stopping.is_set())
+                    and self.jobs.heartbeat(
+                        step.id, claim.lease_token, self.settings.runtime_lease_seconds
+                    )
                 ),
                 heartbeat_seconds=self.settings.runtime_heartbeat_seconds,
                 shutdown_grace_seconds=self.settings.runtime_shutdown_grace_seconds,
                 **execution_options,
             )
             run_outputs = None
-            if next_node(run.definition, step.node_id, output) is None:
+            if (
+                not dag_execution(run.definition)
+                and next_node(run.definition, step.node_id, output) is None
+            ):
                 outputs = dict(claim.prior_outputs)
                 outputs[step.node_id] = output
                 run_outputs = self.kernel.resolve_outputs(
@@ -422,6 +440,30 @@ class RuntimeWorker:
             )
             self.jobs.fail(step.id, claim.lease_token, "INTERNAL_ERROR")
         return True
+
+
+@contextlib.contextmanager
+def runtime_pool(worker: RuntimeWorker) -> Iterator[Callable[[], bool]]:
+    """Run a bounded number of fenced claims while the parent polls and reconciles."""
+    stopping = threading.Event()
+    slots = worker.settings.runtime_worker_slots
+    with ThreadPoolExecutor(max_workers=slots, thread_name_prefix="workflow-step") as pool:
+        active: set[Future[bool]] = set()
+
+        def tick() -> bool:
+            completed = {task for task in active if task.done()}
+            results = []
+            for task in completed:
+                active.remove(task)
+                results.append(task.result())
+            for _ in range(slots - len(active)):
+                active.add(pool.submit(worker.run_once, stopping))
+            return any(results)
+
+        try:
+            yield tick
+        finally:
+            stopping.set()
 
 
 class OutboxDispatcher:
@@ -468,24 +510,25 @@ def main() -> int:
             print(json.dumps({"processed": worker.run_once()}))
         else:
             last_reconcile = 0.0
-            while True:
-                try:
-                    if (
-                        time.monotonic() - last_reconcile
-                        >= settings.runtime_reconcile_interval_seconds
-                    ):
-                        jobs.reconcile()
-                        last_reconcile = time.monotonic()
-                    with contextlib.suppress(TransportError):
-                        dispatcher.run_once()
-                    if not worker.run_once():
-                        try:
-                            transport.poll(wait_seconds=settings.runtime_poll_seconds)
-                        except TransportError:
-                            time.sleep(settings.runtime_poll_seconds)
-                except (SQLAlchemyError, RuntimeRoleError):
-                    print("Runtime dependency unavailable; retrying.", file=sys.stderr)
-                    time.sleep(settings.runtime_poll_seconds)
+            with runtime_pool(worker) as tick:
+                while True:
+                    try:
+                        if (
+                            time.monotonic() - last_reconcile
+                            >= settings.runtime_reconcile_interval_seconds
+                        ):
+                            jobs.reconcile()
+                            last_reconcile = time.monotonic()
+                        with contextlib.suppress(TransportError):
+                            dispatcher.run_once()
+                        if not tick():
+                            try:
+                                transport.poll(wait_seconds=settings.runtime_poll_seconds)
+                            except TransportError:
+                                time.sleep(settings.runtime_poll_seconds)
+                    except (SQLAlchemyError, RuntimeRoleError):
+                        print("Runtime dependency unavailable; retrying.", file=sys.stderr)
+                        time.sleep(settings.runtime_poll_seconds)
     except KeyboardInterrupt:
         return 0
     except (SQLAlchemyError, RuntimeRoleError, TransportError):

@@ -25,6 +25,7 @@ ACTIVE_NODE_TYPES = {
     "ai.analyze",
     "data.map_fields",
     "logic.if",
+    "logic.join",
     "logic.match",
     "logic.merge",
 }

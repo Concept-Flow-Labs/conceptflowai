@@ -109,9 +109,11 @@ export function GuidedWorkflowPage() {
       return <Loading label="Opening draft…" />;
     if (!workflowPermissions(workspace.role, metadata.data).canEdit)
       return <p role="alert">This workflow is read-only.</p>;
+    const definition = definitionOf(draft.data);
     if (
-      definitionOf(draft.data).ui?.guided_builder === false ||
-      definitionOf(draft.data).nodes.some((node) => controlNode(node.type))
+      definition.ui?.guided_builder === false ||
+      definition.policy.execution_profile === "dag.v1" ||
+      definition.nodes.some((node) => controlNode(node.type))
     )
       return <Navigate to={`/app/workflows/${workflowId}/build`} replace />;
   } else if (!["owner", "admin", "builder"].includes(workspace.role)) {

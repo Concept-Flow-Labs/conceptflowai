@@ -11,6 +11,8 @@ import {
   createNode,
   diffGraph,
   fieldMappingNodeType,
+  graphIssues,
+  joinNodeType,
   matchingFields,
   valueSchema,
 } from "./graph";
@@ -20,6 +22,54 @@ const record = (properties: Record<string, { type: string }>) => ({
   properties,
   required: Object.keys(properties),
   additionalProperties: false,
+});
+
+it("builds parallel paths and a Join through canvas operations", () => {
+  const empty = blankWorkflow("workflow", "Parallel workflow");
+  const linear = applyCanvasOperations(
+    empty,
+    addNodeOperations(empty, fieldMappingNodeType, "start"),
+  );
+  let graph = applyCanvasOperations(
+    linear,
+    addNodeOperations(linear, joinNodeType, "collect"),
+  );
+  for (const id of ["left", "right"]) {
+    graph = applyCanvasOperations(
+      graph,
+      addNodeOperations(graph, fieldMappingNodeType, id),
+    );
+    graph = applyCanvasOperations(
+      graph,
+      connectionOperations(graph, "start", id),
+    );
+    graph = applyCanvasOperations(
+      graph,
+      connectionOperations(graph, id, "collect"),
+    );
+  }
+  graph = applyCanvasOperations(graph, [
+    {
+      op: "update_node_config",
+      node_id: "collect",
+      changes: { trigger_rule: "all_terminal" },
+    },
+    {
+      op: "set_outputs",
+      outputs: {
+        result: { source: "node", node_id: "collect", pointer: "/value" },
+      },
+    },
+  ]);
+  expect(graphIssues(graph)).toEqual([]);
+  expect(graph.policy).toMatchObject({
+    execution_profile: "dag.v1",
+    max_parallel_steps: 4,
+  });
+  expect(graph.edges.filter((edge) => edge.to === "collect")).toHaveLength(2);
+  expect(
+    applyCanvasOperations(linear, diffGraph(linear, graph).operations),
+  ).toEqual(graph);
 });
 
 describe("automatic field mapping", () => {

@@ -226,6 +226,7 @@ def test_runtime_uses_sql_claims_and_bounded_outbox_ack_without_redis(
     monkeypatch.setattr(repository, "RuntimeJobs", Mock(return_value=jobs))
     monkeypatch.setattr(runtime_configuration, "configured_kernel", Mock(return_value=Mock()))
     worker = Mock()
+    worker.settings.runtime_worker_slots = 1
     worker.run_once.return_value = False
     monkeypatch.setattr(implementation, "RuntimeWorker", Mock(return_value=worker))
     redis = Mock(side_effect=AssertionError("Redis must not be created"))

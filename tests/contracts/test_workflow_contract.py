@@ -91,6 +91,19 @@ def test_rejects_forks_and_joins(document: dict[str, Any]) -> None:
     assert "UNSUPPORTED_CONTROL_FLOW" in codes(document)
 
 
+def test_parallel_join_requires_profile_and_distinct_upstream_steps() -> None:
+    dag = json.loads(FIXTURE.with_name("parallel-join.valid.json").read_text())
+    assert validate_workflow(dag).valid
+    upstream = dag["edges"].pop()
+    assert "INVALID_JOIN" in codes(dag)
+    dag["edges"].extend([upstream, upstream])
+    assert "INVALID_DOCUMENT" in codes(dag)
+    dag["edges"].pop()
+    dag["policy"]["max_parallel_steps"] = 1
+    del dag["policy"]["execution_profile"]
+    assert "UNSUPPORTED_CONTROL_FLOW" in codes(dag)
+
+
 def test_rejects_unknown_control_port(document: dict[str, Any]) -> None:
     document["edges"][0]["port"] = "failure"
     assert "UNKNOWN_PORT" in codes(document)

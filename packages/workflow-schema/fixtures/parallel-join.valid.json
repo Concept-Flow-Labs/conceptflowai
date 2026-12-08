@@ -1,0 +1,43 @@
+{
+  "graph_schema_version": "1.0",
+  "workflow_id": "wf_parallel_join",
+  "revision": 0,
+  "name": "Parallel paths",
+  "description": "",
+  "entry_node_id": "start",
+  "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+  "nodes": [
+    {
+      "id": "start", "type": "data.map_fields", "type_version": "1.0.0", "label": "Start",
+      "config": {"input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}},
+      "inputs": {"value": {"source": "input", "pointer": ""}}
+    },
+    {
+      "id": "left", "type": "data.map_fields", "type_version": "1.0.0", "label": "Left",
+      "config": {"input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}},
+      "inputs": {"value": {"source": "node", "node_id": "start", "pointer": "/value"}}
+    },
+    {
+      "id": "right", "type": "data.map_fields", "type_version": "1.0.0", "label": "Right",
+      "config": {"input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}},
+      "inputs": {"value": {"source": "node", "node_id": "start", "pointer": "/value"}}
+    },
+    {
+      "id": "collect", "type": "logic.join", "type_version": "1.0.0", "label": "Join",
+      "config": {"trigger_rule": "all_success"},
+      "inputs": {}
+    }
+  ],
+  "edges": [
+    {"from": "start", "port": "success", "to": "left"},
+    {"from": "start", "port": "success", "to": "right"},
+    {"from": "right", "port": "success", "to": "collect"},
+    {"from": "left", "port": "success", "to": "collect"}
+  ],
+  "connection_bindings": {},
+  "policy": {
+    "execution_profile": "dag.v1", "run_timeout_seconds": 1800, "max_parallel_steps": 2,
+    "max_attempts": 2, "max_ai_tokens": 0, "max_external_actions": 0
+  },
+  "outputs": {"result": {"source": "node", "node_id": "collect", "pointer": "/value"}}
+}

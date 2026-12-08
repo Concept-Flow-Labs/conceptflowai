@@ -21,6 +21,7 @@ import {
   branchNode,
   branchRoutes,
   controlNode,
+  joinNodeType,
   fieldMappingNodeType,
   type WorkflowNode,
 } from "./graph";
@@ -385,7 +386,7 @@ export function WorkflowGeneration({
                   {definition.edges
                     .filter((edge) => edge.from === node.id)
                     .map((edge) => (
-                      <div key={edge.port}>
+                      <div key={`${edge.port}:${edge.to}`}>
                         {edge.port} → {labels.get(edge.to)}
                       </div>
                     ))}
@@ -394,7 +395,9 @@ export function WorkflowGeneration({
                       <summary>
                         {branchNode(node.type)
                           ? "Routing rule"
-                          : "Merge settings"}
+                          : node.type === joinNodeType
+                            ? "Join settings"
+                            : "Merge settings"}
                       </summary>
                       <pre>{JSON.stringify(node.config, null, 2)}</pre>
                     </details>

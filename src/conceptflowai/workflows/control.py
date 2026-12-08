@@ -10,8 +10,15 @@ GraphIssue = tuple[str, str, str]
 CONDITIONAL_NODE = "logic.if"
 MATCH_NODE = "logic.match"
 MERGE_NODE = "logic.merge"
+JOIN_NODE = "logic.join"
+DAG_PROFILE = "dag.v1"
 BRANCH_TYPES = frozenset({CONDITIONAL_NODE, MATCH_NODE})
-CONTROL_TYPES = BRANCH_TYPES | {MERGE_NODE}
+CONTROL_TYPES = BRANCH_TYPES | {MERGE_NODE, JOIN_NODE}
+
+
+def dag_execution(document: JsonObject) -> bool:
+    profile = document.get("policy", {}).get("execution_profile")
+    return isinstance(profile, str) and profile == DAG_PROFILE
 
 
 def branch_ports(node: JsonObject) -> tuple[str, ...]:
@@ -92,6 +99,7 @@ def analyze_control(
     if len(nodes) != len(document["nodes"]):
         problem("DUPLICATE_NODE", "/nodes", "Node IDs must be unique.")
     entry = document["entry_node_id"]
+    dag = dag_execution(document)
     if entry not in nodes:
         problem("UNKNOWN_ENTRY", "/entry_node_id", "The entry node must exist.")
     for index, edge in enumerate(document["edges"]):
@@ -128,17 +136,24 @@ def analyze_control(
                     "UNSUPPORTED_CONTROL_FLOW", "/edges", "Only a matching merge can join paths."
                 )
         elif kind == MERGE_NODE:
-            if len(before) < 2 or len(after) > 1:
+            if len(before) < 2 or (not dag and len(after) > 1):
                 problem(
                     "INVALID_MERGE",
                     f"/nodes/{indexes[identifier]}",
                     "A merge requires one incoming path per branch route.",
                 )
-        elif len(before) > 1 or len(after) > 1:
+        elif kind == JOIN_NODE:
+            if not dag or len(before) < 2 or len(before) != len({edge["from"] for edge in before}):
+                problem(
+                    "INVALID_JOIN",
+                    f"/nodes/{indexes[identifier]}",
+                    "Enable parallel execution and connect at least two distinct upstream steps.",
+                )
+        elif len(before) > 1 or (not dag and len(after) > 1):
             problem(
                 "UNSUPPORTED_CONTROL_FLOW",
                 "/edges",
-                "Use matching exclusive branches; general forks and joins are unavailable.",
+                "Use a Join for parallel paths and a matching Merge for exclusive routes.",
             )
     if entry in incoming and incoming[entry]:
         problem("CYCLIC_GRAPH", "/edges", "The invocation entry cannot have an incoming edge.")

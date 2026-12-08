@@ -8,6 +8,7 @@ import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Barrier, Event
 from typing import Any, cast
 from unittest.mock import Mock
 from uuid import uuid4
@@ -19,7 +20,12 @@ from conceptflowai.config import RuntimeWorkerSettings
 from conceptflowai.runtime.kernel import ExecutableNode, ExecutionKernel, KernelError, NodeContext
 from conceptflowai.runtime.repository import Claim, OutboxClaim, RunRecord, RuntimeJobs, StepRecord
 from conceptflowai.runtime.transport import TransportError, Wakeup
-from conceptflowai.runtime.worker import OutboxDispatcher, ProcessExecutor, RuntimeWorker
+from conceptflowai.runtime.worker import (
+    OutboxDispatcher,
+    ProcessExecutor,
+    RuntimeWorker,
+    runtime_pool,
+)
 from conceptflowai.sandbox import source_hash
 from conceptflowai.workflows.documents import InstalledImplementation, publication_snapshot
 
@@ -264,6 +270,23 @@ def test_idle_worker_does_not_execute() -> None:
     executor = Mock(spec=ProcessExecutor)
     assert RuntimeWorker(settings(), cast(RuntimeJobs, jobs), executor=executor).run_once() is False
     executor.run.assert_not_called()
+
+
+def test_runtime_pool_runs_multiple_steps_within_the_worker_limit() -> None:
+    barrier = Barrier(3, timeout=5)
+
+    def run_step(stopping: Event) -> bool:
+        assert not stopping.is_set()
+        barrier.wait()
+        return True
+
+    worker = Mock(spec=RuntimeWorker)
+    worker.settings = settings().model_copy(update={"runtime_worker_slots": 2})
+    worker.run_once.side_effect = run_step
+    with runtime_pool(worker) as tick:
+        assert not tick()
+        barrier.wait()
+    assert worker.run_once.call_count == 2
 
 
 def test_uninstalled_snapshot_never_invokes_handler() -> None:

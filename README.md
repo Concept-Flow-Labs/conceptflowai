@@ -37,6 +37,11 @@ while you work or want scheduled runs to start. Press **Ctrl+C** to stop. Your
 work is saved in `~/.conceptflowai`. To return later, open a terminal in the same
 folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 
+When a new release requires a database upgrade, stop the app, back up the
+installation home, and run `conceptflowai upgrade` from the updated environment.
+Then run `conceptflowai start`. Pass the same `--home` to each command if you use
+a custom location.
+
 ## Build and run your first workflow
 
 1. In **Workflow library**, choose **Start blank workflow** to open the graph
@@ -74,6 +79,13 @@ Use **Multi-Conditions Node** for several exact values and a **Default** route.
 Use **Merge Node** to rejoin the routes and pass the selected branch’s output
 to the next step. [Configure branching and merges](docs/workflows.md#conditional-nodes)
 
+For independent work, choose **Enable parallel paths** under **Connect steps**.
+Connect one step's output to multiple next steps, then connect their ends to a
+**Join**. Choose whether the Join waits for every upstream step to succeed or
+collects their outcomes after they finish. The run page shows each path's
+status and what a pending Join is waiting for.
+[Build parallel paths and joins](docs/workflows.md#parallel-paths-and-joins)
+
 Choose **Edit** on a library card to open the saved draft in the graph editor.
 Drafts created in the guided builder can still use **Open guided editor** for
 their original linear editing and preview workflow.
@@ -91,7 +103,7 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | Inspect the JSON a Python Action received and reuse it in an isolated test | [Debug an Action from a run](docs/workflows.md#debug-an-action-from-a-run) |
 | Pass data through automatically or select and rename fields visually | [Map fields](docs/workflows.md#map-fields) |
 | Preview a saved draft through a selected step before the rest is ready | [Run through a step](docs/workflows.md#run-through-a-step) |
-| Continue a failed JSON workflow from its saved checkpoint | [Resume a failed workflow](docs/workflows.md#resume-a-failed-workflow) |
+| Resume a failed linear or exclusive-branch run from its saved checkpoint | [Resume a failed workflow](docs/workflows.md#resume-a-failed-workflow) |
 | Run on a schedule or from an authenticated webhook | [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
 | Connect to a database, API or outgoing webhook | [Connector catalog and permissions](docs/connectors.md) |
 | Import mailbox attachments | [Mailbox inputs](docs/workflows.md#connect-a-mailbox) |
@@ -101,14 +113,15 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 
 Under **Available steps**, the graph editor offers **Action Node**,
 **Connection Node**, **AI Node**, **Map Fields**, **Conditional Node**,
-**Multi-Conditions Node**, and **Merge Node**. Add a Conditional or
-Multi-Conditions Node to enable Merge. Configure Python, a connector broker,
-or a model as needed for your steps.
+**Multi-Conditions Node**, **Merge Node**, and **Join**. Add a Conditional or
+Multi-Conditions Node to enable Merge. Configure Python, a connector broker, or
+a model as needed for your steps.
 
 ## Author a workflow in Python
 
-Define a linear workflow with `conceptflowai.sdk.Workflow`, then compile its
-typed graph and validate it locally.
+Define a workflow with `conceptflowai.sdk.Workflow`. Use `after=` to declare
+dependencies and `join()` to collect independent paths. Compile the typed graph
+and validate it locally.
 
 ```sh
 conceptflowai workflow compile workflow.py > workflow.json

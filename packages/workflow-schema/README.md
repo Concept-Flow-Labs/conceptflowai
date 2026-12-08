@@ -133,14 +133,26 @@ after the merge must reference the merge's typed `value`, or explicitly mark a
 reachable arm producer optional with a default. See
 `fixtures/branch-report.valid.json` and `fixtures/nested-branches.valid.json`.
 
+### Parallel paths and explicit joins
+
+Set `policy.execution_profile` to `dag.v1` and set `policy.max_parallel_steps`
+from one to eight. Each success edge from a JSON step activates independently.
+`logic.join` takes at least two distinct direct dependencies and has empty
+`inputs`. Its `config.trigger_rule` is `all_success` or `all_terminal`.
+The latter waits for every dependency to settle, including skipped or failed
+dependencies, and runs when at least one dependency participated. Results are
+returned at `/value/results` in incoming edge order. Each result contains
+`node_id` and `state`, plus `output_json` for success and `error_code` when
+a failure code is available. See `fixtures/parallel-join.valid.json`.
+
 ## Bounds, generation and verification
 
 Embedded schemas require an explicit JSON type, closed objects, declared required
 properties, explicit array items, and the keyword allowlist in `validation.py`.
 Common bounds, enum/const and title/description are accepted. Documents have a
 1 MiB and 32-level ceiling; graphs have 100 nodes and 200 edges. The current policy
-caps active execution at 1,800 seconds and three attempts, with one parallel step
-and zero AI tokens/external actions. Connection/resource authorization belongs to
+caps active execution at 1,800 seconds and three attempts. Definitions without
+an execution profile allow one active step per run. Connection/resource authorization belongs to
 the corresponding provider packages; contract-valid IDs do not imply ownership.
 
 `workflow_definition_hash` is a draft fingerprint, not an execution hash. It uses

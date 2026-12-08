@@ -99,6 +99,7 @@ def view(record: RunRecord) -> RunView:
     # Render retained runs from their own snapshot without returning node configuration.
     presentation = {
         "name": definition["name"],
+        "execution_profile": definition.get("policy", {}).get("execution_profile"),
         "entry_node_id": definition["entry_node_id"],
         "edges": [
             {key: edge[key] for key in ("from", "to", "port")} for edge in definition["edges"]

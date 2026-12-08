@@ -433,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         prog="conceptflowai",
         title="Commands",
-        metavar="{start,login,status,stop,workflow}",
+        metavar="{start,login,status,stop,upgrade,workflow}",
     )
     start = commands.add_parser(
         "start", help="Start the local app", description="Start the local app."
@@ -457,6 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     for command, description in (
         ("doctor", "Check the installation and Python function support"),
         ("config", "Show the path to the configuration file"),
+        ("upgrade", "Upgrade the database of a stopped local installation"),
     ):
         commands.add_parser(command, description=description).add_argument("--home")
     add_workflow_commands(commands.add_parser("workflow", help="Author and validate workflows"))
@@ -512,6 +513,16 @@ def main(argv: list[str] | None = None) -> int:
         installation = Installation.load(home)
         if args.command == "config":
             print(home / "config.json")
+            return 0
+        if args.command == "upgrade":
+            from conceptflowai.standalone.migrations import upgrade_database
+
+            with (
+                installation_lock(home),
+                NativePostgres(home, installation.owner_password, installation.id.hex) as server,
+            ):
+                upgrade_database(server)
+            print("Local database is up to date.")
             return 0
         if args.command == "login":
             print("Username: " + DEFAULT_USERNAME)
@@ -570,6 +581,13 @@ def main(argv: list[str] | None = None) -> int:
                 f"Port {args.port} is already in use ({error.code}).\n"
                 "To start on an available port, run "
                 + _local_command(home, "start", *retry_options),
+                file=sys.stderr,
+            )
+        elif error.code == "STANDALONE_MIGRATION_REVIEW_REQUIRED":
+            print(
+                error.code
+                + ". Back up the stopped installation, then run "
+                + _local_command(home, "upgrade"),
                 file=sys.stderr,
             )
         else:

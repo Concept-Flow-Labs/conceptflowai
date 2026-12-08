@@ -25,8 +25,10 @@ from conceptflowai.workflows.control import (
     BRANCH_TYPES,
     CONDITIONAL_NODE,
     CONTROL_TYPES,
+    JOIN_NODE,
     MERGE_NODE,
     analyze_control,
+    dag_execution,
 )
 from conceptflowai.workflows.documents import (
     InstalledImplementation,
@@ -272,6 +274,8 @@ class ExecutionKernel:
         inputs: JsonObject,
         node_outputs: Mapping[str, JsonObject],
         run_id: UUID,
+        *,
+        join_results: list[JsonObject] | None = None,
     ) -> JsonObject:
         order = self._order(definition)
         if node_id not in order:
@@ -310,6 +314,10 @@ class ExecutionKernel:
             return {"selected_port": port}
         manifest = self._manifests[node["type"], node["type_version"]]
         input_schema, output_schema = effective_node_schemas(node, manifest)
+        if node["type"] == JOIN_NODE:
+            return self._object(
+                {"value": {"results": join_results}}, "NODE_INPUT_INVALID", output_schema
+            )
         if node["type"] == MERGE_NODE:
             selected = node_outputs.get(node["config"]["branch_node_id"], {}).get("selected_port")
             if not isinstance(selected, str) or selected + "_value" not in node["inputs"]:
@@ -372,13 +380,14 @@ class ExecutionKernel:
         run_id: UUID,
     ) -> JsonObject:
         checked = self.validate_inputs(definition, inputs)
-        path: set[str] = set()
-        current: str | None = definition["entry_node_id"]
-        while current is not None:
-            if current not in node_outputs:
-                raise KernelError("BINDING_UNRESOLVED")
-            path.add(current)
-            current = next_node(definition, current, node_outputs[current])
+        path = set(node_outputs) if dag_execution(definition) else set()
+        if not dag_execution(definition):
+            current: str | None = definition["entry_node_id"]
+            while current is not None:
+                if current not in node_outputs:
+                    raise KernelError("BINDING_UNRESOLVED")
+                path.add(current)
+                current = next_node(definition, current, node_outputs[current])
         resolved = {
             name: self._binding(binding, checked, node_outputs, path, run_id)
             for name, binding in definition["outputs"].items()

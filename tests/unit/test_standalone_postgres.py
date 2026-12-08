@@ -196,7 +196,7 @@ def test_native_server_uses_only_private_scram_unix_sockets(native: NativeFixtur
             password="wrong generated password",
             connect_timeout=1,
         )
-    assert schema_revision(server) == "0023_run_resume"
+    assert schema_revision(server) == "0024_dag_worker_gate"
 
 
 def test_native_existing_tenancy_and_rls_work_without_relaxing_database_roles(
@@ -258,7 +258,7 @@ def test_existing_schema_never_upgrades_implicitly(native: NativeFixture) -> Non
         assert schema_revision(native.server) == "0018_json_triggers"
     finally:
         with native.server.connect() as connection:
-            connection.execute("UPDATE alembic_version SET version_num='0023_run_resume'")
+            connection.execute("UPDATE alembic_version SET version_num='0024_dag_worker_gate'")
 
 
 def test_existing_privileged_worker_is_rejected_and_not_silently_repaired(

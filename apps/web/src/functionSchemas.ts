@@ -468,15 +468,16 @@ export const jsonNode = (type: string): boolean =>
 export const conditionalNodeType = "logic.if";
 export const matchNodeType = "logic.match";
 export const mergeNodeType = "logic.merge";
+export const joinNodeType = "logic.join";
 export const fieldMappingNodeType = "data.map_fields";
 export const branchNode = (type: string) =>
   type === conditionalNodeType || type === matchNodeType;
 export const controlNode = (type: string) =>
-  branchNode(type) || type === mergeNodeType;
+  branchNode(type) || type === mergeNodeType || type === joinNodeType;
 export const jsonWorkflowNode = (type: string) =>
   jsonNode(type) || controlNode(type);
 export const valueNode = (type: string) =>
-  jsonNode(type) || type === mergeNodeType;
+  jsonNode(type) || type === mergeNodeType || type === joinNodeType;
 
 export function functionWorkflow(
   definition: { nodes: { type: string }[] } | undefined,

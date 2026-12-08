@@ -5,7 +5,7 @@ const header = '// Generated from workflow.schema.json. Run pnpm generate:contra
 
 // This emitter supports exactly the small interchange schema dialect in this
 // package. Unsupported keywords fail generation rather than degrading to any.
-const allowed = new Set(['$schema', '$id', '$defs', '$ref', 'title', 'description', 'type', 'properties', 'required', 'additionalProperties', 'items', 'oneOf', 'enum', 'const', 'pattern', 'minLength', 'maxLength', 'minimum', 'maximum', 'minItems', 'maxItems', 'minProperties', 'maxProperties', 'propertyNames', 'uniqueItems', 'dependentRequired']);
+const allowed = new Set(['$schema', '$id', '$defs', '$ref', 'title', 'description', 'type', 'properties', 'required', 'additionalProperties', 'items', 'oneOf', 'enum', 'const', 'pattern', 'minLength', 'maxLength', 'minimum', 'maximum', 'minItems', 'maxItems', 'minProperties', 'maxProperties', 'propertyNames', 'uniqueItems', 'dependentRequired', 'if', 'else']);
 function typeOf(node) {
   for (const key of Object.keys(node)) {
     if (!allowed.has(key)) throw new Error(`Unsupported schema keyword: ${key}`);

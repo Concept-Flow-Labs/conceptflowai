@@ -547,6 +547,66 @@
       "implementation_digest_source": "server_registry"
     },
     {
+      "type": "logic.join",
+      "type_version": "1.0.0",
+      "label": "Join",
+      "status": "implemented",
+      "enabled_for_execution": true,
+      "implementation_digest": null,
+      "execution_class": "control",
+      "side_effect_class": "none",
+      "deterministic": true,
+      "input_schema": {
+        "type": "object",
+        "required": [],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["value"],
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "object",
+            "required": ["results"],
+            "additionalProperties": false,
+            "properties": {
+              "results": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 99,
+                "items": {
+                  "type": "object",
+                  "required": ["node_id", "state"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "node_id": {"type": "string"},
+                    "state": {"type": "string", "enum": ["SUCCEEDED", "FAILED", "SKIPPED"]},
+                    "output_json": {"type": "string"},
+                    "error_code": {"type": "string"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "config_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["trigger_rule"],
+        "properties": {
+          "trigger_rule": {"enum": ["all_success", "all_terminal"]}
+        }
+      },
+      "control_ports": ["success"],
+      "required_capabilities": [],
+      "retry_class": "safe_compute",
+      "default_timeout_seconds": 30,
+      "test_behavior": "pure_only",
+      "implementation_digest_source": "server_registry"
+    },
+    {
       "type": "python.function",
       "type_version": "1.0.0",
       "label": "Python function",

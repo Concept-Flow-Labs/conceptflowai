@@ -27,6 +27,7 @@ from conceptflowai.scheduling.recurrence import Recurrence, due_decision, next_o
 from conceptflowai.scheduling.repository import verify_scheduler_worker_role
 from conceptflowai.tenancy.models import Membership, User
 from conceptflowai.triggers.models import JsonTrigger, JsonTriggerCommand
+from conceptflowai.workflows.control import CONTROL_TYPES, dag_execution
 from conceptflowai.workflows.documents import WorkflowDocumentError, _bounded, canonical_hash
 from conceptflowai.workflows.lifecycle import WorkflowArchivedError, require_active_workflow
 from conceptflowai.workflows.models import Workflow, WorkflowRevision
@@ -191,9 +192,11 @@ def _revision_record(row: WorkflowRevision) -> RevisionRecord:
 
 def _check_revision(row: WorkflowRevision, kernel: ExecutionKernel) -> None:
     nodes = row.definition.get("nodes", [])
+    supported = (
+        JSON_NODE_TYPES | CONTROL_TYPES if dag_execution(row.definition) else JSON_NODE_TYPES
+    )
     if not nodes or any(
-        node.get("type") not in JSON_NODE_TYPES or node.get("type_version") != "1.0.0"
-        for node in nodes
+        node.get("type") not in supported or node.get("type_version") != "1.0.0" for node in nodes
     ):
         raise JsonTriggerError(
             "JSON_TRIGGER_PROFILE_UNSUPPORTED", "Use a published JSON function workflow."

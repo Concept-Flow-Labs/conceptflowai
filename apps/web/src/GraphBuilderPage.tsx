@@ -64,6 +64,7 @@ import {
   matchCases,
   matchNodeType,
   mergeNodeType,
+  joinNodeType,
   jsonWorkflowNode,
   previousJsonStep,
   diffGraph,
@@ -152,6 +153,11 @@ const palette: Record<
     detail: "Continue with the selected route’s output",
     icon: "MERGE",
   },
+  [joinNodeType]: {
+    name: "Join",
+    detail: "Wait for parallel paths and collect their results",
+    icon: "JOIN",
+  },
   "connector.operation": {
     name: "Connection Node",
     detail: "Choose a connector and operation",
@@ -171,6 +177,7 @@ const canvasStepTypes = [
   conditionalNodeType,
   matchNodeType,
   mergeNodeType,
+  joinNodeType,
 ] as const;
 type CanvasStepType = (typeof canvasStepTypes)[number];
 const adapterRequirements =
@@ -587,6 +594,30 @@ function GraphBuilder({
               disabled={graphLocked}
               onSave={commit}
             />
+          ) : node.data.type === joinNodeType ? (
+            <label>
+              Run when
+              <select
+                className="nodrag"
+                disabled={graphLocked}
+                value={String(
+                  editing.value.nodes.find((item) => item.id === node.id)
+                    ?.config.trigger_rule,
+                )}
+                onChange={(event) =>
+                  commit([
+                    {
+                      op: "update_node_config",
+                      node_id: node.id,
+                      changes: { trigger_rule: event.target.value },
+                    },
+                  ])
+                }
+              >
+                <option value="all_success">All upstream steps succeed</option>
+                <option value="all_terminal">All upstream steps finish</option>
+              </select>
+            </label>
           ) : node.data.type === "python.function" ? (
             <FunctionGeneration
               key={`${node.id}:${resetVersion}`}
@@ -906,6 +937,8 @@ function GraphBuilder({
       !editing?.value.nodes.some((node) => branchNode(node.type))
     )
       return false;
+    if (type === joinNodeType && (editing?.value.nodes.length ?? 0) < 2)
+      return false;
     if (
       controlNode(type) ||
       type === "ai.analyze" ||
@@ -1196,6 +1229,7 @@ function GraphBuilder({
               !codeEditing &&
               !activeAction &&
               editing.value.ui?.guided_builder === true &&
+              editing.value.policy.execution_profile !== "dag.v1" &&
               !editing.value.nodes.some((node) => controlNode(node.type)) && (
                 <Link
                   className="button button-secondary"
@@ -1532,6 +1566,64 @@ function GraphBuilder({
             )}
             <div className="graph-connection-controls">
               <h3>Connect steps</h3>
+              {editing.value.policy.execution_profile === "dag.v1" ? (
+                <div className="settings-row">
+                  {(
+                    [
+                      ["max_parallel_steps", "Parallel steps per run", 8],
+                      ["max_attempts", "Attempts for safe steps", 3],
+                    ] as const
+                  ).map(([field, label, maximum]) => (
+                    <label key={field}>
+                      {label}
+                      <select
+                        disabled={graphLocked}
+                        value={editing.value.policy[field]}
+                        onChange={(event) =>
+                          commit([
+                            {
+                              op: "set_policy",
+                              policy: {
+                                ...editing.value.policy,
+                                [field]: Number(event.target.value),
+                              },
+                            },
+                          ])
+                        }
+                      >
+                        {Array.from(
+                          { length: maximum },
+                          (_, index) => index + 1,
+                        ).map((count) => (
+                          <option key={count} value={count}>
+                            {count}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="button button-small button-secondary"
+                  disabled={graphLocked}
+                  onClick={() =>
+                    commit([
+                      {
+                        op: "set_policy",
+                        policy: {
+                          ...editing.value.policy,
+                          execution_profile: "dag.v1",
+                          max_parallel_steps: 4,
+                        },
+                      },
+                    ])
+                  }
+                >
+                  Enable parallel paths
+                </button>
+              )}
               <div className="graph-connect-row">
                 <div>
                   <label htmlFor="connect-source">From step</label>
@@ -1635,8 +1727,9 @@ function GraphBuilder({
                 </ul>
               )}
               <p className="field-help">
-                Connect every branch route. To continue after the routes rejoin,
-                connect their ends to a Merge Node.
+                Connect the same output to several steps to start parallel
+                paths. A Join waits for their ends. Use a Merge Node for
+                exclusive routes.
               </p>
             </div>
           </section>
@@ -1787,7 +1880,8 @@ function GraphBuilder({
                   disabled={
                     graphLocked ||
                     editing.value.entry_node_id === selected.id ||
-                    selected.type === mergeNodeType
+                    selected.type === mergeNodeType ||
+                    selected.type === joinNodeType
                   }
                   onClick={() =>
                     act(() =>

@@ -7,17 +7,17 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import Engine, and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session, load_only
+from sqlalchemy.orm import Session, aliased, load_only
 
 from conceptflowai.artifacts.models import Artifact
 from conceptflowai.db import RuntimeRoleError, transaction, verify_runtime_role
 from conceptflowai.operations.lifecycle import workspace_active
-from conceptflowai.runtime.kernel import KernelError, next_node
+from conceptflowai.runtime.kernel import ExecutionKernel, KernelError, next_node
 from conceptflowai.runtime.models import (
     ArtifactReference,
     Run,
@@ -28,16 +28,17 @@ from conceptflowai.runtime.models import (
     StepAttempt,
 )
 from conceptflowai.tenancy.models import Membership, User, Workspace
+from conceptflowai.workflows.control import BRANCH_TYPES, JOIN_NODE, MERGE_NODE, dag_execution
+from conceptflowai.workflows.documents import canonical_json
 from conceptflowai.workflows.lifecycle import require_active_workflow
 from conceptflowai.workflows.models import Workflow, WorkflowDraft, WorkflowRevision
 from conceptflowai.workflows.repository import RevisionRecord, WorkflowConflictError, _revision
-
-if TYPE_CHECKING:
-    from conceptflowai.runtime.kernel import ExecutionKernel
+from conceptflowai.workflows.validation import node_manifests
 
 JsonObject = dict[str, Any]
 ACTIVE = {"QUEUED", "RUNNING", "CANCEL_REQUESTED"}
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"}
+SETTLED_DAG_STEPS = {"SUCCEEDED", "FAILED", "SKIPPED"}
 START_ROLES = {"owner", "admin", "builder", "operator"}
 _CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 
@@ -185,6 +186,7 @@ class Claim:
     attempt_id: UUID
     lease_token: UUID = field(repr=False)
     prior_outputs: dict[str, JsonObject] = field(repr=False)
+    join_results: list[JsonObject] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -459,6 +461,8 @@ def admit_prepared_run(
 def _resume_checkpoint(session: Session, source: Run) -> ResumeCheckpoint:
     if source.error_code == "CONNECTOR_OUTCOME_UNKNOWN":
         raise KernelError("RUN_RESUME_WRITE_REQUIRES_REVIEW")
+    if dag_execution(source.definition):
+        raise KernelError("RUN_RESUME_CHECKPOINT_UNAVAILABLE")
     steps = {
         step.node_id: step
         for step in session.scalars(select(RunStep).where(RunStep.run_id == source.id))
@@ -810,9 +814,9 @@ class RunRepository:
                 return _run(row)
             now = _now(session)
             running = session.scalar(
-                select(RunStep.id).where(
-                    RunStep.run_id == row.id, RunStep.state.in_({"RUNNING", "WAITING_APPROVAL"})
-                )
+                select(RunStep.id)
+                .where(RunStep.run_id == row.id, RunStep.state.in_({"RUNNING", "WAITING_APPROVAL"}))
+                .limit(1)
             )
             for step in session.scalars(
                 select(RunStep).where(
@@ -993,8 +997,38 @@ def _release_capacity(session: Session, run: Run) -> None:
     capacity.active_runs -= 1
 
 
+def _succeed_run(session: Session, run: Run, now: datetime) -> None:
+    run.state = "SUCCEEDED"
+    run.state_version += 1
+    run.finished_at = now
+    _release_capacity(session, run)
+    session.execute(delete(ArtifactReference).where(ArtifactReference.run_id == run.id))
+    _event(session, run, "run.succeeded")
+
+
 def _retry_delay(attempts: int) -> timedelta:
     return timedelta(seconds=min(60, 2 ** max(0, attempts - 1)) + random.uniform(0, 1))
+
+
+def _dependency_state(parent: RunStep, source_type: str, port: str) -> str:
+    if (
+        parent.state == "SUCCEEDED"
+        and source_type in BRANCH_TYPES
+        and (parent.output or {}).get("selected_port") != port
+    ):
+        return "SKIPPED"
+    return parent.state
+
+
+def _attempt_limit(run: Run, node: JsonObject) -> int:
+    if dag_execution(run.definition):
+        manifest = node_manifests().get((node["type"], node["type_version"]), {})
+        # Trigger admission pins the run-wide attempt column to one. The DAG
+        # policy permits extra attempts only for replay-safe steps.
+        if manifest.get("retry_class") == "safe_compute":
+            return int(run.definition["policy"]["max_attempts"])
+        return 1
+    return run.max_attempts
 
 
 class RuntimeJobs:
@@ -1006,6 +1040,7 @@ class RuntimeJobs:
     def _transaction(self) -> Iterator[Session]:
         verify_runtime_worker_role(self.engine)
         with transaction(self.engine) as session:
+            session.execute(text("SET LOCAL app.runtime_execution_profile = 'dag.v1'"))
             yield session
 
     @staticmethod
@@ -1055,6 +1090,14 @@ class RuntimeJobs:
         if not 1 <= lease_seconds <= 600 or not worker_id or len(worker_id) > 100:
             raise ValueError("Use bounded worker identity and lease")
         with self._transaction() as session:
+            active = aliased(RunStep)
+            running_count = (
+                select(func.count())
+                .where(active.run_id == Run.id, active.state == "RUNNING")
+                .correlate(Run)
+                .scalar_subquery()
+            )
+            checked_runs: set[UUID] = set()
             for _ in range(100):
                 now = _now(session)
                 run = session.scalar(
@@ -1064,6 +1107,8 @@ class RuntimeJobs:
                         Run.state.in_({"QUEUED", "RUNNING"}),
                         RunStep.state == "READY",
                         RunStep.available_at <= now,
+                        running_count < Run.definition["policy"]["max_parallel_steps"].as_integer(),
+                        Run.id.not_in(checked_runs),
                     )
                     .order_by(Run.created_at, Run.id)
                     .with_for_update(of=Run, skip_locked=True)
@@ -1071,6 +1116,12 @@ class RuntimeJobs:
                 )
                 if run is None:
                     return None
+                # The candidate query can observe an older step snapshot while
+                # acquiring the run lock. Recheck capacity under that lock.
+                active_count = session.scalar(select(running_count).where(Run.id == run.id))
+                if (active_count or 0) >= run.definition["policy"]["max_parallel_steps"]:
+                    checked_runs.add(run.id)
+                    continue
                 if run.expires_at <= now:
                     _terminate(session, run, "EXPIRED", "RUN_EXPIRED", now)
                     continue
@@ -1104,7 +1155,7 @@ class RuntimeJobs:
                     except (ConnectorError, KernelError) as error:
                         _terminate(session, run, "FAILED", error.code, now)
                         continue
-                if step.attempts >= run.max_attempts:
+                if step.attempts >= _attempt_limit(run, node):
                     _terminate(session, run, "FAILED", "WORKER_ATTEMPTS_EXCEEDED", now)
                     continue
                 token = uuid4()
@@ -1149,7 +1200,12 @@ class RuntimeJobs:
                     if row.output is not None
                 }
                 session.flush()
-                return Claim(_run(run), _step(step), attempt.id, token, prior)
+                join_results = (
+                    self._join_results(session, run, step.node_id)
+                    if node["type"] == JOIN_NODE
+                    else None
+                )
+                return Claim(_run(run), _step(step), attempt.id, token, prior, join_results)
             return None
 
     def mark_started(self, step_id: UUID, lease_token: UUID, input_digest: str) -> bool:
@@ -1198,7 +1254,8 @@ class RuntimeJobs:
             if fenced is None:
                 return False
             run, step, now = fenced
-            successor_id = next_node(run.definition, step.node_id, output)
+            dag = dag_execution(run.definition)
+            successor_id = None if dag else next_node(run.definition, step.node_id, output)
             successor = None
             if successor_id is not None:
                 successor = session.scalar(
@@ -1206,7 +1263,7 @@ class RuntimeJobs:
                 )
                 if successor is None or successor.state != "PENDING":
                     raise RuntimeConflictError
-            if successor is None and run_outputs is None:
+            if not dag and successor is None and run_outputs is None:
                 raise ValueError("Final completion requires resolved workflow outputs")
             attempt = _attempt_row(session, step)
             if attempt.input_digest is None:
@@ -1228,6 +1285,9 @@ class RuntimeJobs:
             _consume_scheduled_input(session, run, step, attempt, now)
             run.state_version += 1
             _event(session, run, "step.succeeded", step)
+            if dag:
+                self._advance_dag(session, run, now)
+                return True
             edges = run.definition["edges"]
             bypassed = [
                 edge["to"]
@@ -1261,13 +1321,8 @@ class RuntimeJobs:
                 _wake(session, run, successor)
                 _event(session, run, "step.ready", successor)
             else:
-                run.state = "SUCCEEDED"
-                run.state_version += 1
                 run.outputs = copy.deepcopy(run_outputs)
-                run.finished_at = now
-                _release_capacity(session, run)
-                session.execute(delete(ArtifactReference).where(ArtifactReference.run_id == run.id))
-                _event(session, run, "run.succeeded")
+                _succeed_run(session, run, now)
             session.flush()
             return True
 
@@ -1296,9 +1351,10 @@ class RuntimeJobs:
             if fenced is None:
                 return False
             run, step, now = fenced
+            node = next(node for node in run.definition["nodes"] if node["id"] == step.node_id)
             step.error_details = copy.deepcopy(error_details)
             _attempt_row(session, step).error_details = copy.deepcopy(error_details)
-            if not retryable or step.attempts >= run.max_attempts:
+            if not retryable or step.attempts >= _attempt_limit(run, node):
                 invalid_source = (
                     not retryable
                     and code.startswith(("CSV_", "XLSX_"))
@@ -1310,14 +1366,30 @@ class RuntimeJobs:
                         "XLSX_MEMORY_LIMIT_EXCEEDED",
                     }
                 )
-                _terminate(
-                    session,
-                    run,
-                    "FAILED",
-                    code,
-                    now,
-                    invalid_source_node=step.node_id if invalid_source else None,
-                )
+                if (
+                    dag_execution(run.definition)
+                    and node["type"] != "connector.operation"
+                    and code
+                    not in {
+                        "INTERNAL_ERROR",
+                        "NODE_IMPLEMENTATION_CHANGED",
+                        "NODE_IMPLEMENTATION_UNAVAILABLE",
+                        "NODE_PROFILE_UNSUPPORTED",
+                        "WORKFLOW_NODE_RETIRED",
+                        "WORKFLOW_SNAPSHOT_INVALID",
+                        "WORKFLOW_SNAPSHOT_MISMATCH",
+                    }
+                ):
+                    self._fail_dag_step(session, run, step, code, now)
+                else:
+                    _terminate(
+                        session,
+                        run,
+                        "FAILED",
+                        code,
+                        now,
+                        invalid_source_node=step.node_id if invalid_source else None,
+                    )
             else:
                 self._release_retry(session, run, step, code, now)
             return True
@@ -1334,6 +1406,111 @@ class RuntimeJobs:
         _clear_lease(step)
         run.state_version += 1
         _event(session, run, "step.retry_wait", step)
+
+    @staticmethod
+    def _join_results(session: Session, run: Run, node_id: str) -> list[JsonObject]:
+        edges = [edge for edge in run.definition["edges"] if edge["to"] == node_id]
+        nodes = {node["id"]: node for node in run.definition["nodes"]}
+        rows = {
+            step.node_id: step
+            for step in session.scalars(
+                select(RunStep).where(
+                    RunStep.run_id == run.id, RunStep.node_id.in_([edge["from"] for edge in edges])
+                )
+            )
+        }
+        results = []
+        for edge in edges:
+            parent_id = edge["from"]
+            parent = rows[parent_id]
+            state = _dependency_state(parent, nodes[parent_id]["type"], edge["port"])
+            result = {"node_id": parent_id, "state": state}
+            if state == "SUCCEEDED" and parent.output is not None:
+                result["output_json"] = canonical_json(parent.output).decode()
+            if parent.error_code is not None:
+                result["error_code"] = parent.error_code
+            results.append(result)
+        return results
+
+    def _fail_dag_step(
+        self, session: Session, run: Run, step: RunStep, code: str, now: datetime
+    ) -> None:
+        attempt = _attempt_row(session, step)
+        attempt.state = step.state = "FAILED"
+        attempt.error_code = step.error_code = code
+        attempt.finished_at = step.finished_at = now
+        _clear_lease(step)
+        run.state_version += 1
+        _event(session, run, "step.failed", step)
+        self._advance_dag(session, run, now)
+
+    def _advance_dag(self, session: Session, run: Run, now: datetime) -> None:
+        """Settle and release dependencies in topological order under the run lock."""
+        steps = {
+            step.node_id: step
+            for step in session.scalars(
+                select(RunStep).where(RunStep.run_id == run.id).order_by(RunStep.ordinal)
+            )
+        }
+        nodes = {node["id"]: node for node in run.definition["nodes"]}
+        incoming: dict[str, list[JsonObject]] = {node_id: [] for node_id in steps}
+        for edge in run.definition["edges"]:
+            incoming[edge["to"]].append(edge)
+        for node_id, step in steps.items():
+            if step.state != "PENDING":
+                continue
+            edges = incoming[node_id]
+            parents = [steps[edge["from"]] for edge in edges]
+            if not all(parent.state in SETTLED_DAG_STEPS for parent in parents):
+                continue
+            successful = 0
+            failed = False
+            for parent, edge in zip(parents, edges, strict=True):
+                state = _dependency_state(parent, nodes[parent.node_id]["type"], edge["port"])
+                if state == "SUCCEEDED":
+                    successful += 1
+                elif state == "FAILED" or parent.error_code == "UPSTREAM_FAILED":
+                    failed = True
+            node = nodes[node_id]
+            if node["type"] == JOIN_NODE and node["config"]["trigger_rule"] == "all_terminal":
+                ready = bool(successful or failed)
+            elif node["type"] == MERGE_NODE:
+                ready = successful == 1
+            else:
+                ready = successful == len(parents)
+            if ready:
+                step.state = "READY"
+                step.available_at = now
+                _wake(session, run, step)
+                _event(session, run, "step.ready", step)
+            else:
+                step.state = "SKIPPED"
+                step.finished_at = now
+                step.error_code = "UPSTREAM_FAILED" if failed else None
+                _event(session, run, "step.skipped", step)
+        if any(step.state not in SETTLED_DAG_STEPS for step in steps.values()):
+            return
+        failed_step = next((step for step in steps.values() if step.state == "FAILED"), None)
+        try:
+            kernel = self.kernel or ExecutionKernel()
+            outputs = {
+                step.node_id: step.output
+                for step in steps.values()
+                if step.state == "SUCCEEDED" and step.output is not None
+            }
+            resolved_outputs = kernel.resolve_outputs(
+                run.definition, run.inputs, outputs, run.binding_run_id or run.id
+            )
+            _bounded_output(resolved_outputs)
+            run.outputs = resolved_outputs
+        except (KernelError, ValueError) as error:
+            code = error.code if isinstance(error, KernelError) else "WORKFLOW_OUTPUT_INVALID"
+            _terminate(session, run, "FAILED", failed_step.error_code if failed_step else code, now)
+            return
+        if failed_step is not None:
+            _terminate(session, run, "FAILED", failed_step.error_code, now)
+        else:
+            _succeed_run(session, run, now)
 
     def reconcile(self, limit: int = 100) -> int:
         if not 1 <= limit <= 1000:
@@ -1361,31 +1538,42 @@ class RuntimeJobs:
                     _terminate(session, run, "FAILED", denied, now)
                     changed += 1
                     continue
-                active_step = session.scalar(
-                    select(RunStep).where(RunStep.run_id == run.id, RunStep.state == "RUNNING")
+                active_steps = list(
+                    session.scalars(
+                        select(RunStep)
+                        .where(RunStep.run_id == run.id, RunStep.state == "RUNNING")
+                        .order_by(RunStep.ordinal)
+                    )
                 )
+                expired_steps = [
+                    step
+                    for step in active_steps
+                    if step.lease_expires_at is None or step.lease_expires_at <= now
+                ]
                 if run.state == "CANCEL_REQUESTED":
-                    if (
-                        active_step is None
-                        or active_step.lease_expires_at is None
-                        or active_step.lease_expires_at <= now
-                    ):
+                    if len(expired_steps) == len(active_steps):
                         _terminate(session, run, "CANCELLED", None, now)
                         changed += 1
                     continue
-                if active_step is not None:
-                    if (
-                        active_step.lease_expires_at is not None
-                        and active_step.lease_expires_at > now
-                    ):
-                        continue
-                    if active_step.attempts >= run.max_attempts:
-                        _terminate(session, run, "FAILED", "WORKER_ATTEMPTS_EXCEEDED", now)
+                dag = dag_execution(run.definition)
+                nodes = {node["id"]: node for node in run.definition["nodes"]}
+                for active_step in expired_steps:
+                    node = nodes[active_step.node_id]
+                    if active_step.attempts >= _attempt_limit(run, node):
+                        if dag and node["type"] != "connector.operation":
+                            self._fail_dag_step(
+                                session, run, active_step, "WORKER_ATTEMPTS_EXCEEDED", now
+                            )
+                        else:
+                            _terminate(session, run, "FAILED", "WORKER_ATTEMPTS_EXCEEDED", now)
                     else:
                         self._release_retry(session, run, active_step, "WORKER_LEASE_EXPIRED", now)
                     changed += 1
+                    if run.state in TERMINAL:
+                        break
+                if run.state in TERMINAL or (active_steps and not dag):
                     continue
-                ready = session.scalar(
+                ready_steps = session.scalars(
                     select(RunStep)
                     .where(
                         RunStep.run_id == run.id,
@@ -1393,9 +1581,9 @@ class RuntimeJobs:
                         RunStep.available_at <= now,
                     )
                     .order_by(RunStep.ordinal)
-                    .limit(1)
+                    .limit(100 if dag else 1)
                 )
-                if ready is not None:
+                for ready in ready_steps:
                     pending = session.scalar(
                         select(RuntimeOutbox.id)
                         .where(

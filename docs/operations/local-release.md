@@ -21,7 +21,7 @@ republish workflows whose installed implementation has changed, then review
 any schedules or webhooks that point to an older revision.
 
 The profile uses bundled PostgreSQL 18.6 (dependency
-`embedded-postgres==18.6.3`), the unchanged schema/role/RLS contracts, private
+`embedded-postgres==18.6.3`), scoped database roles and row security, private
 local versioned objects, a local owner sign-in flow and SQL-polling workers.
 Docker, Redis, Keycloak, S3 and Node are not runtime prerequisites for this profile.
 Node/pnpm are needed only when building the browser assets from a checkout.
@@ -57,6 +57,7 @@ conceptflowai status
 conceptflowai login                 # show this installation's username and password
 conceptflowai config                # print the private configuration file path
 conceptflowai stop                  # stop this owned installation from another terminal
+conceptflowai upgrade              # apply bundled migrations to the stopped installation
 conceptflowai doctor
 conceptflowai start --port 8080 --no-browser
 conceptflowai start --home "$HOME/my-workflows" --port 0 --no-browser
@@ -69,6 +70,11 @@ environment and reinstall the application:
 ```sh
 python -m pip install --force-reinstall --no-deps /path/to/conceptflowai-0.1.0-py3-none-any.whl
 ```
+
+For a schema upgrade, stop the installation and back up its home directory
+before running `conceptflowai upgrade`. The command locks the installation,
+uses its private database owner, and runs the bundled migrations before normal
+startup. Use the same `--home` on all commands for a custom installation.
 
 The explicit `conceptflowai standalone` command remains an equivalent launch
 alias. Use the same `--home` with every command for a custom installation.

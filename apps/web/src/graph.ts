@@ -14,6 +14,7 @@ import {
   conditionalNodeType,
   controlNode,
   jsonWorkflowNode,
+  joinNodeType,
   mergeNodeType,
   valueNode,
   type JsonSchema,
@@ -45,6 +46,7 @@ export const AUTHORABLE_NODE_TYPES = [
   "logic.if",
   "logic.match",
   "logic.merge",
+  joinNodeType,
 ] as const;
 export {
   branchNode,
@@ -53,6 +55,7 @@ export {
   fieldMappingNodeType,
   jsonNode,
   jsonWorkflowNode,
+  joinNodeType,
   matchNodeType,
   mergeNodeType,
   valueNode,
@@ -100,6 +103,9 @@ export function branchRoutes(
 export function valueSchema(node: WorkflowNode): unknown {
   if (node.type === fieldMappingNodeType)
     return fieldMappingSchema(node.config);
+  if (node.type === joinNodeType)
+    return manifests.nodes.find((entry) => entry.type === joinNodeType)
+      ?.output_schema.properties.value;
   return node.type === mergeNodeType
     ? node.config.value_schema
     : node.config.output_schema;
@@ -378,20 +384,22 @@ function checkConnection(
   )
     fail("EDGE_EXISTS", "These steps are already connected.");
   if (
+    (branchNode(sourceNode.type) ||
+      definition.policy.execution_profile !== "dag.v1") &&
     definition.edges.some((edge) => edge.from === source && edge.port === port)
   )
     fail(
       "MULTIPLE_OUTPUTS",
-      "Disconnect the step's existing outgoing connection first.",
+      branchNode(sourceNode.type)
+        ? "Disconnect the route's existing connection first."
+        : "Enable parallel paths or disconnect the step's existing connection.",
     );
   if (
     targetNode.type !== mergeNodeType &&
+    targetNode.type !== joinNodeType &&
     definition.edges.some((edge) => edge.to === target)
   )
-    fail(
-      "MULTIPLE_INPUTS",
-      "Disconnect the step's existing incoming connection first.",
-    );
+    fail("MULTIPLE_INPUTS", "Connect parallel paths through a Join.");
 }
 
 function validateMetadata(name?: string | null, description?: string | null) {
@@ -452,6 +460,7 @@ export function createNode(type: InstalledNodeType, id: string): WorkflowNode {
     "logic.if": {},
     "logic.match": {},
     "logic.merge": {},
+    [joinNodeType]: { trigger_rule: "all_success" },
     [fieldMappingNodeType]: {
       input_schema: structuredClone(emptyObjectSchema),
     },
@@ -518,20 +527,26 @@ export function nodePorts(value: WorkflowNode): {
         kind: "control",
       })),
     };
-  if (value.type === mergeNodeType)
+  if (value.type === mergeNodeType || value.type === joinNodeType) {
+    const schema = valueSchema(value);
     return {
-      inputs: [{ id: "control", name: "Branch ends", kind: "control" }],
+      inputs: [
+        {
+          id: "control",
+          name: value.type === joinNodeType ? "Upstream steps" : "Branch ends",
+          kind: "control",
+        },
+      ],
       outputs: [
         {
           id: "value",
           name: "value",
           kind: "json",
-          schema: schemaValid(value.config.value_schema)
-            ? value.config.value_schema
-            : undefined,
+          schema: schemaValid(schema) ? schema : undefined,
         },
       ],
     };
+  }
   if (jsonNode(value.type)) {
     const output = valueSchema(value);
     return {
@@ -876,7 +891,14 @@ export function applyGraphOperation(
     case "set_policy": {
       const value = op.policy;
       if (
-        value.max_parallel_steps !== 1 ||
+        typeof value.max_parallel_steps !== "number" ||
+        !Number.isInteger(value.max_parallel_steps) ||
+        value.max_parallel_steps < 1 ||
+        value.max_parallel_steps > 8 ||
+        (value.execution_profile !== "dag.v1" &&
+          value.max_parallel_steps !== 1) ||
+        (Object.hasOwn(value, "execution_profile") &&
+          value.execution_profile !== "dag.v1") ||
         typeof value.max_ai_tokens !== "number" ||
         !Number.isInteger(value.max_ai_tokens) ||
         value.max_ai_tokens < 0 ||
@@ -893,7 +915,8 @@ export function applyGraphOperation(
         !Number.isInteger(value.max_attempts) ||
         value.max_attempts < 1 ||
         value.max_attempts > 3 ||
-        Object.keys(value).length !== 5
+        Object.keys(value).length !==
+          (value.execution_profile === "dag.v1" ? 6 : 5)
       )
         fail("INVALID_POLICY", "Use the supported execution limits.");
       result.policy = value as unknown as WorkflowDefinition["policy"];
@@ -1018,6 +1041,8 @@ export function diffGraph(
           });
     }
   }
+  if (!equal(original.policy, current.policy))
+    operations.push({ op: "set_policy", policy: current.policy });
   for (const edge of current.edges)
     if (!retainedEdges.has(edgeKey(edge)))
       operations.push({
@@ -1039,8 +1064,6 @@ export function diffGraph(
   }
   if (!equal(original.input_schema, current.input_schema))
     operations.push({ op: "set_input_schema", schema: current.input_schema });
-  if (!equal(original.policy, current.policy))
-    operations.push({ op: "set_policy", policy: current.policy });
   if (!equal(original.outputs, current.outputs))
     operations.push({ op: "set_outputs", outputs: current.outputs });
   if (original.entry_node_id !== current.entry_node_id) {
@@ -1068,7 +1091,10 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
         message:
           "Use Actions, AI Nodes, connectors and Conditional Nodes in a JSON workflow.",
       });
-    if (definition.policy.max_attempts !== 1)
+    if (
+      definition.policy.execution_profile !== "dag.v1" &&
+      definition.policy.max_attempts !== 1
+    )
       issues.push({
         code: "PYTHON_RETRY_UNSUPPORTED",
         message:
@@ -1218,6 +1244,7 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
         });
     for (const binding of Object.values(item.inputs)) check(binding, item.id);
     const outgoing = definition.edges.filter((edge) => edge.from === item.id);
+    const incoming = definition.edges.filter((edge) => edge.to === item.id);
     if (branchNode(item.type)) {
       if (
         item.type === conditionalNodeType
@@ -1257,13 +1284,28 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
         });
     }
     if (
-      (!branchNode(item.type) && outgoing.length > 1) ||
+      (definition.policy.execution_profile !== "dag.v1" &&
+        !branchNode(item.type) &&
+        outgoing.length > 1) ||
       (item.type !== mergeNodeType &&
-        definition.edges.filter((edge) => edge.to === item.id).length > 1)
+        item.type !== joinNodeType &&
+        incoming.length > 1)
     )
       issues.push({
         code: "NONLINEAR_GRAPH",
-        message: "Use branches to split routes and a Merge Node to join them.",
+        message: "Enable parallel paths and connect their ends to a Join.",
+        nodeId: item.id,
+      });
+    if (
+      item.type === joinNodeType &&
+      (definition.policy.execution_profile !== "dag.v1" ||
+        incoming.length < 2 ||
+        new Set(incoming.map((edge) => edge.from)).size !== incoming.length)
+    )
+      issues.push({
+        code: "INVALID_JOIN",
+        message:
+          "Enable parallel paths and connect at least two distinct upstream steps.",
         nodeId: item.id,
       });
   }
@@ -1290,7 +1332,7 @@ export function orderedNodes(definition: WorkflowDefinition): WorkflowNode[] {
     const current = definition.nodes.find((item) => item.id === id);
     if (!current || visited.has(current.id)) return;
     if (
-      current.type === mergeNodeType &&
+      (current.type === mergeNodeType || current.type === joinNodeType) &&
       definition.edges.some((edge) => edge.to === id && !visited.has(edge.from))
     )
       return;

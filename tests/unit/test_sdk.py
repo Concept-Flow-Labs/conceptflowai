@@ -62,6 +62,34 @@ def test_sdk_action_compiles_but_needs_source_review_for_publication() -> None:
     }
 
 
+def test_sdk_compiles_parallel_dependencies_and_a_typed_join_result() -> None:
+    document = (
+        new_workflow()
+        .parallel(max_steps=2, max_attempts=3)
+        .map_fields("start")
+        .map_fields("left", fields={"name": "label"}, after="start")
+        .map_fields("right", fields={"total": "count"}, after="start")
+        .join("collect", after=["right", "left"], trigger_rule="all_terminal")
+        .map_fields("export")
+        .compile()
+    )
+    assert document["policy"]["max_parallel_steps"] == 2
+    assert document["policy"]["max_attempts"] == 3
+    assert document["edges"] == [
+        {"from": parent, "to": step, "port": "success"}
+        for parent, step in [
+            ("start", "left"),
+            ("start", "right"),
+            ("right", "collect"),
+            ("left", "collect"),
+            ("collect", "export"),
+        ]
+    ]
+    assert document["nodes"][-1]["config"]["input_schema"]["required"] == ["results"]
+    with pytest.raises(ValueError, match="distinct upstream"):
+        new_workflow().map_fields("start").join("collect", after=["start", "start"])
+
+
 def test_sdk_reuses_mapping_diagnostics() -> None:
     with pytest.raises(WorkflowDocumentError) as caught:
         new_workflow().map_fields("mapping", fields={"result": "missing"}).compile()

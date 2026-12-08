@@ -11,6 +11,7 @@ import {
   applyGraphOperation,
   createNode,
   branchNode,
+  joinNodeType,
   mergeNodeType,
   mergeRoute,
   editorProjection,
@@ -116,7 +117,9 @@ export function removeNodeOperations(
   }
   if (
     selected &&
-    (branchNode(selected.type) || selected.type === mergeNodeType)
+    (branchNode(selected.type) ||
+      selected.type === mergeNodeType ||
+      selected.type === joinNodeType)
   ) {
     const outputs = Object.fromEntries(
       Object.entries(definition.outputs).filter(
@@ -302,11 +305,22 @@ export function addNodeOperations(
 ): GraphOperation[] {
   const step = createNode(type, id);
   const operations: GraphOperation[] = [{ op: "add_node", node: step }];
-  const branching = definition.nodes.some((node) => branchNode(node.type));
+  const parallel = definition.policy.execution_profile === "dag.v1";
+  const branching =
+    parallel || definition.nodes.some((node) => branchNode(node.type));
   const previous =
     !branching && jsonWorkflowNode(type)
       ? orderedNodes(definition).at(-1)
       : undefined;
+  if (type === joinNodeType && !parallel)
+    operations.push({
+      op: "set_policy",
+      policy: {
+        ...definition.policy,
+        execution_profile: "dag.v1",
+        max_parallel_steps: 4,
+      },
+    });
   if (branchNode(type)) {
     if (previous)
       operations.push({
@@ -364,7 +378,7 @@ export function addNodeOperations(
         op: "set_policy",
         policy: {
           ...definition.policy,
-          max_attempts: 1,
+          max_attempts: parallel ? definition.policy.max_attempts : 1,
           max_ai_tokens:
             type === "ai.analyze"
               ? Math.max(
@@ -397,7 +411,11 @@ export function addNodeOperations(
         });
     }
   }
-  if (!definition.nodes.length && type !== mergeNodeType)
+  if (
+    !definition.nodes.length &&
+    type !== mergeNodeType &&
+    type !== joinNodeType
+  )
     operations.push({ op: "set_entry_node", node_id: id });
   const positions = Object.fromEntries(
     editorProjection(definition).nodes.map((node) => [node.id, node.position]),

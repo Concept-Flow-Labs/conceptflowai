@@ -73,12 +73,53 @@ their original types. An optional field appears only when the input includes it.
 You can also describe
 the selection or renaming under **AI activity**.
 
+## Parallel paths and joins
+
+1. In the graph editor, choose **Enable parallel paths** under **Connect steps**.
+2. Connect one step's output to each independent path's first step. Paths
+   become ready together after that step succeeds. Set **Parallel steps per run**
+   to any value from one to eight. Actual concurrency uses the available
+   runtime worker slots.
+3. Add a **Join**, then connect the end of each path to it. In **Run when**,
+   select **All upstream steps succeed** or **All upstream steps finish**.
+   Continue from the Join or select it as the **Result step**.
+4. Save the draft, preview through the Join, and publish when ready. A preview
+   through the Join includes all its prerequisites. Published parallel
+   workflows also support JSON timers and webhooks in installations that
+   enable them.
+
+**All upstream steps succeed** skips the Join when any incoming path fails or
+is skipped. **All upstream steps finish** collects the outcome of every
+incoming path and runs when at least one path participated. If a step fails,
+independent paths and eligible joins can still finish. The run keeps its
+failure status and saves any workflow result it could resolve.
+
+The Join returns a `results` array under `/value`. Each item records the
+upstream step's `node_id` and `state`. Successful items include
+`output_json`, a JSON string containing the step's complete output envelope.
+An Action can decode it with `json.loads`. When available, failed or blocked
+items carry an `error_code`. Results follow incoming connection order.
+
+The run page identifies upstream steps a pending Join is waiting for. **Attempts
+for safe steps** controls retries for Map Fields and built-in control steps.
+Actions, AI Nodes, and connectors still get one attempt. Connector authorization
+failures and uncertain external writes can stop the run immediately. Parallel
+runs recover expired worker leases through the retry policy. Manual checkpoint
+resume applies to linear and exclusive-branch workflows.
+
+Use **Entire workflow** under **Describe a workflow or step** to request a
+parallel graph. To change a Join's rule, select it under **Edit a step**.
+
 ## Author a workflow in Python
 
 In a Python file you trust, define a `workflow` using
 `conceptflowai.sdk.Workflow`. Supply a stable project key and a typed workflow
-input schema. Steps run in the order you declare them and receive the previous
-step's complete result. The first step receives the workflow input.
+input schema. The first step receives the workflow input. Each subsequent step
+receives the previous step's result by default. To create parallel paths,
+give two steps the same `after` step ID, then call
+`join("collect", after=["left", "right"])` with the IDs of their end steps.
+Use `parallel(max_steps=4, max_attempts=1)` to configure the parallel profile
+and `result(step_id)` to select the workflow's result.
 
 ```python
 from conceptflowai.sdk import Workflow

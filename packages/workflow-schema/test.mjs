@@ -26,6 +26,18 @@ test('field mapping is optional and its explicit output types are derived', asyn
 });
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/sales-report.valid.json', import.meta.url), 'utf8'));
+test('parallel joins require a versioned profile and distinct upstream steps', async () => {
+  const dag = JSON.parse(await readFile(new URL('./fixtures/parallel-join.valid.json', import.meta.url), 'utf8'));
+  assert.equal(validateWorkflow(dag).valid, true);
+  const edge = dag.edges.pop();
+  assert.ok(validateWorkflow(dag).issues.some(issue => issue.code === 'INVALID_JOIN'));
+  dag.edges.push(edge, edge);
+  assert.ok(validateWorkflow(dag).issues.some(issue => issue.code === 'INVALID_DOCUMENT'));
+  dag.edges.pop();
+  dag.policy.max_parallel_steps = 1;
+  delete dag.policy.execution_profile;
+  assert.ok(validateWorkflow(dag).issues.some(issue => issue.code === 'UNSUPPORTED_CONTROL_FLOW'));
+});
 const compatibilityCases = JSON.parse(await readFile(new URL('./fixtures/schema-compatibility.v1.cases.json', import.meta.url), 'utf8'));
 for (const {name, source, target, assignable} of compatibilityCases) {
   test(`shared schema assignability: ${name}`, () => assert.equal(isSchemaAssignable(source, target), assignable));
