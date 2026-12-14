@@ -126,19 +126,21 @@ Put any of these keys in a private `.env` file in the folder where you run
 Use a regular UTF-8 file up to 1 MiB and enter the key value directly. The
 variable name selects the provider. Restart the app after editing the file.
 
-| Provider | Key | Preset model | Provider guide |
-| --- | --- | --- | --- |
-| OpenAI | `OPENAI_API_KEY` | `gpt-6-luna` | [OpenAI model guide](https://developers.openai.com/api/docs/models/gpt-6-luna) |
-| Anthropic (Claude) | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` | [Claude model guide](https://platform.claude.com/docs/en/models/haiku-5-5/overview) |
-| Google Gemini | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | `gemini-3.8-flash` | [Gemini setup](https://aistudio.google.com/docs/get-started) |
-| Microsoft Azure OpenAI | `AZURE_OPENAI_API_KEY` | Your deployment name | [Azure model requirements](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs) |
-| Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` | `openai.gpt-6-luna` in US East (N. Virginia) | [Bedrock model and region](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html) |
-| Cohere | `COHERE_API_KEY` | `command-a-plus-05-2026` | [Cohere API guide](https://docs.cohere.com/docs/compatibility-api) |
-| DeepSeek | `DEEPSEEK_API_KEY` | `deepseek-flash` | [DeepSeek API guide](https://api-docs.deepseek.com/guides/responses_api/) |
-| Mistral AI | `MISTRAL_API_KEY` | `mistral-small-2603` | [Mistral model guide](https://docs.mistral.ai/models/mistral-small-4-0-26-03) |
-| Groq | `GROQ_API_KEY` | `openai/gpt-oss-20b` | [Groq model guide](https://console.groq.com/docs/model/openai/gpt-oss-20b) |
-| xAI | `XAI_API_KEY` | `grok-4.3` | [xAI model guide](https://docs.x.ai/developers/models/grok-4.3) |
-| OpenRouter | `OPENROUTER_API_KEY` | `openai/gpt-6-luna` | [OpenRouter model guide](https://openrouter.ai/openai/gpt-6-luna) |
+| Provider | Provider ID | Key | Preset model | Provider guide |
+| --- | --- | --- | --- | --- |
+| OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-6-luna` | [OpenAI model guide](https://developers.openai.com/api/docs/models/gpt-6-luna) |
+| Anthropic (Claude) | `anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` | [Claude model guide](https://platform.claude.com/docs/en/models/haiku-5-5/overview) |
+| Google Gemini | `gemini` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | `gemini-3.8-flash` | [Gemini setup](https://aistudio.google.com/docs/get-started) |
+| Microsoft Azure OpenAI | `azure` | `AZURE_OPENAI_API_KEY` | Your deployment name | [Azure model requirements](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs) |
+| Amazon Bedrock | `bedrock` | `AWS_BEARER_TOKEN_BEDROCK` | `openai.gpt-6-luna` in US East (N. Virginia) | [Bedrock model and region](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html) |
+| Cohere | `cohere` | `COHERE_API_KEY` | `command-a-plus-05-2026` | [Cohere API guide](https://docs.cohere.com/docs/compatibility-api) |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-flash` | [DeepSeek API guide](https://api-docs.deepseek.com/guides/responses_api/) |
+| Mistral AI | `mistral` | `MISTRAL_API_KEY` | `mistral-small-2603` | [Mistral model guide](https://docs.mistral.ai/models/mistral-small-4-0-26-03) |
+| Groq | `groq` | `GROQ_API_KEY` | `openai/gpt-oss-20b` | [Groq model guide](https://console.groq.com/docs/model/openai/gpt-oss-20b) |
+| xAI | `xai` | `XAI_API_KEY` | `grok-4.3` | [xAI model guide](https://docs.x.ai/developers/models/grok-4.3) |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `openai/gpt-6-luna` | [OpenRouter model guide](https://openrouter.ai/openai/gpt-6-luna) |
+| Together AI | `together` | `TOGETHER_API_KEY` | `Qwen/Qwen3.5-9B` | [Together structured outputs](https://docs.together.ai/docs/inference/chat/structured-outputs) |
+| Fireworks AI | `fireworks` | `FIREWORKS_API_KEY` | `accounts/fireworks/models/kimi-k2p5` | [Fireworks structured outputs](https://docs.fireworks.ai/structured-responses/structured-response-formatting) |
 
 For Anthropic, use a workspace-scoped key so the provider can identify the
 workspace from the key alone. [Claude API authentication](https://platform.claude.com/docs/en/manage-claude/authentication)
@@ -158,7 +160,7 @@ In the graph editor, open **Describe a workflow or step** under **AI activity**
 and check **Model provider** and **Model**. Each configured provider offers a
 default model or, for Azure, the deployment you supplied. Your account needs access to that
 model to make a request. Review the context and submit when ready. Each request
-uses the provider you select. The Groq and Bedrock presets deliver the completed
+uses the provider you select. The Groq, Bedrock, and Together AI presets return the completed
 structured response in one piece.
 
 If you previously copied a template with `PLANNING_ENABLED=false`, remove

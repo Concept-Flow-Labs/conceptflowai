@@ -68,6 +68,18 @@ CASES = (
         "https://openrouter.ai/api/v1/chat/completions",
         "openai/gpt-6-luna",
     ),
+    (
+        "together_api_key",
+        "together",
+        "https://api.together.ai/v1/chat/completions",
+        "Qwen/Qwen3.5-9B",
+    ),
+    (
+        "fireworks_api_key",
+        "fireworks",
+        "https://api.fireworks.ai/inference/v1/chat/completions",
+        "accounts/fireworks/models/kimi-k2p5",
+    ),
 )
 AZURE = {
     "azure_openai_endpoint": "https://reviewed.openai.azure.com/",
@@ -110,7 +122,7 @@ def test_one_key_dispatches_to_its_own_model_and_recognized_origin(
         transport=httpx.MockTransport(respond),
     )
     deltas: list[str] = []
-    if provider_id in {"groq", "bedrock"}:
+    if provider_id in {"groq", "bedrock", "together"}:
         assert not adapter.capabilities.native_streaming
         reply = adapter.stream(request, on_delta=deltas.append)
         assert deltas == [reply.text]
@@ -132,12 +144,17 @@ def test_one_key_dispatches_to_its_own_model_and_recognized_origin(
         assert {"max_completion_tokens", "store", "stream_options"}.isdisjoint(body)
         output = body["response_format"]["schema"]
     elif policy.profile == ProviderProfile.OPENAI_COMPATIBLE_CHAT:
-        assert body["max_completion_tokens"] == request.max_output_tokens
-        assert body["response_format"]["json_schema"]["strict"]
-        output = body["response_format"]["json_schema"]["schema"]
+        token_field = "max_tokens" if provider_id == "together" else "max_completion_tokens"
+        assert body[token_field] == request.max_output_tokens
+        schema_format = body["response_format"]["json_schema"]
+        if provider_id in {"fireworks", "together"}:
+            assert "strict" not in schema_format
+        else:
+            assert schema_format["strict"] is True
+        output = schema_format["schema"]
         if provider_id == "openrouter":
             assert body["provider"] == {"require_parameters": True, "allow_fallbacks": False}
-        if provider_id == "groq":
+        if provider_id in {"groq", "fireworks", "together"}:
             assert "store" not in body
     elif provider_id == "anthropic":
         output = body["output_config"]["format"]["schema"]

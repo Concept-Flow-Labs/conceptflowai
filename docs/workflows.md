@@ -157,20 +157,34 @@ The result is a string available to later nodes or as the workflow’s
 connectors.
 
 Enter up to 4,000 characters of instructions. Each run sends the bound JSON
-value and instructions to the pinned OpenAI Responses model. The runtime
+value and instructions to the pinned model endpoint. The runtime
 allows up to 24 KiB of serialized input within the provider request’s total
 size limit. Each node has a 60-second ceiling and makes one request with up to
 1,024 output tokens. AI Nodes are available in previews and published runs.
 Export and duplication of workflows containing AI Nodes require portable model
 policies and are currently unavailable.
 
-For split-service deployments, set the same dated OpenAI model ID in
-`AI_NODE_MODEL` for the API and runtime worker. Set it for the planning worker
-when authoring AI Nodes with natural language and for the scheduler when using
-JSON timers. Put `AI_NODE_API_KEY` in the runtime worker’s private
-environment. Apply `PLANNING_EXTERNAL_PROCESSING_ALLOWED` and
-`PLANNING_EXTERNAL_WORKSPACE_DENYLIST` consistently to the API and runtime
-worker. These settings govern model processing for AI Nodes.
+For split-service deployments, set the same `AI_NODE_MODEL` and `AI_NODE_ROUTE`
+for the API, runtime worker, and any planning or scheduler workers you use.
+`AI_NODE_ROUTE` is JSON containing the provider ID, protocol profile, endpoint,
+and allowed origins. For example, an Anthropic Messages configuration uses
+the following values.
+
+```dotenv
+AI_NODE_MODEL=claude-haiku-5-5
+AI_NODE_ROUTE='{"id":"anthropic","profile":"anthropic_messages","endpoint":"https://api.anthropic.com/v1/messages","allowed_origins":["https://api.anthropic.com"]}'
+```
+
+Set `reported_model` in the route if the provider returns a different exact
+model ID. A route can also set `reasoning_effort` for Responses profiles or
+`allow_local_http` for a loopback endpoint. Omitting `AI_NODE_ROUTE` uses the
+default OpenAI Responses route and requires a dated OpenAI model ID.
+
+Put `AI_NODE_API_KEY` in the runtime worker's private environment. A loopback
+Ollama server can use an installed model without a key. Apply
+`PLANNING_EXTERNAL_PROCESSING_ALLOWED` and `PLANNING_EXTERNAL_WORKSPACE_DENYLIST`
+consistently to the API and runtime worker. Those controls apply to external
+endpoints. Use a locally installed Ollama model for local inference.
 
 ## Edit a workflow in the graph editor
 

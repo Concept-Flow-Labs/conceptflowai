@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -10,10 +11,11 @@ from conceptflowai.config import RuntimeWorkerSettings
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.provider_types import ProviderProfile
 from conceptflowai.planning.providers import HttpPlanningProvider
-from conceptflowai.runtime.ai import AI_NODE_ENDPOINT
 from conceptflowai.runtime.configuration import configured_kernel
+from conceptflowai.runtime.model_policy import AI_NODE_ENDPOINT, AiNodeRoute
 from conceptflowai.runtime.worker import RuntimeWorker
 from conceptflowai.workflows.documents import publication_issues, publication_snapshot
+from tests.unit.test_planning_providers import PROFILES, envelope
 from tests.unit.test_runtime_worker import claim, jobs_for
 
 _MODEL = "gpt-test-2026-01-15"
@@ -152,3 +154,76 @@ def test_worker_runs_bounded_ai_node_through_pinned_provider(
         jobs.fail.assert_called_once_with(item.step.id, item.lease_token, reason, retryable=False)
     else:
         jobs.fail.assert_not_called()
+
+
+@pytest.mark.parametrize("profile", list(PROFILES))
+def test_runtime_uses_the_configured_protocol_and_pins_the_reported_model(
+    profile: ProviderProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = claim()
+    endpoint = PROFILES[profile]
+    route = AiNodeRoute(
+        id="runtime",
+        profile=profile,
+        endpoint=endpoint,
+        allowed_origins=(str(httpx.URL(endpoint).copy_with(path="")),),
+        allow_local_http=profile == ProviderProfile.OLLAMA_CHAT,
+        reported_model="resolved-model",
+    )
+    local = not route.external_processing
+    settings = RuntimeWorkerSettings.model_validate(
+        {
+            "runtime_database_url": "postgresql://worker@localhost/db",
+            "ai_node_model": "requested-model",
+            "ai_node_route": route,
+            "ai_node_api_key": None if local else "synthetic-credential",
+            "planning_external_processing_allowed": not local,
+            "planning_external_workspace_denylist": [item.run.workspace_id] if local else [],
+        }
+    )
+    kernel = configured_kernel(settings)
+    snapshot = publication_snapshot(
+        definition(),
+        1,
+        installed_kernel(
+            ai_node_model=settings.ai_node_model, ai_node_route=route
+        ).installed_implementations(),
+    )
+    item = replace(
+        item,
+        run=replace(
+            item.run,
+            definition=snapshot.definition,
+            definition_hash=snapshot.definition_hash,
+            execution_hash=snapshot.execution_hash,
+            pinned_dependencies=snapshot.pinned_dependencies,
+            inputs={"text": "Workflow input"},
+        ),
+        step=replace(item.step, node_id="review", ordinal=1),
+        prior_outputs={"analyze": {"value": "Previous result"}},
+    )
+    sent: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json=envelope(profile, '{"value":"Topic"}'))
+
+    monkeypatch.setattr(
+        "conceptflowai.planning.configuration.HttpPlanningProvider",
+        partial(HttpPlanningProvider, transport=httpx.MockTransport(respond)),
+    )
+    jobs = jobs_for(item)
+    assert RuntimeWorker(settings, jobs, kernel).run_once()
+    jobs.finish.assert_called_once_with(
+        item.step.id, item.lease_token, {"value": "Topic"}, run_outputs={"result": "Topic"}
+    )
+    (request,) = sent
+    assert str(request.url) == endpoint
+    assert json.loads(request.content)["model"] == "requested-model"
+    assert "tools" not in json.loads(request.content)
+    if local:
+        assert "authorization" not in request.headers
+
+    changed = route.model_copy(update={"reported_model": "different-model"})
+    changed_kernel = installed_kernel(ai_node_model=settings.ai_node_model, ai_node_route=changed)
+    assert changed_kernel.installed_implementations() != kernel.installed_implementations()

@@ -412,6 +412,7 @@ def _scheduler(profile: WorkerProfile, control: WorkerControl) -> None:
             else None,
             python_policy_version=settings.sandbox_policy_version,
             ai_node_model=settings.ai_node_model,
+            ai_node_route=settings.ai_node_route,
             connector_broker_digest=settings.connector_broker_digest
             if settings.connectors_enabled
             else None,

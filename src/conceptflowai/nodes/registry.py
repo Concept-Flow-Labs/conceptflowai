@@ -5,6 +5,7 @@ from functools import partial
 from pathlib import Path
 
 from conceptflowai.runtime.kernel import ExecutableNode, ExecutionKernel, KernelError
+from conceptflowai.runtime.model_policy import AI_NODE_ENDPOINT, AI_NODE_POLICY, AiNodeRoute
 from conceptflowai.workflows.control import CONTROL_TYPES
 from conceptflowai.workflows.documents import InstalledImplementation, canonical_hash
 from conceptflowai.workflows.field_mapping import FIELD_MAPPING_NODE
@@ -57,6 +58,7 @@ def _configured_entries(
     connector_broker_digest: str | None = None,
     python_policy_version: str = "python-function-v1",
     ai_node_model: str | None = None,
+    ai_node_route: AiNodeRoute | None = None,
 ) -> dict[tuple[str, str], ExecutableNode]:
     entries: dict[tuple[str, str], ExecutableNode] = {}
     root = Path(__file__).resolve().parents[1]
@@ -164,23 +166,29 @@ def _configured_entries(
             _connector_handler,
         )
     if ai_node_model is not None:
-        from conceptflowai.runtime.ai import AI_NODE_ENDPOINT, AI_NODE_POLICY
-
-        root = Path(__file__).resolve().parents[1]
         sources = {
             name: hashlib.sha256((root / name).read_bytes()).hexdigest()
             for name in (
                 "runtime/ai.py",
+                "runtime/model_policy.py",
+                "planning/configuration.py",
                 "planning/providers.py",
                 "planning/provider_types.py",
                 "planning/provider_wire.py",
             )
         }
-        assets = {
-            f"model:{AI_NODE_POLICY}": canonical_hash(
-                {"model": ai_node_model, "endpoint": AI_NODE_ENDPOINT}
-            )
-        }
+        if ai_node_route is None:
+            assets = {
+                f"model:{AI_NODE_POLICY}": canonical_hash(
+                    {"model": ai_node_model, "endpoint": AI_NODE_ENDPOINT}
+                )
+            }
+        else:
+            assets = {
+                f"model:{ai_node_route.id}": canonical_hash(
+                    {"model": ai_node_model, "route": ai_node_route.model_dump(mode="json")}
+                )
+            }
         entries["ai.analyze", "1.0.0"] = ExecutableNode(
             InstalledImplementation(canonical_hash({"sources": sources, "assets": assets}), assets),
             _ai_handler,
@@ -202,6 +210,7 @@ def verify_current_installation(
     connector_broker_digest: str | None = None,
     python_policy_version: str = "python-function-v1",
     ai_node_model: str | None = None,
+    ai_node_route: AiNodeRoute | None = None,
 ) -> None:
     current = {
         key: entry.implementation
@@ -210,6 +219,7 @@ def verify_current_installation(
             connector_broker_digest,
             python_policy_version,
             ai_node_model,
+            ai_node_route,
         ).items()
     }
     cached = kernel.installed_implementations()
@@ -224,6 +234,7 @@ def installed_kernel(
     connector_broker_digest: str | None = None,
     python_policy_version: str = "python-function-v1",
     ai_node_model: str | None = None,
+    ai_node_route: AiNodeRoute | None = None,
 ) -> ExecutionKernel:
     return ExecutionKernel(
         _configured_entries(
@@ -231,6 +242,7 @@ def installed_kernel(
             connector_broker_digest,
             python_policy_version,
             ai_node_model,
+            ai_node_route,
         ),
         max_inline_bytes=max_inline_bytes,
         registry_verifier=partial(
@@ -239,5 +251,6 @@ def installed_kernel(
             connector_broker_digest=connector_broker_digest,
             python_policy_version=python_policy_version,
             ai_node_model=ai_node_model,
+            ai_node_route=ai_node_route,
         ),
     )

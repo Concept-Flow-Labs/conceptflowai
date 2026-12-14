@@ -11,19 +11,16 @@ from conceptflowai.planning.provider_types import (
     ModelRequest,
     ProviderError,
     ProviderMessage,
-    ProviderProfile,
 )
 from conceptflowai.planning.provider_wire import decode_wire
-from conceptflowai.planning.providers import HttpPlanningProvider
 from conceptflowai.runtime.kernel import ExecutionKernel, KernelError, NodeContext
+from conceptflowai.runtime.model_policy import DEFAULT_AI_NODE_ROUTE
 from conceptflowai.workflows.documents import canonical_json
 from conceptflowai.workflows.validation import AI_NODE_OUTPUT_TOKENS, node_manifests
 
 if TYPE_CHECKING:
     from conceptflowai.config import RuntimeWorkerSettings
 
-AI_NODE_POLICY = "openai-responses-v1"
-AI_NODE_ENDPOINT = "https://api.openai.com/v1/responses"
 AI_NODE_MAX_INPUT_BYTES = 24 * 1024
 _ERRORS = {
     "TIMEOUT": "STEP_TIMEOUT",
@@ -42,12 +39,10 @@ class InferenceNodeModel(Protocol):
     ) -> ModelReply: ...
 
 
-def inference_model(api_key: str) -> InferenceNodeModel:
-    return HttpPlanningProvider(
-        ProviderProfile.OPENAI_RESPONSES,
-        endpoint=AI_NODE_ENDPOINT,
-        allowed_origins=("https://api.openai.com",),
-        api_key=api_key,
+def inference_model(settings: RuntimeWorkerSettings) -> InferenceNodeModel:
+    route = settings.ai_node_route or DEFAULT_AI_NODE_ROUTE
+    return route.adapter(
+        settings.ai_node_api_key.get_secret_value() if settings.ai_node_api_key else None
     )
 
 
@@ -75,10 +70,15 @@ class AiNodeExecutor:
                 dict[str, Any],
                 self.fallback_executor.run(kernel, definition, node_id, inputs, context, **options),
             )
-        model = self.settings.ai_node_model
-        if not model or not self.settings.planning_external_processing_allowed:
+        model = self.settings.active_ai_node_model(
+            self.settings.planning_external_processing_allowed
+        )
+        if not model:
             raise KernelError("AI_NODE_UNAVAILABLE")
-        if context.workspace_id in self.settings.planning_external_workspace_denylist:
+        if (
+            self.settings.ai_node_external_processing
+            and context.workspace_id in self.settings.planning_external_workspace_denylist
+        ):
             raise KernelError("AI_NODE_EXTERNAL_PROCESSING_DISABLED")
         timeout = min(options["timeout_seconds"], 60.0)
         if timeout < 1:
@@ -123,7 +123,8 @@ class AiNodeExecutor:
             check_cancellation()
             raise KernelError(_ERRORS.get(error.code, "AI_NODE_PROVIDER_FAILED")) from None
         check_cancellation()
-        if reply.model != model:
+        route = self.settings.ai_node_route or DEFAULT_AI_NODE_ROUTE
+        if reply.model != (route.reported_model or model):
             raise KernelError("AI_NODE_MODEL_MISMATCH")
         try:
             result = decode_wire(reply.text.encode("utf-8"))

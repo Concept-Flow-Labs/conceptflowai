@@ -1317,8 +1317,7 @@ function GraphBuilder({
           <p className="field-help">Select a node to add it to the workflow.</p>
           {!capabilities.executable_node_types?.includes("ai.analyze") && (
             <p className="field-help">
-              AI Nodes require a dated OpenAI model configured for workflow
-              runs.
+              AI Nodes require a model configured for workflow runs.
             </p>
           )}
           {editing.value.nodes.some((node) => !jsonWorkflowNode(node.type)) && (

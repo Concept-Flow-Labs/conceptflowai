@@ -12,11 +12,14 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 from conceptflowai.planning.environment import PreserveGeminiCredential
 from conceptflowai.planning.provider_presets import PRESET_KEY_FIELDS, configured_provider_presets
 from conceptflowai.planning.provider_types import ProviderProfile
+from conceptflowai.planning.providers import HttpPlanningProvider
+
+MODEL_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
 
 
 class ModelPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, frozen=True)
-    id: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
+    id: str = Field(min_length=1, max_length=200, pattern=MODEL_ID_PATTERN)
     label: str = Field(min_length=1, max_length=200)
     input_microusd_per_million: int | None = Field(default=None, ge=0, le=1_000_000_000)
     output_microusd_per_million: int | None = Field(default=None, ge=0, le=1_000_000_000)
@@ -31,15 +34,12 @@ class ModelPolicy(BaseModel):
         return self
 
 
-class ProviderPolicy(BaseModel):
+class ProviderDestination(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True, frozen=True)
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
-    label: str = Field(min_length=1, max_length=100)
     profile: ProviderProfile
     endpoint: str = Field(repr=False)
     allowed_origins: tuple[str, ...]
-    models: tuple[ModelPolicy, ...] = Field(min_length=1, max_length=20)
-    api_key: SecretStr | None = Field(default=None, repr=False)
     allow_local_http: bool = False
     reasoning_effort: str | None = None
 
@@ -47,22 +47,27 @@ class ProviderPolicy(BaseModel):
     def external_processing(self) -> bool:
         return urlsplit(self.endpoint).hostname not in {"localhost", "127.0.0.1", "::1"}
 
+    def adapter(self, api_key: str | None) -> HttpPlanningProvider:
+        return HttpPlanningProvider(
+            self.profile,
+            endpoint=self.endpoint,
+            allowed_origins=self.allowed_origins,
+            api_key=api_key,
+            allow_local_http=self.allow_local_http,
+            reasoning_effort=self.reasoning_effort,
+        )
+
+
+class ProviderPolicy(ProviderDestination):
+    label: str = Field(min_length=1, max_length=100)
+    models: tuple[ModelPolicy, ...] = Field(min_length=1, max_length=20)
+    api_key: SecretStr | None = Field(default=None, repr=False)
+
     @model_validator(mode="after")
     def valid_policy(self) -> ProviderPolicy:
         if len({model.id for model in self.models}) != len(self.models):
             raise ValueError("Model policy IDs must be unique")
-        # The adapter performs official path/origin validation before any dispatch.
-        # Apply it at startup too, so a malformed operator policy fails closed.
-        from conceptflowai.planning.providers import HttpPlanningProvider
-
-        HttpPlanningProvider(
-            self.profile,
-            endpoint=self.endpoint,
-            allowed_origins=self.allowed_origins,
-            api_key=self.api_key.get_secret_value() if self.api_key else None,
-            allow_local_http=self.allow_local_http,
-            reasoning_effort=self.reasoning_effort,
-        )
+        self.adapter(self.api_key.get_secret_value() if self.api_key else None)
         return self
 
 
@@ -86,6 +91,8 @@ class PlanningConfiguration(BaseSettings):
     groq_api_key: SecretStr | None = Field(default=None, repr=False)
     xai_api_key: SecretStr | None = Field(default=None, repr=False)
     openrouter_api_key: SecretStr | None = Field(default=None, repr=False)
+    together_api_key: SecretStr | None = Field(default=None, repr=False)
+    fireworks_api_key: SecretStr | None = Field(default=None, repr=False)
     planning_enabled: bool = False
     planning_policy_version: str = Field(default="local-planning-v1", min_length=1, max_length=100)
     planning_daily_tokens: int = Field(default=500_000, ge=1, le=10_000_000)

@@ -32,8 +32,13 @@ from conceptflowai.connections.configuration import ConnectionConfiguration
 from conceptflowai.connectors.broker import implementation_digest
 from conceptflowai.db import create_database_engine
 from conceptflowai.delivery.configuration import DeliveryConfiguration
+from conceptflowai.planning.configuration import ProviderDestination
 from conceptflowai.planning.environment import provider_environment
-from conceptflowai.planning.provider_presets import AZURE_CONFIG_FIELDS, PRESET_KEY_FIELDS
+from conceptflowai.planning.provider_presets import (
+    AZURE_CONFIG_FIELDS,
+    PRESET_KEY_FIELDS,
+    configured_provider_presets,
+)
 from conceptflowai.scheduling.configuration import SchedulingConfiguration
 from conceptflowai.standalone.postgres import PostgresDatabase
 from conceptflowai.standalone.state import (
@@ -355,6 +360,26 @@ def build_profiles(
         **_planning_options(user["planning"]),
     }
     configured_planning = _PlanningSettings(_env_file=None, **planning)
+    runtime_key = configured_planning.openai_api_key
+    provider_id = api.pop("ai_node_provider", None)
+    reported_model = api.pop("ai_node_reported_model", None)
+    if provider_id is not None:
+        if not isinstance(provider_id, str):
+            raise StandaloneError("STANDALONE_AI_NODE_PROVIDER_NOT_CONFIGURED")
+        providers = (
+            *configured_planning.planning_providers,
+            *configured_provider_presets(configured_planning, provider_id=provider_id),
+        )
+        selected_provider = next((policy for policy in providers if policy.id == provider_id), None)
+        if selected_provider is None:
+            raise StandaloneError("STANDALONE_AI_NODE_PROVIDER_NOT_CONFIGURED")
+        api["ai_node_route"] = selected_provider.model_dump(
+            mode="json", include=set(ProviderDestination.model_fields)
+        )
+        api["ai_node_route"]["reported_model"] = reported_model
+        runtime_key = selected_provider.api_key
+    elif reported_model is not None:
+        raise StandaloneError("STANDALONE_AI_NODE_PROVIDER_NOT_CONFIGURED")
     api.update(
         planning_enabled=configured_planning.planning_enabled,
         planning_external_workspace_denylist=[
@@ -432,20 +457,19 @@ def build_profiles(
     )
     validated_api = NativeAPISettings(_env_file=None, **api)
     if validated_api.ai_node_model:
+        model_metadata: dict[str, Any] = {"ai_node_model": validated_api.ai_node_model}
+        if validated_api.ai_node_route:
+            model_metadata["ai_node_route"] = validated_api.ai_node_route.model_dump(mode="json")
         runtime.update(
-            ai_node_model=validated_api.ai_node_model,
-            ai_node_api_key=(
-                configured_planning.openai_api_key.get_secret_value()
-                if configured_planning.openai_api_key
-                else None
-            ),
+            **model_metadata,
+            ai_node_api_key=runtime_key.get_secret_value() if runtime_key else None,
             planning_external_processing_allowed=validated_api.planning_external_processing_allowed,
             planning_external_workspace_denylist=api["planning_external_workspace_denylist"],
         )
         NativeRuntimeSettings(_env_file=None, **runtime)
-        if validated_api.planning_external_processing_allowed:
-            scheduler["ai_node_model"] = validated_api.ai_node_model
-            planning["ai_node_model"] = validated_api.ai_node_model
+        if validated_api.active_ai_node_model(validated_api.planning_external_processing_allowed):
+            scheduler.update(model_metadata)
+            planning.update(model_metadata)
     shared_fields = {
         name
         for name in ArtifactConfiguration.model_fields

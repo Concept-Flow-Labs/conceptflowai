@@ -16,8 +16,10 @@ from pydantic_settings import (
 
 from conceptflowai.connections.configuration import ConnectionConfiguration
 from conceptflowai.delivery.configuration import DeliveryConfiguration
-from conceptflowai.planning.configuration import PlanningConfiguration
-from conceptflowai.planning.environment import SharedPlanningDefaults
+from conceptflowai.planning.configuration import MODEL_ID_PATTERN, PlanningConfiguration
+from conceptflowai.planning.environment import API_CREDENTIAL_MARKER, SharedPlanningDefaults
+from conceptflowai.planning.provider_types import ProviderProfile
+from conceptflowai.runtime.model_policy import DEFAULT_AI_NODE_ROUTE, AiNodeRoute
 from conceptflowai.scheduling.configuration import SchedulingConfiguration
 
 
@@ -153,11 +155,31 @@ class ArtifactWorkerSettings(ArtifactConfiguration):
 
 
 class AiNodeConfiguration(BaseSettings):
-    ai_node_model: str | None = Field(
-        default=None,
-        max_length=200,
-        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*-[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-    )
+    ai_node_model: str | None = Field(default=None, max_length=200, pattern=MODEL_ID_PATTERN)
+    ai_node_route: AiNodeRoute | None = None
+
+    @model_validator(mode="after")
+    def validate_ai_node(self) -> Self:
+        if self.ai_node_route and not self.ai_node_model:
+            raise ValueError("An AI Node provider requires AI_NODE_MODEL")
+        if (
+            self.ai_node_model
+            and self.ai_node_route is None
+            and not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._-]*-[0-9]{4}-[0-9]{2}-[0-9]{2}", self.ai_node_model
+            )
+        ):
+            raise ValueError("AI Nodes using the default OpenAI route require a dated model ID")
+        return self
+
+    @property
+    def ai_node_external_processing(self) -> bool:
+        return (self.ai_node_route or DEFAULT_AI_NODE_ROUTE).external_processing
+
+    def active_ai_node_model(self, allow_external: bool) -> str | None:
+        return (
+            self.ai_node_model if allow_external or not self.ai_node_external_processing else None
+        )
 
 
 class RedisConfiguration(BaseSettings):
@@ -348,12 +370,15 @@ class RuntimeWorkerSettings(ArtifactConfiguration, AiNodeConfiguration, RedisCon
 
     @model_validator(mode="after")
     def validate_runtime_worker(self) -> Self:
-        if self.ai_node_model and self.planning_external_processing_allowed:
-            from conceptflowai.runtime.ai import inference_model
-
-            if self.ai_node_api_key is None:
+        if self.active_ai_node_model(self.planning_external_processing_allowed):
+            route = self.ai_node_route or DEFAULT_AI_NODE_ROUTE
+            key = self.ai_node_api_key.get_secret_value() if self.ai_node_api_key else None
+            if key == API_CREDENTIAL_MARKER or (
+                key is None
+                and (route.external_processing or route.profile != ProviderProfile.OLLAMA_CHAT)
+            ):
                 raise ValueError("AI Nodes require a runtime model credential")
-            inference_model(self.ai_node_api_key.get_secret_value())
+            route.adapter(key)
         if self.connectors_enabled and not self.connector_broker_digest:
             raise ValueError("Connectors require the reviewed connector broker digest")
         if self.connectors_enabled and not self.connector_socket_path:

@@ -40,7 +40,9 @@ describe("new graph workflow", () => {
     expect(html).toContain("Describe a workflow or step");
     expect(html).toContain("Add after a step");
     expect(html).toContain("Edit a step");
-    expect(html).toContain("AI Nodes require a dated OpenAI model");
+    expect(html).toContain(
+      "AI Nodes require a model configured for workflow runs.",
+    );
     expect(html).toMatch(/<button class="button">Save draft<\/button>/);
     expect(html).toMatch(
       /<button[^>]*disabled[^>]*>Generate proposal<\/button>/,

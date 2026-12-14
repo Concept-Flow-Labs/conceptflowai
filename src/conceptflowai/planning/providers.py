@@ -33,6 +33,7 @@ from conceptflowai.planning.provider_wire import (
     BEDROCK_LUNA_ENDPOINT,
     GROQ_CHAT_ENDPOINT,
     RESPONSES_PROFILES,
+    TOGETHER_CHAT_ENDPOINT,
     decode_wire,
     request_body,
     response_reply,
@@ -188,9 +189,10 @@ class HttpPlanningProvider:
 
     @property
     def capabilities(self) -> ProviderCapabilities:
-        # These endpoints accept strict JSON Schema requests only without streaming.
+        # Use a complete response where streaming the schema or metering is unsupported.
         return ProviderCapabilities(
-            native_streaming=self._endpoint not in {GROQ_CHAT_ENDPOINT, BEDROCK_LUNA_ENDPOINT}
+            native_streaming=self._endpoint
+            not in {GROQ_CHAT_ENDPOINT, BEDROCK_LUNA_ENDPOINT, TOGETHER_CHAT_ENDPOINT}
         )
 
     def generate(

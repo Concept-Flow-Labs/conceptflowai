@@ -159,7 +159,10 @@ the placeholder with your own key.
 OPENAI_API_KEY=your-key-here
 ```
 
-For Claude, use `ANTHROPIC_API_KEY`. For Google Gemini, use `GEMINI_API_KEY`.
+Hosted presets include OpenAI, Anthropic (Claude), Google Gemini, Azure OpenAI,
+Amazon Bedrock, Cohere, DeepSeek, Mistral, Groq, xAI, OpenRouter, Together AI,
+and Fireworks AI. For Claude, use `ANTHROPIC_API_KEY`. For Gemini, use
+`GEMINI_API_KEY`.
 Restart the app from that folder and open **Settings**. The provider and model
 selection applies across the workspace in your browser. To use an external
 provider for Actions, allow it to process requirements and declared schemas
@@ -178,21 +181,30 @@ approval of its exact generated source.
 
 To offer your own list in the **Model** dropdown, set `PLANNING_ENABLED=true`
 and add `PLANNING_PROVIDERS` to the same `.env`. Each provider entry declares its
-endpoint and models. Restart with `conceptflowai start` to apply the changes.
+endpoint and models. Use a custom policy for Ollama or another compatible
+endpoint. Restart with `conceptflowai start` to apply the changes.
 [Custom model example](docs/operations/local-release.md#custom-models) · [Standalone configuration template](.env.sample)
 
 ### Configure AI Nodes
 
-AI Nodes run their instructions at execution time. For standalone, run
-`conceptflowai config` to find your private `config.json`. Set
-`api.ai_node_model` to a dated OpenAI Responses model ID that supports
-structured output and is available to your account. Set `OPENAI_API_KEY` in
-your private `.env` or `planning.openai_api_key` in `config.json`, then restart
-with `conceptflowai start`. Published AI workflows pin the model. After changing it,
-revalidate and publish a new revision.
+AI Nodes use one operator-configured provider and model at execution time,
+including during draft previews. Configure the provider's key or custom
+policy as described above. Run `conceptflowai config` to find your private
+`config.json`. In its `api` section, set `ai_node_provider` to the provider ID
+and `ai_node_model` to an available model ID that supports JSON Schema output.
+For Gemini, for example, use `gemini` and `gemini-3.8-flash`. Restart with
+`conceptflowai start`.
 
-Each AI Node sends its bound input and instructions to OpenAI, including during
-draft previews. It returns text, with up to 1,024 output tokens per node.
+The existing setup with only `ai_node_model` uses OpenAI Responses and requires
+a dated OpenAI model ID and `OPENAI_API_KEY`. When a provider reports a
+different model ID from the one requested, set `api.ai_node_reported_model` to
+that exact ID. This can apply to Azure deployment names and provider aliases.
+
+Each node sends its bound input and instructions to the configured endpoint
+and returns text with up to 1,024 output tokens. Published workflows pin the
+provider route and model. After changing these settings, revalidate and
+publish a new revision.
+[Provider IDs and keys](docs/operations/local-release.md#ai-provider-keys) ·
 [AI Node limits and split-service configuration](docs/workflows.md#ai-nodes)
 
 ## Troubleshooting
@@ -213,7 +225,7 @@ JSON workflow if its execution pins are out of date.
 | A database connector reports `CONNECTOR_DRIVER_UNAVAILABLE` | Install the matching optional driver in the ConceptFlowAI environment and restart. [Database connector setup](docs/connectors.md#sql-databases--up-to-3-operations-each) |
 | **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |
 | Python functions are unavailable | Run `conceptflowai doctor` to check the isolation support on your computer. On Linux, Python steps require a working `bwrap` (bubblewrap). |
-| **AI Node** is disabled | [Set a dated OpenAI runtime model](#configure-ai-nodes) and restart. For contributor Compose, use the launch command below. |
+| **AI Node** is disabled | [Configure a runtime provider and model](#configure-ai-nodes) and restart. For contributor Compose, use the OpenAI launch command below or configure the services separately. |
 | No AI provider appears in **Settings** | Start the app from the folder containing your `.env`. Check the key’s variable name and remove any explicit `PLANNING_ENABLED=false`. [Provider setup](docs/operations/local-release.md#ai-provider-keys) |
 | **Generate code** reports `PYTHON_GENERATION_INVALID` | Retry **Generate code** on the same Action. If generation still fails, clarify what the Action should receive from the preceding step and what it should return. |
 | AI generation says the planning worker could not verify the request | Retry from the saved draft after the planning worker finishes reloading. If the update includes a database migration, first rerun `./infra/compose/dev.sh up-python` to apply it. |

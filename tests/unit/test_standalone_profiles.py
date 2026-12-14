@@ -732,3 +732,67 @@ def test_ai_node_model_and_credentials_are_projected_to_worker_roles(
     assert roles["runtime"]["settings"]["planning_external_workspace_denylist"] == [workspace]
     assert key not in json.dumps(roles["api"])
     assert key not in json.dumps(roles["scheduler"])
+
+
+def test_ai_node_uses_selected_provider_even_when_planning_is_disabled(
+    installation: Installation, tmp_path: Path
+) -> None:
+    key = "synthetic-gemini-runtime-key"
+    (tmp_path / ".env").write_text(f"GEMINI_API_KEY={key}\nAZURE_OPENAI_API_KEY=unused-key\n")
+    configure(
+        installation,
+        api={"ai_node_provider": "gemini", "ai_node_model": "gemini-3.8-flash"},
+        planning={"planning_enabled": False},
+    )
+    roles = build(installation)
+    assert "planning" not in roles
+    settings = {role: roles[role]["settings"] for role in ("api", "runtime", "scheduler")}
+    route = settings["runtime"]["ai_node_route"]
+    assert route["id"] == "gemini"
+    assert route["profile"] == "gemini_interactions"
+    assert route["endpoint"] == "https://generativelanguage.googleapis.com/v1/interactions"
+    assert settings["api"]["ai_node_route"] == settings["scheduler"]["ai_node_route"] == route
+    assert settings["runtime"]["ai_node_api_key"] == key
+    for role in roles.keys() - {"runtime"}:
+        assert key not in json.dumps(roles[role])
+    assert "unused-key" not in json.dumps(roles)
+
+
+def test_unknown_ai_node_provider_does_not_fall_back_to_openai(installation: Installation) -> None:
+    configure(
+        installation,
+        api={"ai_node_provider": "anthropic", "ai_node_model": "requested-model"},
+        planning={"openai_api_key": "synthetic-openai-key"},
+    )
+    with pytest.raises(StandaloneError, match="STANDALONE_AI_NODE_PROVIDER_NOT_CONFIGURED"):
+        build(installation)
+
+
+def test_local_runtime_route_is_projected_with_external_processing_disabled(
+    installation: Installation,
+) -> None:
+    configure(
+        installation,
+        api={"ai_node_provider": "ollama", "ai_node_model": "local-model:tag"},
+        planning={
+            "planning_enabled": True,
+            "planning_external_processing_allowed": False,
+            "planning_providers": [
+                {
+                    "id": "ollama",
+                    "label": "Ollama",
+                    "profile": "ollama_chat",
+                    "endpoint": "http://localhost:11434/api/chat",
+                    "allowed_origins": ["http://localhost:11434"],
+                    "allow_local_http": True,
+                    "models": [{"id": "local-model:tag", "label": "Local model"}],
+                }
+            ],
+        },
+    )
+    roles = build(installation)
+    route = roles["api"]["settings"]["ai_node_route"]
+    for role in ("planning", "runtime", "scheduler"):
+        assert roles[role]["settings"]["ai_node_route"] == route
+        assert roles[role]["settings"]["ai_node_model"] == "local-model:tag"
+    assert roles["runtime"]["settings"]["ai_node_api_key"] is None

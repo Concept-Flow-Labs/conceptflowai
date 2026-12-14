@@ -14,8 +14,10 @@ from conceptflowai.planning.provider_wire import (
     BEDROCK_LUNA_ENDPOINT,
     COHERE_CHAT_ENDPOINT,
     DEEPSEEK_RESPONSES_ENDPOINT,
+    FIREWORKS_CHAT_ENDPOINT,
     GROQ_CHAT_ENDPOINT,
     OPENROUTER_CHAT_ENDPOINT,
+    TOGETHER_CHAT_ENDPOINT,
     XAI_RESPONSES_ENDPOINT,
 )
 
@@ -132,6 +134,24 @@ _PRESETS = (
         "openai/gpt-6-luna",
         "GPT-6 Luna",
     ),
+    _Preset(
+        "together",
+        "Together AI",
+        ("together_api_key",),
+        _CHAT,
+        TOGETHER_CHAT_ENDPOINT,
+        "Qwen/Qwen3.5-9B",
+        "Qwen3.5 9B",
+    ),
+    _Preset(
+        "fireworks",
+        "Fireworks AI",
+        ("fireworks_api_key",),
+        _CHAT,
+        FIREWORKS_CHAT_ENDPOINT,
+        "accounts/fireworks/models/kimi-k2p5",
+        "Kimi K2.5",
+    ),
 )
 
 PRESET_KEY_FIELDS = (
@@ -149,12 +169,16 @@ def _configured_key(config: PlanningConfiguration, fields: tuple[str, ...]) -> S
     return None
 
 
-def configured_provider_presets(config: PlanningConfiguration) -> tuple[ProviderPolicy, ...]:
+def configured_provider_presets(
+    config: PlanningConfiguration, *, provider_id: str | None = None
+) -> tuple[ProviderPolicy, ...]:
     from conceptflowai.planning.configuration import ModelPolicy, ProviderPolicy
 
     explicit = {policy.id for policy in config.planning_providers}
     policies = []
     for preset in _PRESETS:
+        if provider_id is not None and preset.id != provider_id:
+            continue
         key = _configured_key(config, preset.key_fields)
         if key is None or preset.id in explicit:
             continue
@@ -184,7 +208,7 @@ def configured_provider_presets(config: PlanningConfiguration) -> tuple[Provider
         )
 
     key = _configured_key(config, ("azure_openai_api_key",))
-    if key is not None and "azure" not in explicit:
+    if key is not None and "azure" not in explicit and provider_id in {None, "azure"}:
         if not config.azure_openai_endpoint or not config.azure_openai_deployment:
             raise PydanticCustomError(
                 "azure_openai_settings_incomplete",

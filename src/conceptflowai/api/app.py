@@ -194,9 +194,6 @@ def create_app(
 ) -> FastAPI:
     configuration = settings if settings is not None else Settings()
     infrastructure = probe if probe is not None else InfrastructureProbe(configuration)
-    ai_node_model = (
-        configuration.ai_node_model if configuration.planning_external_processing_allowed else None
-    )
     if runtime_kernel is not None:
         kernel = runtime_kernel
     else:
@@ -207,7 +204,10 @@ def create_app(
             python_image_digest=configuration.sandbox_image_digest
             if configuration.python_nodes_enabled
             else None,
-            ai_node_model=ai_node_model,
+            ai_node_model=configuration.active_ai_node_model(
+                configuration.planning_external_processing_allowed
+            ),
+            ai_node_route=configuration.ai_node_route,
             python_policy_version=configuration.sandbox_policy_version,
             connector_broker_digest=configuration.connector_broker_digest
             if configuration.connectors_enabled

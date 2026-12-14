@@ -647,6 +647,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"with the role names available ({error.code}).",
                 file=sys.stderr,
             )
+        elif error.code == "STANDALONE_AI_NODE_PROVIDER_NOT_CONFIGURED":
+            print(
+                "Set api.ai_node_provider to a provider ID configured in this installation.",
+                file=sys.stderr,
+            )
         elif error.code == "STANDALONE_MIGRATION_REVIEW_REQUIRED":
             print(
                 error.code

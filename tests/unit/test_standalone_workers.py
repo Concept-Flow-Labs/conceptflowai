@@ -373,6 +373,7 @@ def test_scheduler_pins_the_native_python_policy_for_timer_admission(
         sandbox_image_digest="sha256:" + "1" * 64,
         sandbox_policy_version="python-native-local-v1",
         ai_node_model="gpt-test-2026-01-15",
+        ai_node_route=None,
         report_nodes_enabled=True,
         connectors_enabled=True,
         connector_broker_digest="sha256:" + "2" * 64,

@@ -42,7 +42,6 @@ from conceptflowai.planning.functions import (
 )
 from conceptflowai.planning.prompts import catalog_snapshot
 from conceptflowai.planning.provider_types import PlanningProvider, ProviderError, Usage
-from conceptflowai.planning.providers import HttpPlanningProvider
 from conceptflowai.planning.repository import PlanningClaim, PlanningJobs, PlanningUsage
 from conceptflowai.planning.service import policy_hash
 from conceptflowai.workflows.documents import canonical_hash
@@ -54,14 +53,7 @@ def configured_provider(policy: ProviderPolicy) -> PlanningProvider:
     key = policy.api_key.get_secret_value() if policy.api_key else None
     if key == API_CREDENTIAL_MARKER:
         raise ProviderError("PLANNING_PROVIDER_UNAVAILABLE", usage_unknown=False)
-    return HttpPlanningProvider(
-        policy.profile,
-        endpoint=policy.endpoint,
-        allowed_origins=policy.allowed_origins,
-        api_key=key,
-        allow_local_http=policy.allow_local_http,
-        reasoning_effort=policy.reasoning_effort,
-    )
+    return policy.adapter(key)
 
 
 def priced_usage(
@@ -124,14 +116,17 @@ class PlanningWorker:
         self.settings, self.jobs, self.provider_factory = settings, jobs, provider_factory
         self.stopping = stopping or threading.Event()
         self.worker_id = "planning-" + uuid4().hex
+        route = getattr(settings, "ai_node_route", None)
+        allow_ai_node = settings.planning_external_processing_allowed or (
+            route is not None and not route.external_processing
+        )
         self.implementations = installed_kernel(
             python_image_digest=getattr(settings, "sandbox_image_digest", None)
             if getattr(settings, "python_nodes_enabled", False)
             else None,
             python_policy_version=getattr(settings, "sandbox_policy_version", "python-function-v1"),
-            ai_node_model=getattr(settings, "ai_node_model", None)
-            if settings.planning_external_processing_allowed
-            else None,
+            ai_node_model=getattr(settings, "ai_node_model", None) if allow_ai_node else None,
+            ai_node_route=route,
             connector_broker_digest=getattr(settings, "connector_broker_digest", None)
             if getattr(settings, "connectors_enabled", False)
             else None,

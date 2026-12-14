@@ -32,9 +32,12 @@ _MAX_COUNTER = 2**63 - 1
 BEDROCK_LUNA_ENDPOINT = "https://bedrock-mantle.us-east-1.api.aws/openai/v1/responses"
 COHERE_CHAT_ENDPOINT = "https://api.cohere.ai/compatibility/v1/chat/completions"
 DEEPSEEK_RESPONSES_ENDPOINT = "https://api.deepseek.com/responses"
+FIREWORKS_CHAT_ENDPOINT = "https://api.fireworks.ai/inference/v1/chat/completions"
 GROQ_CHAT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 OPENROUTER_CHAT_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+TOGETHER_CHAT_ENDPOINT = "https://api.together.ai/v1/chat/completions"
 XAI_RESPONSES_ENDPOINT = "https://api.x.ai/v1/responses"
+_HOSTED_CHAT_SCHEMA_ENDPOINTS = frozenset({FIREWORKS_CHAT_ENDPOINT, TOGETHER_CHAT_ENDPOINT})
 _LIMITED_SCHEMA_ENDPOINTS = frozenset(
     {
         BEDROCK_LUNA_ENDPOINT,
@@ -258,14 +261,20 @@ def request_body(
                 body["response_format"] = {"type": "json_object", "schema": schema}
                 body["max_tokens"] = request.max_output_tokens
             else:
+                schema_format: dict[str, Any] = {"name": "workflow_plan", "schema": schema}
+                if endpoint not in _HOSTED_CHAT_SCHEMA_ENDPOINTS:
+                    schema_format["strict"] = True
                 body["response_format"] = {
                     "type": "json_schema",
-                    "json_schema": {"name": "workflow_plan", "schema": schema, "strict": True},
+                    "json_schema": schema_format,
                 }
-                body["max_completion_tokens"] = request.max_output_tokens
+                token_field = (
+                    "max_tokens" if endpoint == TOGETHER_CHAT_ENDPOINT else "max_completion_tokens"
+                )
+                body[token_field] = request.max_output_tokens
                 if stream:
                     body["stream_options"] = {"include_usage": True}
-                if endpoint != GROQ_CHAT_ENDPOINT:
+                if endpoint != GROQ_CHAT_ENDPOINT and endpoint not in _HOSTED_CHAT_SCHEMA_ENDPOINTS:
                     body["store"] = False
             if endpoint == OPENROUTER_CHAT_ENDPOINT:
                 body["provider"] = {"require_parameters": True, "allow_fallbacks": False}

@@ -251,7 +251,9 @@ class RunService:
                 self.settings.run_active_timeout_seconds,
                 self.settings.runtime_max_active_runs,
                 self.settings.run_artifact_max_bytes,
-                self.settings.planning_external_workspace_denylist,
+                self.settings.planning_external_workspace_denylist
+                if self.settings.ai_node_external_processing
+                else (),
             ),
         )
 

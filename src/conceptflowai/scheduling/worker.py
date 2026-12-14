@@ -38,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
             if settings.python_nodes_enabled
             else None,
             ai_node_model=settings.ai_node_model,
+            ai_node_route=settings.ai_node_route,
             python_policy_version=settings.sandbox_policy_version,
             connector_broker_digest=settings.connector_broker_digest
             if settings.connectors_enabled

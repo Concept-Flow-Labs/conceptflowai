@@ -33,6 +33,7 @@ MANAGED_SETTINGS = frozenset(
         "runtime_database_url",
         "scheduler_database_url",
         "planning_database_url",
+        "ai_node_route",
         "delivery_database_url",
         "connection_database_url",
         "connector_database_url",
