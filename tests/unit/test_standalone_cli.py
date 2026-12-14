@@ -27,7 +27,7 @@ from conceptflowai.planning.configuration import PlanningConfiguration
 from conceptflowai.sandbox import SandboxError
 from conceptflowai.standalone import cli
 from conceptflowai.standalone import sandbox as native_sandbox
-from conceptflowai.standalone.postgres import NativePostgresError
+from conceptflowai.standalone.postgres import DatabaseError, PostgresDatabase
 from conceptflowai.standalone.state import (
     Installation,
     StandaloneError,
@@ -36,6 +36,9 @@ from conceptflowai.standalone.state import (
     read_json,
     write_private,
 )
+
+FIXTURE_DATABASE_URL = "postgresql://fixture-owner:fixture-secret@127.0.0.1/fixture"
+DATABASE = PostgresDatabase(FIXTURE_DATABASE_URL)
 
 
 @pytest.fixture
@@ -72,23 +75,16 @@ def process_fixture(monkeypatch: pytest.MonkeyPatch) -> Mock:
 def test_upgrade_only_opens_the_owned_stopped_installation(
     installation: Installation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    postgres = Mock()
-    server = Mock()
-    postgres.return_value.__enter__ = Mock(return_value=server)
-    postgres.return_value.__exit__ = Mock(return_value=False)
+    monkeypatch.setattr(PostgresDatabase, "from_dotenv", Mock(return_value=DATABASE))
     upgrade = Mock()
-    monkeypatch.setattr(cli, "NativePostgres", postgres)
-    monkeypatch.setattr("conceptflowai.standalone.migrations.upgrade_database", upgrade)
+    monkeypatch.setattr(cli, "upgrade_database", upgrade)
 
     args = ["upgrade", "--home", str(installation.home)]
     with installation_lock(installation.home):
         assert cli.main(args) == 2
-    postgres.assert_not_called()
+    upgrade.assert_not_called()
     assert cli.main(args) == 0
-    postgres.assert_called_once_with(
-        installation.home, installation.owner_password, installation.id.hex
-    )
-    upgrade.assert_called_once_with(server)
+    upgrade.assert_called_once_with(DATABASE, installation.role_passwords)
 
 
 def test_start_parser_passes_explicit_profile_without_reading_dotenv(
@@ -228,12 +224,10 @@ def test_config_prints_only_private_path_and_login_is_explicit(
     assert cli.main(["config", "--home", str(installation.home)]) == 0
     output = capsys.readouterr()
     assert output.out.strip() == str(installation.home / "config.json") and not output.err
-    assert installation.owner_password not in output.out
     assert cli.main(["login", "--home", str(installation.home)]) == 0
     output = capsys.readouterr()
     assert "username: admin" in output.out.lower()
     assert "password: admin" in output.out.lower()
-    assert installation.owner_password not in output.out
     assert all(password not in output.out for password in installation.role_passwords.values())
 
 
@@ -263,9 +257,9 @@ def test_missing_installation_offers_the_launch_command_without_creating_data(
     output = capsys.readouterr()
     assert output.out == "" and "STANDALONE_DIRECTORY_INVALID" in output.err
     assert "has not been started yet" in output.err
-    assert shlex.split(output.err.splitlines()[-1].removeprefix("To start it, run ")) == [
+    assert shlex.split(output.err.splitlines()[-1].removeprefix("To prepare it, run ")) == [
         "conceptflowai",
-        "start",
+        "init-db",
         "--home",
         str(missing),
     ]
@@ -285,7 +279,7 @@ def test_doctor_checks_resources_and_actual_confinement_without_initializing_a_h
     capsys: pytest.CaptureFixture[str],
     available: bool,
 ) -> None:
-    monkeypatch.setattr(cli, "postgres_binaries", lambda: tmp_path)
+    monkeypatch.setattr(PostgresDatabase, "from_dotenv", Mock(return_value=DATABASE))
     monkeypatch.setattr(cli, "web_directory", lambda: tmp_path)
     runner = Mock()
     if not available:
@@ -295,7 +289,7 @@ def test_doctor_checks_resources_and_actual_confinement_without_initializing_a_h
     missing = tmp_path.resolve() / "new"
     assert cli.main(["doctor", "--home", str(missing)]) == 0
     output = json.loads(capsys.readouterr().out)
-    assert output["postgres_binaries"] and output["frontend"]
+    assert output["database_url"] == "configured" and output["frontend"]
     assert output["docker_required"] is False and output["redis_required"] is False
     assert output["native_python"] == (
         "available" if available else "unavailable; no unrestricted fallback"
@@ -310,7 +304,7 @@ def test_doctor_checks_resources_and_actual_confinement_without_initializing_a_h
 def test_doctor_never_claims_availability_after_an_unexpected_probe_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "postgres_binaries", lambda: tmp_path)
+    monkeypatch.setattr(PostgresDatabase, "from_dotenv", Mock(return_value=DATABASE))
     monkeypatch.setattr(cli, "web_directory", lambda: tmp_path)
     runner = Mock()
     runner.ready.side_effect = OSError("synthetic-private-probe-detail")
@@ -338,7 +332,6 @@ def test_status_reports_only_matching_live_owned_supervisor(
         "version": __version__,
     }
     process.send_signal.assert_not_called()
-    assert installation.owner_password not in json.dumps(output)
 
 
 @pytest.mark.parametrize("state", ["ready", "starting", "stopped"])
@@ -696,11 +689,9 @@ def launcher_fixture(
     listener.getsockname.return_value = ("127.0.0.1", 8765)
     monkeypatch.setattr(socket, "socket", Mock(return_value=listener))
     monkeypatch.setattr(cli, "web_directory", lambda: installation.home)
-    monkeypatch.setattr(cli, "postgres_binaries", lambda: installation.home)
-    server = Mock()
-    server.start.return_value = server
-    server.stop.side_effect = lambda: events.append("database")
-    monkeypatch.setattr(cli, "NativePostgres", Mock(return_value=server))
+    monkeypatch.setattr(PostgresDatabase, "from_dotenv", Mock(return_value=DATABASE))
+    check = Mock()
+    monkeypatch.setattr(cli, "check_database", check)
     monkeypatch.setattr(cli, "prepare_owner", Mock(return_value=uuid4()))
     monkeypatch.setattr(
         cli,
@@ -729,7 +720,7 @@ def launcher_fixture(
         stop.set()
 
     monkeypatch.setattr(cli, "_wait_http", ready)
-    return events, server, children, signals, listener
+    return events, check, children, signals, listener
 
 
 def test_supervisor_success_closes_listener_stops_children_in_reverse_and_retains_data(
@@ -737,11 +728,12 @@ def test_supervisor_success_closes_listener_stops_children_in_reverse_and_retain
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    events, server, children, signals, listener = launcher_fixture(installation, monkeypatch)
+    events, check, children, signals, listener = launcher_fixture(installation, monkeypatch)
     original_login = read_json(installation.home / "login.json")
     assert cli.standalone(installation.home, 0, "disabled", False, True) == 0
-    assert events == ["api", "runtime", "database"]
-    assert len(children) == 2 and server.bootstrap.call_count == 1
+    assert events == ["api", "runtime"]
+    assert len(children) == 2
+    check.assert_called_once_with(DATABASE, installation.role_passwords)
     assert signals.call_args_list[-2].args == (signal.SIGINT, signal.SIG_DFL)
     assert signals.call_args_list[-1].args == (signal.SIGTERM, signal.SIG_DFL)
     result = json.loads(capsys.readouterr().out)
@@ -755,22 +747,19 @@ def test_supervisor_success_closes_listener_stops_children_in_reverse_and_retain
     listener.close.assert_called()
 
 
-def test_first_human_startup_shows_the_default_login_without_database_credentials(
+def test_human_startup_reports_local_url_and_login_command_without_database_credentials(
     installation: Installation,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     launcher_fixture(installation, monkeypatch)
-    monkeypatch.setattr(cli, "initialize", Mock(return_value=(installation, True)))
     assert cli.standalone(installation.home, 0, "disabled", False, False) == 0
     output = capsys.readouterr()
     assert output.out.startswith("Starting ConceptFlowAI")
     assert "Open ConceptFlowAI at http://localhost:8765/app/" in output.out
-    assert "username: admin" in output.out.lower()
-    assert "password: admin" in output.out.lower()
-    assert "Ctrl+C" in output.out
-    assert "doctor" not in output.out and str(installation.home) not in output.out
-    assert installation.owner_password not in output.out
+    assert "login --home" in output.out
+    assert "Password:" not in output.out
+    assert "Ctrl+C" in output.out and "doctor" not in output.out
     assert all(password not in output.out for password in installation.role_passwords.values())
 
 
@@ -815,11 +804,11 @@ def test_split_start_uses_backend_readiness_and_reports_the_web_url_without_buil
 def test_invalid_or_matching_web_port_never_starts_database(
     installation: Installation, monkeypatch: pytest.MonkeyPatch, web_port: int
 ) -> None:
-    _, server, _, _, listener = launcher_fixture(installation, monkeypatch)
+    _, check, _, _, listener = launcher_fixture(installation, monkeypatch)
     with pytest.raises(StandaloneError, match="STANDALONE_WEB_PORT_INVALID"):
         cli.standalone(installation.home, 8765, "disabled", False, False, web_port=web_port)
     listener.bind.assert_not_called()
-    server.start.assert_not_called()
+    check.assert_not_called()
 
 
 @pytest.mark.parametrize("custom_home", [False, True])
@@ -844,32 +833,34 @@ def test_resumed_startup_gives_copyable_login_command_without_reprinting_passwor
     assert "Password:" not in output and "Ctrl+C" in output
 
 
-def test_partial_worker_startup_failure_reaps_already_started_children_and_database(
+def test_partial_worker_startup_failure_reaps_already_started_children(
     installation: Installation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    events, server, children, signals, _ = launcher_fixture(installation, monkeypatch)
+    events, check, children, signals, _ = launcher_fixture(installation, monkeypatch)
     monkeypatch.setattr(
         cli,
         "_wait_worker",
         Mock(side_effect=[None, StandaloneError("STANDALONE_WORKER_EXITED_API")]),
     )
     with pytest.raises(StandaloneError, match="STANDALONE_WORKER_EXITED_API"):
-        cli._run_locked(installation.home, 0, "disabled", False, True)
-    assert events == ["api", "runtime", "database"] and len(children) == 2
+        cli._run_locked(installation.home, 0, "disabled", False, True, database=DATABASE)
+    assert events == ["api", "runtime"] and len(children) == 2
     assert read_json(installation.home / "status.json")["state"] == "stopped"
-    assert server.stop.call_count == 1 and signals.call_count == 4
+    check.assert_called_once_with(DATABASE, installation.role_passwords)
+    assert signals.call_count == 4
 
 
-def test_database_shutdown_failure_still_restores_signal_handlers_and_stopped_status(
+def test_database_check_failure_restores_signal_handlers_and_never_spawns_workers(
     installation: Installation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, server, _, signals, _ = launcher_fixture(installation, monkeypatch)
-    server.stop.side_effect = OSError("synthetic-private-db-detail")
-    with pytest.raises(OSError):
-        cli._run_locked(installation.home, 0, "disabled", False, True)
+    _, check, children, signals, listener = launcher_fixture(installation, monkeypatch)
+    check.side_effect = DatabaseError("STANDALONE_DATABASE_UNAVAILABLE")
+    with pytest.raises(DatabaseError, match="STANDALONE_DATABASE_UNAVAILABLE"):
+        cli._run_locked(installation.home, 0, "disabled", False, True, database=DATABASE)
     assert signals.call_args_list[-2].args == (signal.SIGINT, signal.SIG_DFL)
     assert signals.call_args_list[-1].args == (signal.SIGTERM, signal.SIG_DFL)
-    assert read_json(installation.home / "status.json")["state"] == "stopped"
+    assert not children and not (installation.home / "status.json").exists()
+    listener.close.assert_called_once()
 
 
 @pytest.mark.parametrize("port", [-1, 80, 65536, True])
@@ -879,7 +870,7 @@ def test_invalid_port_never_starts_components(
     listener = Mock()
     monkeypatch.setattr(socket, "socket", listener)
     with pytest.raises(StandaloneError, match="STANDALONE_PORT_INVALID"):
-        cli._run_locked(installation.home, port, "disabled", False, True)
+        cli._run_locked(installation.home, port, "disabled", False, True, database=DATABASE)
     listener.assert_not_called()
 
 
@@ -895,27 +886,38 @@ def test_safe_cli_failure_never_echoes_private_dependency_details(
     assert "synthetic-private-key" not in output.err + output.out
 
 
-@pytest.mark.parametrize(
-    ("platform", "remedy"),
-    [
-        ("darwin", "restart your Mac, then rerun the same command"),
-        ("linux", "Check your system's System V shared-memory limits"),
-    ],
-)
-def test_start_reports_postgres_shared_memory_exhaustion(
-    installation: Installation,
+@pytest.mark.parametrize("command", ["start", "init-db"])
+def test_native_launch_requires_database_url_in_dotenv_before_creating_a_home(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    platform: str,
-    remedy: str,
+    command: str,
 ) -> None:
-    failure = NativePostgresError("STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED")
-    monkeypatch.setattr(cli, "standalone", Mock(side_effect=failure))
-    monkeypatch.setattr(sys, "platform", platform)
-    assert cli.main(["start", "--home", str(installation.home)]) == 2
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DATABASE_URL", FIXTURE_DATABASE_URL)
+    home = tmp_path / "workspace"
+    assert cli.main([command, "--home", str(home)]) == 2
     diagnostic = capsys.readouterr().err
-    assert failure.code in diagnostic
-    assert remedy in diagnostic
+    assert "STANDALONE_DATABASE_URL_REQUIRED" in diagnostic
+    assert FIXTURE_DATABASE_URL not in diagnostic and not home.exists()
+
+
+def test_init_db_initializes_local_state_once_and_uses_configured_postgresql(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(f"DATABASE_URL={FIXTURE_DATABASE_URL}")
+    setup = Mock()
+    monkeypatch.setattr(cli, "initialize_database", setup)
+    home = tmp_path / "workspace"
+    args = ["init-db", "--home", str(home)]
+    assert cli.main(args) == 0
+    assert cli.main(args) == 0
+    assert all(
+        call.args[1] == Installation.load(home).role_passwords for call in setup.call_args_list
+    )
+    assert "fixture-secret" not in capsys.readouterr().out
+    assert not (home / "postgres").exists()
 
 
 def test_an_already_locked_installation_never_starts_a_second_supervisor(
@@ -924,7 +926,7 @@ def test_an_already_locked_installation_never_starts_a_second_supervisor(
     run = Mock()
     monkeypatch.setattr(cli, "_run_locked", run)
     monkeypatch.setattr(cli, "web_directory", lambda: installation.home)
-    monkeypatch.setattr(cli, "postgres_binaries", lambda: installation.home)
+    monkeypatch.setattr(PostgresDatabase, "from_dotenv", Mock(return_value=DATABASE))
     with (
         installation_lock(installation.home),
         pytest.raises(StandaloneError, match="STANDALONE_ALREADY_RUNNING"),
@@ -937,7 +939,7 @@ def test_duplicate_launch_points_to_the_running_apps_address(
     installation: Installation, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(cli, "web_directory", lambda: installation.home)
-    monkeypatch.setattr(cli, "postgres_binaries", lambda: installation.home)
+    monkeypatch.setattr(PostgresDatabase, "from_dotenv", Mock(return_value=DATABASE))
     with installation_lock(installation.home):
         assert cli.main(["start", "--home", str(installation.home)]) == 2
     output = capsys.readouterr()
@@ -958,16 +960,16 @@ def test_unavailable_python_is_never_advertised_or_replaced_with_unrestricted_ex
     capsys: pytest.CaptureFixture[str],
     mode: str,
 ) -> None:
-    _, server, _, signals, _ = launcher_fixture(installation, monkeypatch)
+    _, check, _, signals, _ = launcher_fixture(installation, monkeypatch)
     runner = Mock()
     runner.ready.side_effect = SandboxError("SANDBOX_NATIVE_UNAVAILABLE")
     monkeypatch.setattr(native_sandbox, "NativeRunner", Mock(return_value=runner))
     if mode == "required":
         with pytest.raises(StandaloneError, match="STANDALONE_NATIVE_PYTHON_UNAVAILABLE"):
-            cli._run_locked(installation.home, 0, mode, False, True)
-        server.start.assert_not_called()
+            cli._run_locked(installation.home, 0, mode, False, True, database=DATABASE)
+        check.assert_not_called()
     else:
-        assert cli._run_locked(installation.home, 0, mode, False, True) == 0
+        assert cli._run_locked(installation.home, 0, mode, False, True, database=DATABASE) == 0
         assert json.loads(capsys.readouterr().out)["python"] is False
     assert signals.call_count == 4
     runner.execute.assert_not_called()
@@ -985,7 +987,7 @@ def test_a_ready_native_probe_pins_the_profile_and_enables_capability(
     monkeypatch.setattr(native_sandbox, "NativeRunner", factory)
     profiles = Mock(return_value={"api": installation.home / "api"})
     monkeypatch.setattr(cli, "build_profiles", profiles)
-    assert cli._run_locked(installation.home, 0, "required", False, True) == 0
+    assert cli._run_locked(installation.home, 0, "required", False, True, database=DATABASE) == 0
     factory.assert_called_once_with(installation.home / "native-runner")
     runner.ready.assert_called_once()
     assert profiles.call_args.kwargs["native_python"] is True
@@ -996,12 +998,12 @@ def test_a_ready_native_probe_pins_the_profile_and_enables_capability(
 def test_listener_bind_failure_restores_handlers_and_does_not_initialize_a_database(
     installation: Installation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, server, _, signals, listener = launcher_fixture(installation, monkeypatch)
+    _, check, _, signals, listener = launcher_fixture(installation, monkeypatch)
     listener.bind.side_effect = OSError("synthetic-occupied-port")
     with pytest.raises(OSError):
-        cli._run_locked(installation.home, 8000, "disabled", False, True)
+        cli._run_locked(installation.home, 8000, "disabled", False, True, database=DATABASE)
     listener.close.assert_called_once()
-    server.start.assert_not_called()
+    check.assert_not_called()
     assert signals.call_count == 4
 
 
@@ -1029,7 +1031,7 @@ def test_busy_port_recommends_an_available_port_for_the_same_workspace(
     monkeypatch.setenv("HOME", str(user_home))
     home = user_home / ("workflows and files" if custom_home else ".conceptflowai")
     installation, _ = initialize(home)
-    _, server, _, _, listener = launcher_fixture(installation, monkeypatch)
+    _, check, _, _, listener = launcher_fixture(installation, monkeypatch)
     listener.bind.side_effect = OSError(errno.EADDRINUSE, "private-error-detail")
     args = ["start", "--port", "9876", *flags] + (["--home", str(home)] if custom_home else [])
     assert cli.main(args) == 2
@@ -1044,7 +1046,7 @@ def test_busy_port_recommends_an_available_port_for_the_same_workspace(
     assert cli.main(remedy[1:]) == 0
     start.assert_called_once_with(home, 0, python_mode, open_browser, json_output, web_port=None)
     listener.bind.assert_called_once_with(("127.0.0.1", 9876))
-    server.start.assert_not_called()
+    check.assert_not_called()
 
 
 @pytest.mark.parametrize("failure_point", ["bind", "listen"])
@@ -1054,24 +1056,24 @@ def test_non_conflicting_listener_errors_do_not_suggest_changing_ports(
     capsys: pytest.CaptureFixture[str],
     failure_point: str,
 ) -> None:
-    _, server, _, _, listener = launcher_fixture(installation, monkeypatch)
+    _, check, _, _, listener = launcher_fixture(installation, monkeypatch)
     failure = errno.EACCES if failure_point == "bind" else errno.EADDRINUSE
     getattr(listener, failure_point).side_effect = OSError(failure, "private-error-detail")
     assert cli.main(["start", "--port", "8765", "--home", str(installation.home)]) == 2
     output = capsys.readouterr()
     assert "already in use" not in output.err and "--port" not in output.err
     assert "private-error-detail" not in output.err
-    server.start.assert_not_called()
+    check.assert_not_called()
 
 
 def test_listener_constructor_failure_still_restores_signal_handlers(
     installation: Installation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, server, _, signals, listener = launcher_fixture(installation, monkeypatch)
+    _, check, _, signals, listener = launcher_fixture(installation, monkeypatch)
     monkeypatch.setattr(socket, "socket", Mock(side_effect=OSError("synthetic-no-descriptors")))
     with pytest.raises(OSError):
-        cli._run_locked(installation.home, 8000, "disabled", False, True)
-    server.start.assert_not_called()
+        cli._run_locked(installation.home, 8000, "disabled", False, True, database=DATABASE)
+    check.assert_not_called()
     listener.close.assert_not_called()
     assert signals.call_args_list[-2].args == (signal.SIGINT, signal.SIG_DFL)
     assert signals.call_args_list[-1].args == (signal.SIGTERM, signal.SIG_DFL)
@@ -1087,6 +1089,6 @@ def test_a_worker_crash_after_readiness_stops_all_remaining_components(
 
     monkeypatch.setattr(cli, "_wait_http", crash)
     with pytest.raises(StandaloneError, match="STANDALONE_WORKER_EXITED"):
-        cli._run_locked(installation.home, 0, "disabled", False, True)
-    assert events == ["api", "runtime", "database"] and len(children) == 2
+        cli._run_locked(installation.home, 0, "disabled", False, True, database=DATABASE)
+    assert events == ["api", "runtime"] and len(children) == 2
     assert signals.call_count == 4

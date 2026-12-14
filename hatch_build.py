@@ -203,13 +203,12 @@ def release_files(root: Path, target: str) -> dict[str, str]:
             else path.relative_to(root)
         )
         mapping[str(path)] = destination.as_posix()
-    for relative, packaged in (
-        ("alembic.ini", "alembic.ini"),
-        ("infra/compose/initdb/010-roles.sql", "roles.sql"),
-    ):
+    for relative in ("alembic.ini", "infra/compose/initdb/010-roles.sql"):
+        if target == "wheel" and relative != "alembic.ini":
+            continue
         path = root / relative
         _regular(path, 1024 * 1024)
-        destination = "conceptflowai/_standalone/" + packaged if target == "wheel" else relative
+        destination = "conceptflowai/_standalone/alembic.ini" if target == "wheel" else relative
         mapping[str(path)] = destination
     import configparser
 

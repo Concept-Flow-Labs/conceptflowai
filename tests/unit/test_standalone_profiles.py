@@ -27,7 +27,7 @@ from conceptflowai.config import (
 )
 from conceptflowai.connectors.broker import BrokerSettings, implementation_digest
 from conceptflowai.standalone import profiles
-from conceptflowai.standalone.postgres import NativePostgres
+from conceptflowai.standalone.postgres import PostgresDatabase
 from conceptflowai.standalone.state import (
     MANAGED_SETTINGS,
     Installation,
@@ -58,7 +58,9 @@ def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[In
 
 
 def build(installation: Installation, **changes: Any) -> dict[str, dict[str, Any]]:
-    database = NativePostgres(installation.home, installation.owner_password, installation.id.hex)
+    database = PostgresDatabase(
+        "postgresql://fixture-owner:fixture-secret@db.example.test/fixture?sslmode=verify-full"
+    )
     options: dict[str, Any] = {
         "port": 8010,
         "parent_pid": os.getpid(),
@@ -174,7 +176,9 @@ def test_default_role_profiles_use_only_their_own_database_credential(
         assert url.username == database_role
         assert url.password == installation.role_passwords[database_role]
         encoded = json.dumps(document)
-        assert installation.owner_password not in encoded
+        assert "fixture-secret" not in encoded
+        assert url.host == "db.example.test" and url.database == "fixture"
+        assert url.query["sslmode"] == "verify-full"
         assert read_json(installation.home / "login.json")["password"] not in encoded
         assert all(
             password not in encoded

@@ -74,6 +74,19 @@ jobs:
           wheel=(dist/*.whl)
           wheel-env/bin/python -m pip install "${wheel[0]}"
           wheel-env/bin/python -m pip check
+          # Provision a disposable PostgreSQL server for the test client.
+          wheel-env/bin/python -m pip install --no-deps embedded-postgres==18.6.3
+          pg_bin="$(wheel-env/bin/python -c 'from importlib.metadata import distribution; print(distribution("embedded-postgres").locate_file("embedded_postgres/pginstall/bin"))')"
+          pg_test="$(mktemp -d /tmp/cfa-wheel-pg.XXXXXX)"
+          pg_password="$(wheel-env/bin/python -c 'from secrets import token_urlsafe; print(token_urlsafe(32))')"
+          (umask 077; printf '%s\n' "$pg_password" > "$pg_test/password")
+          "$pg_bin/initdb" -D "$pg_test/data" -U wheel_admin --pwfile="$pg_test/password" \
+            --auth-local=scram-sha-256 --auth-host=reject --locale=C --encoding=UTF8 --no-instructions
+          rm "$pg_test/password"
+          trap '"$pg_bin/pg_ctl" -D "$pg_test/data" -m fast -w stop' EXIT
+          "$pg_bin/pg_ctl" -D "$pg_test/data" -l "$pg_test/postgres.log" \
+            -o "-c listen_addresses= -k $pg_test" -w start
+          export CFA_SMOKE_DATABASE_URL="postgresql://wheel_admin:$pg_password@/postgres?host=$pg_test"
           wheel-env/bin/python -I "$GITHUB_WORKSPACE/infra/testing/installed_wheel_smoke.py"
           wheel-env/bin/python -m pip install "${wheel[0]}[connector-mysql,connector-sqlserver]"
           wheel-env/bin/python -m pip check

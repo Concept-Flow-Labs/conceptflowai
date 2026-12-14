@@ -10,8 +10,14 @@ repository root, install the locked dependencies once:
 make bootstrap
 ```
 
+Create an empty database on your PostgreSQL server and set its administrator
+`DATABASE_URL` in the repository root's private `.env`. The
+[`.env.sample`](../.env.sample) lists the setting. Run `make native-init`
+once to apply migrations and create restricted service accounts.
+[PostgreSQL setup and credentials](operations/local-release.md#configure-postgresql)
+
 In the first terminal, run `make native-backend`. It starts the loopback API on
-port 8001 and supervises the native PostgreSQL database, runtime, scheduler,
+port 8001 and supervises the runtime, scheduler,
 artifact worker, and connector broker. The native sandbox starts when its
 confinement check passes. The launcher also starts any configured planning,
 mailbox intake, and delivery workers.
@@ -21,8 +27,8 @@ backend is ready, open [the app](http://localhost:8000/app/). Vite handles
 frontend hot reload and proxies API requests, including local sign-in and file
 transfers. On a fresh workspace, sign in with `admin` / `admin`.
 
-The development workspace is saved in the checkout's ignored
-`.conceptflowai/` directory. It uses the standalone single-owner sign-in, SQL
+The development workspace keeps records in your PostgreSQL database and private
+files in the checkout's ignored `.conceptflowai/` directory. It uses the standalone single-owner sign-in, SQL
 queues, and private local file storage. The Docker contributor workspace has
 separate data and uses Keycloak and Redis. Configure optional native integrations
 using the [standalone configuration guide](operations/local-release.md#configure-an-integration).
@@ -33,13 +39,8 @@ Press Ctrl+C in each terminal to stop. After backend source edits, restart
 `make native-backend`. To observe a service in another terminal, for example,
 run `tail -f .conceptflowai/logs/runtime.log`. To use different ports, pass the
 same `NATIVE_API_PORT` and `NATIVE_WEB_PORT` values to both Make commands.
-`NATIVE_HOME` on `make native-backend` selects a different private workspace.
-
-If startup reports `STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED`, PostgreSQL
-could not allocate a System V shared-memory segment. On macOS, save your work,
-restart the Mac, and rerun `make native-backend`. The limit applies across all
-processes, including a PostgreSQL server started in its own terminal.
-[PostgreSQL kernel resource limits](https://www.postgresql.org/docs/18/kernel-resources.html)
+`NATIVE_HOME` selects a different private workspace. Pass the same value to
+`make native-init` and `make native-backend`.
 
 ## Start with Docker Compose
 

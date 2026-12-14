@@ -17,7 +17,7 @@ import psutil
 import pytest
 
 from conceptflowai.standalone import profiles
-from conceptflowai.standalone.postgres import NativePostgres
+from conceptflowai.standalone.postgres import PostgresDatabase
 from conceptflowai.standalone.state import (
     Installation,
     StandaloneError,
@@ -263,7 +263,9 @@ def test_invalid_local_policy_collections_produce_fixed_configuration_errors(
         {"format": "conceptflowai-native-config-v1", service: {key: value}},
     )
     monkeypatch.setattr(profiles, "web_directory", lambda: installation.home)
-    database = NativePostgres(installation.home, installation.owner_password, installation.id.hex)
+    database = PostgresDatabase(
+        "postgresql://fixture-owner:fixture-secret@db.example.test/fixture?sslmode=verify-full"
+    )
     with pytest.raises(StandaloneError, match="STANDALONE_CONFIGURATION_INVALID"):
         profiles.build_profiles(
             installation,

@@ -24,22 +24,33 @@ source .venv/bin/activate
 python -m pip install ./conceptflowai-0.1.0-py3-none-any.whl
 ```
 
-Start the app with one command.
+An existing PostgreSQL server and a dedicated, empty database are prerequisites.
+In the folder where you run ConceptFlowAI, put the database administrator's URL
+in a private `.env` file. Replace the example connection details with your own.
+
+```dotenv
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/conceptflowai
+```
+
+Run `conceptflowai init-db` once to create the restricted database roles and
+apply migrations. Then start the app. [PostgreSQL setup](docs/operations/local-release.md#configure-postgresql)
 
 ```sh
+conceptflowai init-db
 conceptflowai start
 ```
 
 Your browser opens automatically. Choose **Sign in to your workspace**. On a
 new installation, the username is **`admin`** and the password is **`admin`**.
 
-The app starts everything it needs to run workflows. Leave the terminal open
+The app starts its API and workers. Leave the terminal open
 while you work or want scheduled runs to start. Press **Ctrl+C** to stop. Your
-work is saved in `~/.conceptflowai`. To return later, open a terminal in the same
+workflow records live in PostgreSQL, and private files and settings live in
+`~/.conceptflowai`. To return later, open a terminal in the same
 folder, run `source .venv/bin/activate`, then `conceptflowai start`.
 
 When a new release requires a database upgrade, stop the app, back up the
-installation home, and run `conceptflowai upgrade` from the updated environment.
+PostgreSQL database and installation home, and run `conceptflowai upgrade` from the updated environment.
 Then run `conceptflowai start`. Pass the same `--home` to each command if you use
 a custom location.
 
@@ -134,12 +145,11 @@ for the supported steps and Python source review.
 
 ## Configure AI assistance
 
-Add your provider’s key to a private file named `.env` in the folder where you
-run `conceptflowai start`. This command creates the file if needed and gives
-only your user access.
+Add your provider’s key to the same `.env` that contains `DATABASE_URL`.
+Restrict the file to your user.
 
 ```sh
-touch .env && chmod 600 .env
+chmod 600 .env
 ```
 
 Open `.env` in a text editor. For OpenAI, add the following line and replace
@@ -194,6 +204,7 @@ JSON workflow if its execution pins are out of date.
 
 | If you see this | Try this |
 | --- | --- |
+| Startup asks for a PostgreSQL URL or reports an uninitialized database | Set `DATABASE_URL` in the launch directory's `.env` and run `conceptflowai init-db` for your dedicated database. For source development, use `make native-init`. [PostgreSQL setup](docs/operations/local-release.md#configure-postgresql) |
 | The browser didn't open | Open the local URL printed by `conceptflowai start`. From another terminal with the environment active, `conceptflowai status` shows the running address. |
 | Sign-in fails on an existing installation | Run `conceptflowai login` to see the username and password saved for that installation. |
 | Sign-in on the split-service development server | Use `admin` / `admin`. For a local Keycloak realm seeded with the old login, see [Fixture sign-in](docs/development.md#fixture-sign-in). |
@@ -214,22 +225,21 @@ routing in JSON workflows.
 ## Contributing
 
 For Docker-free development on macOS or Linux, install Git, Make, uv, Node.js 22,
-and pnpm 10.11.0. From the repository root run `make bootstrap`, then leave these
-commands running in two terminals:
+and pnpm 10.11.0. Set `DATABASE_URL` for your PostgreSQL database in the checkout's
+`.env`. From the repository root, run `make bootstrap` and `make native-init`
+once, then start these commands in two terminals:
 
 | Terminal | Command | Runs |
 | --- | --- | --- |
-| Backend | `make native-backend` | API, local PostgreSQL, and workers |
+| Backend | `make native-backend` | API and workers connected to your PostgreSQL server |
 | Web | `make native-web` | Vite with frontend hot reload |
 
 Open [the development app](http://localhost:8000/app/) and sign in with
 `admin` / `admin` on a fresh checkout workspace. Each checkout stores this
-mode's data in its private `.conceptflowai/` directory.
-If macOS reports `STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED`, save your work,
-restart the Mac, and rerun `make native-backend`.
+mode's private files and settings in `.conceptflowai/`.
 [Docker-free contributor setup](docs/development.md#run-from-source-without-docker)
 
-For the Compose contributor stack with isolated Python functions enabled,
+For the disposable Compose contributor fixture with isolated Python functions enabled,
 install Git and Docker with Compose v2, then run:
 
 ```sh

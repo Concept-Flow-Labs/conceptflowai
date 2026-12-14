@@ -25,10 +25,16 @@ from typing import Any
 
 import psutil
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from conceptflowai import __version__
 from conceptflowai.standalone.defaults import DEFAULT_USERNAME
-from conceptflowai.standalone.postgres import NativePostgres, NativePostgresError, postgres_binaries
+from conceptflowai.standalone.migrations import (
+    check_database,
+    initialize_database,
+    upgrade_database,
+)
+from conceptflowai.standalone.postgres import DatabaseError, PostgresDatabase
 from conceptflowai.standalone.profiles import (
     build_profiles,
     prepare_owner,
@@ -262,13 +268,15 @@ def standalone(
 ) -> int:
     if os.name != "posix":
         raise StandaloneError("STANDALONE_PLATFORM_UNSUPPORTED")
+    database = PostgresDatabase.from_dotenv()
     if web_port is None:
         web_directory()
-    postgres_binaries()
     with installation_lock(home):
         if not json_output:
             print("Starting ConceptFlowAI…", flush=True)
-        return _run_locked(home, port, python_mode, open_browser, json_output, web_port=web_port)
+        return _run_locked(
+            home, port, python_mode, open_browser, json_output, database=database, web_port=web_port
+        )
 
 
 def _run_locked(
@@ -278,6 +286,7 @@ def _run_locked(
     open_browser: bool,
     json_output: bool,
     *,
+    database: PostgresDatabase,
     web_port: int | None = None,
 ) -> int:
     if os.name != "posix":
@@ -288,14 +297,12 @@ def _run_locked(
         type(web_port) is not int or not 1024 <= web_port <= 65535 or port == web_port
     ):
         raise StandaloneError("STANDALONE_WEB_PORT_INVALID")
-    postgres_binaries()
     stopping = threading.Event()
     previous = {
         signum: signal.signal(signum, lambda *_: stopping.set())
         for signum in (signal.SIGINT, signal.SIGTERM)
     }
     children: list[Child] = []
-    server: NativePostgres | None = None
     installation: Installation | None = None
     status: dict[str, Any] | None = None
     listener: socket.socket | None = None
@@ -312,7 +319,10 @@ def _run_locked(
         selected_port = listener.getsockname()[1]
         if selected_port == web_port:
             raise StandaloneError("STANDALONE_WEB_PORT_INVALID")
-        installation, created = initialize(home)
+        manifest = home / "installation.json"
+        if not manifest.exists() and not manifest.is_symlink():
+            raise DatabaseError("STANDALONE_DATABASE_NOT_INITIALIZED")
+        installation = Installation.load(home)
         from conceptflowai.sandbox import SandboxError
         from conceptflowai.standalone.sandbox import NativeRunner
 
@@ -327,12 +337,11 @@ def _run_locked(
                 native_ready = False
         if python_mode == "required" and not native_ready:
             raise StandaloneError("STANDALONE_NATIVE_PYTHON_UNAVAILABLE")
-        server = NativePostgres(home, installation.owner_password, installation.id.hex).start()
-        server.bootstrap(installation.role_passwords)
-        owner = prepare_owner(installation, server)
+        check_database(database, installation.role_passwords)
+        owner = prepare_owner(installation, database)
         profiles = build_profiles(
             installation,
-            server,
+            database,
             port=selected_port,
             parent_pid=os.getpid(),
             native_python=native_ready,
@@ -404,14 +413,7 @@ def _run_locked(
             if web_port is not None:
                 print(f"Backend ready at {origin}. Start Vite in another terminal.", flush=True)
             print("Open ConceptFlowAI at " + status["url"], flush=True)
-            if created:
-                print("Username: " + DEFAULT_USERNAME, flush=True)
-                print("Password: " + read_json(home / "login.json")["password"], flush=True)
-            else:
-                print(
-                    "For your sign-in details, run " + _local_command(home, "login"),
-                    flush=True,
-                )
+            print("For your sign-in details, run " + _local_command(home, "login"), flush=True)
             if python_mode == "auto" and not native_ready:
                 print(
                     "Python function steps are unavailable on this computer. "
@@ -433,16 +435,12 @@ def _run_locked(
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 child.stop()
         try:
-            if server is not None:
-                server.stop()
+            if installation is not None and status is not None:
+                status["state"], status["children"] = "stopped", []
+                write_private(home / "status.json", status)
         finally:
-            try:
-                if installation is not None and status is not None:
-                    status["state"], status["children"] = "stopped", []
-                    write_private(home / "status.json", status)
-            finally:
-                for signum, handler in previous.items():
-                    signal.signal(signum, handler)
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -457,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         prog="conceptflowai",
         title="Commands",
-        metavar="{start,login,status,stop,upgrade,workflow}",
+        metavar="{init-db,start,login,status,stop,upgrade,workflow}",
     )
     start = commands.add_parser(
         "start", help="Start the local app", description="Start the local app."
@@ -473,6 +471,7 @@ def main(argv: list[str] | None = None) -> int:
         "--json", action="store_true", help="Print safe startup metadata without the password"
     )
     for command, description in (
+        ("init-db", "Prepare an empty PostgreSQL database for this installation"),
         ("login", "Show your username and password"),
         ("status", "Show whether the app is running and where to open it"),
         ("stop", "Stop the app and keep your saved work"),
@@ -508,11 +507,15 @@ def main(argv: list[str] | None = None) -> int:
             result: dict[str, Any] = {
                 "python": sys.version.split()[0],
                 "platform_supported": os.name == "posix",
-                "postgres_binaries": postgres_binaries().is_dir(),
                 "frontend": web_directory().is_dir(),
                 "docker_required": False,
                 "redis_required": False,
             }
+            try:
+                PostgresDatabase.from_dotenv()
+                result["database_url"] = "configured"
+            except DatabaseError as error:
+                result["database_url"] = error.code
             from conceptflowai.sandbox import SandboxError
             from conceptflowai.standalone.sandbox import NativeRunner
 
@@ -533,22 +536,25 @@ def main(argv: list[str] | None = None) -> int:
             except FileNotFoundError:
                 print(
                     "This workspace has not been started yet (STANDALONE_DIRECTORY_INVALID).\n"
-                    "To start it, run " + _local_command(home, "start"),
+                    "To prepare it, run " + _local_command(home, "init-db"),
                     file=sys.stderr,
                 )
                 return 2
+        if args.command == "init-db":
+            database = PostgresDatabase.from_dotenv()
+            with installation_lock(home):
+                installation, _ = initialize(home)
+                initialize_database(database, installation.role_passwords)
+            print("PostgreSQL database is ready.")
+            return 0
         installation = Installation.load(home)
         if args.command == "config":
             print(home / "config.json")
             return 0
         if args.command == "upgrade":
-            from conceptflowai.standalone.migrations import upgrade_database
-
-            with (
-                installation_lock(home),
-                NativePostgres(home, installation.owner_password, installation.id.hex) as server,
-            ):
-                upgrade_database(server)
+            database = PostgresDatabase.from_dotenv()
+            with installation_lock(home):
+                upgrade_database(database, installation.role_passwords)
             print("Local database is up to date.")
             return 0
         if args.command == "login":
@@ -589,7 +595,7 @@ def main(argv: list[str] | None = None) -> int:
             raise StandaloneError("STANDALONE_STOP_TIMEOUT") from None
         print("Stopped the owned local installation; data is retained.")
         return 0
-    except (StandaloneError, NativePostgresError) as error:
+    except (StandaloneError, DatabaseError) as error:
         if error.code == "STANDALONE_ALREADY_RUNNING":
             print(
                 f"ConceptFlowAI is already running ({error.code}).\n"
@@ -618,17 +624,29 @@ def main(argv: list[str] | None = None) -> int:
                 f"({error.code}).",
                 file=sys.stderr,
             )
-        elif error.code == "STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED":
+        elif error.code in {"STANDALONE_DATABASE_URL_REQUIRED", "STANDALONE_DATABASE_URL_INVALID"}:
             print(
-                f"PostgreSQL reached the system's shared-memory limit ({error.code}).",
+                "Set DATABASE_URL to your PostgreSQL administrator URL in the launch "
+                f"directory's .env ({error.code}).",
                 file=sys.stderr,
             )
-            remedy = (
-                "Save your work, restart your Mac, then rerun the same command."
-                if sys.platform == "darwin"
-                else "Check your system's System V shared-memory limits before retrying."
+        elif error.code == "STANDALONE_DATABASE_NOT_INITIALIZED":
+            print(
+                f"Prepare a PostgreSQL database for this workspace ({error.code}). Run "
+                + _local_command(home, "init-db"),
+                file=sys.stderr,
             )
-            print(remedy, file=sys.stderr)
+        elif error.code == "STANDALONE_DATABASE_ADMIN_REQUIRED":
+            print(
+                f"Database setup and upgrades require a PostgreSQL superuser ({error.code}).",
+                file=sys.stderr,
+            )
+        elif error.code == "STANDALONE_DATABASE_ROLE_EXISTS":
+            print(
+                "This PostgreSQL server already has ConceptFlowAI roles. Use a server "
+                f"with the role names available ({error.code}).",
+                file=sys.stderr,
+            )
         elif error.code == "STANDALONE_MIGRATION_REVIEW_REQUIRED":
             print(
                 error.code
@@ -638,6 +656,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             print(error.code + ". Review the local profile and its private logs.", file=sys.stderr)
+        return 2
+    except SQLAlchemyError:
+        print("Could not connect to the configured PostgreSQL database.", file=sys.stderr)
         return 2
     except (ValueError, OSError, psutil.Error) as error:
         message = "STANDALONE_CONFIGURATION_OR_STARTUP_INVALID. Review the private logs."

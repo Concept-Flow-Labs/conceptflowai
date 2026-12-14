@@ -20,13 +20,14 @@ export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 .PHONY: python-sandbox-build python-sandbox-broker
 .PHONY: plan-integration-isolated test-integration-isolated test-integration-harness
 .PHONY: operations-help test-docs
-.PHONY: package standalone native-backend native-web help-dev
+.PHONY: package standalone native-init native-backend native-web help-dev
 .PHONY: backup-check restore-drill
 RESTORE_ARGS ?=
 
 help:
 	@printf '%s\n' \
 	  'Start the installed app: conceptflowai start' \
+	  'First-time setup requires DATABASE_URL in .env and conceptflowai init-db.' \
 	  'Keep the terminal open while you use the browser. Press Ctrl+C to stop.' \
 	  'For installation and your first workflow, see README.md.' \
 	  'For contributor build and test commands, run make help-dev.'
@@ -45,8 +46,9 @@ help-dev:
 	  'check-web         Check browser lint/types/tests and API-type drift' \
 	  'build-web         Build the production browser assets' \
 	  'package           Build the complete pip-installable wheel and source archive' \
-	  'standalone        Start the native local app without Docker (after build-web)' \
-	  'native-backend    Start the native API, PostgreSQL and workers for local development' \
+	  'standalone        Start the native local app after build-web and database setup' \
+	  'native-init       Prepare the PostgreSQL database from DATABASE_URL in .env' \
+	  'native-backend    Start the native API and workers using your PostgreSQL database' \
 	  'native-web        Start Vite for the native backend in a second terminal' \
 	  'artifact-worker   Run the separate artifact validation worker' \
 	  'artifact-scan-once Process one pending artifact validation job' \
@@ -268,6 +270,9 @@ package: build-web
 
 standalone:
 	$(UV) run --locked conceptflowai start
+
+native-init:
+	$(UV) run --locked conceptflowai init-db --home "$(NATIVE_HOME)"
 
 native-backend:
 	$(UV) run --locked conceptflowai start --home "$(NATIVE_HOME)" --port "$(NATIVE_API_PORT)" --web-port "$(NATIVE_WEB_PORT)" --no-browser

@@ -5,8 +5,8 @@ installation, integration settings, runtime limits and upgrades.
 
 ## Native wheel installation
 
-Install the wheel in a Python 3.13 or newer environment, then run
-`conceptflowai start` to initialize or resume the application and its workers.
+Install the wheel in a Python 3.13 or newer environment, then
+[configure PostgreSQL](#configure-postgresql) before starting the application.
 [Installation instructions](../../README.md#install-and-start)
 
 New installations use username `admin` and password `admin`. Existing installations
@@ -15,13 +15,13 @@ Infrastructure passwords and keys remain generated per installation.
 
 To switch Python versions, stop the app, create a new virtual environment with
 the desired interpreter, install the wheel there and start it with the same app
-home. Saved workflows and past results live in the app home. Published revisions
+home and database. Workflow records live in PostgreSQL and local result files
+live in the app home. Published revisions
 record their execution environment, including the Python version. Validate and
 republish workflows whose installed implementation has changed, then review
 any schedules or webhooks that point to an older revision.
 
-The profile uses bundled PostgreSQL 18.6 (dependency
-`embedded-postgres==18.6.3`), scoped database roles and row security, private
+The profile connects to your PostgreSQL server and uses scoped database roles and row security, private
 local versioned objects, a local owner sign-in flow and SQL-polling workers.
 Docker, Redis, Keycloak, S3 and Node are not runtime prerequisites for this profile.
 Node/pnpm are needed only when building the browser assets from a checkout.
@@ -44,14 +44,43 @@ provider keys in the launch folder’s `.env` and in its process environment.
 Configure IMAP in `config.json`. The local owner has no verified email address for report notices. Native workspace erasure and
 live multi-user/provider certification are not asserted. A future schema or
 PostgreSQL major-version change requires a reviewed migration/backup procedure;
-startup refuses to silently upgrade an existing cluster.
+startup checks the schema version before launching workers.
 
 `make package` builds the wheel and a source archive containing the compiled
 frontend. The CI workflow makes both files available as build artifacts.
 
+### Configure PostgreSQL
+
+Create a dedicated, empty database on a PostgreSQL server you administer. In
+the folder where you will run ConceptFlowAI, create a private `.env` file and
+set the administrator's database URL. For example:
+
+```dotenv
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/conceptflowai
+```
+
+Use your database name and credentials. URL-encode special characters in the
+password. For a remote server, use `sslmode=verify-full` and configure the
+server's CA with `sslrootcert` if needed. [PostgreSQL TLS settings](https://www.postgresql.org/docs/17/libpq-ssl.html)
+
+Run `conceptflowai init-db` once. The migration chain needs a PostgreSQL
+superuser to create restricted roles and assign function ownership. The
+initializer checks that the database is empty and refuses to replace existing
+ConceptFlowAI roles. PostgreSQL role names are cluster-wide, so each standalone
+installation needs a server where those names are available. The API and workers
+receive separate generated credentials. Use the same `.env` directory and
+installation home for subsequent launches.
+
+To keep data from an older bundled-database installation, back up and restore
+its database and matching role credentials to your PostgreSQL server, and use
+the same installation home. Run `conceptflowai upgrade` if the restored schema
+needs migrations. Starting against an empty database creates a fresh workspace
+after initialization.
+
 ### Launcher commands
 
 ```sh
+conceptflowai init-db                # prepare the database from .env
 conceptflowai start
 conceptflowai status
 conceptflowai login                 # show this installation's username and password
@@ -71,17 +100,16 @@ environment and reinstall the application:
 python -m pip install --force-reinstall --no-deps /path/to/conceptflowai-0.1.0-py3-none-any.whl
 ```
 
-For a schema upgrade, stop the installation and back up its home directory
+For a schema upgrade, stop the installation and back up its database and home directory
 before running `conceptflowai upgrade`. The command locks the installation,
-uses its private database owner, and runs the bundled migrations before normal
+uses the database administrator configured in `.env`, and runs the migrations before normal
 startup. Use the same `--home` on all commands for a custom installation.
 
 The explicit `conceptflowai standalone` command remains an equivalent launch
 alias. Use the same `--home` with every command for a custom installation.
 `--port 0` selects an available port and prints its URL. Existing directories must be owned
 by you, private (0700), and either empty or initialized by this launcher. The
-launcher refuses an occupied port or a conflicting running installation. It never
-adopts another PostgreSQL cluster.
+launcher refuses an occupied port or a conflicting running installation.
 Run it as your ordinary user, without `sudo`.
 
 ### Configure an integration
@@ -188,9 +216,9 @@ The launcher validates the settings, creates separate private worker profiles,
 and supplies real provider credentials only to the matching worker. The API gets
 masked policy metadata. For recognized AI settings, an explicit `config.json`
 value takes precedence over an exported variable, followed by the value in the
-launch folder’s `.env`. The launcher manages database passwords, storage keys,
-paths and broker pins. Keep generated `installation.json`, `profiles/` and
-database files under its control.
+launch folder’s `.env`. The launcher generates restricted database role
+passwords, storage keys and broker pins. Keep `installation.json` and
+`profiles/` private.
 
 The complete installation directory contains credentials and user data. Preserve
 it when resuming; a backup must cover the stopped database and private object files

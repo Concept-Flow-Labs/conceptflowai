@@ -77,7 +77,7 @@ def test_release_mapping_bundles_ui_notices_and_exact_migration_resources(
         assert "conceptflowai/_web/assets/THIRD_PARTY_NOTICES.txt" in values
         assert "conceptflowai/_standalone/migrations/versions/0001_fixture.py" in values
         assert "conceptflowai/_standalone/alembic.ini" in values
-        assert "conceptflowai/_standalone/roles.sql" in values
+        assert "conceptflowai/_standalone/roles.sql" not in values
     else:
         assert "apps/web/dist/index.html" in values
         assert "migrations/versions/0001_fixture.py" in values
@@ -99,7 +99,7 @@ def test_custom_hook_retains_existing_public_force_includes(build: Any, source: 
     data = {"force_include": {"existing-schema": "conceptflowai/_contracts/schema.json"}}
     hook.initialize("standard", data)
     assert data["force_include"]["existing-schema"] == "conceptflowai/_contracts/schema.json"
-    assert len(data["force_include"]) == 9
+    assert len(data["force_include"]) == 8
 
 
 @pytest.mark.parametrize(

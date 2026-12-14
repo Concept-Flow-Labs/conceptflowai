@@ -46,7 +46,8 @@ def _planning_values(source: Mapping[str, str | None], fields: frozenset[str]) -
     }
 
 
-def _read_dotenv(path: Path) -> Mapping[str, str | None]:
+def read_dotenv(path: Path) -> Mapping[str, str | None]:
+    """Read a bounded regular dotenv file without expanding variables."""
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     except FileNotFoundError:
@@ -74,7 +75,7 @@ def provider_environment(
 ) -> dict[str, Any]:
     """Only import named settings. Keep dotenv substitutions out of provider credentials."""
     fields = _SHARED_FIELDS | {"planning_providers"} if include_providers else _SHARED_FIELDS
-    values = _planning_values(_read_dotenv(path), fields)
+    values = _planning_values(read_dotenv(path), fields)
     overrides = _planning_values(environ or {}, fields)
     if any(overrides.get(name, "").strip() for name in _GEMINI_KEYS):
         for name in _GEMINI_KEYS:

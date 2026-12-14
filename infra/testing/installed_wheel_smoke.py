@@ -210,6 +210,15 @@ def smoke(directory: Path) -> None:
     launcher = Path(sys.executable).with_name("conceptflowai")
     graph = compile_graph(launcher, directory)
     app_home = directory / "app"
+    descriptor = os.open(directory / ".env", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(f"DATABASE_URL={os.environ['CFA_SMOKE_DATABASE_URL']}\n")
+    subprocess.run(
+        [str(launcher), "init-db", "--home", str(app_home)],
+        cwd=directory,
+        check=True,
+        timeout=120,
+    )
     command = [
         str(launcher),
         "start",

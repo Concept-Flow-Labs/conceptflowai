@@ -34,7 +34,7 @@ from conceptflowai.delivery.configuration import DeliveryConfiguration
 from conceptflowai.planning.environment import provider_environment
 from conceptflowai.planning.provider_presets import AZURE_CONFIG_FIELDS, PRESET_KEY_FIELDS
 from conceptflowai.scheduling.configuration import SchedulingConfiguration
-from conceptflowai.standalone.postgres import NativePostgres
+from conceptflowai.standalone.postgres import PostgresDatabase
 from conceptflowai.standalone.state import (
     MANAGED_SETTINGS,
     Installation,
@@ -231,9 +231,9 @@ def _recover_runtime(installation: Installation, directory: Path) -> None:
         raise StandaloneError("STANDALONE_RUNTIME_DIRECTORY_INVALID") from None
 
 
-def prepare_owner(installation: Installation, database: NativePostgres) -> tuple[UUID, UUID]:
+def prepare_owner(installation: Installation, database: PostgresDatabase) -> tuple[UUID, UUID]:
     engine = create_database_engine(
-        database.url("conceptflowai_app", installation.role_passwords["conceptflowai_app"])
+        database.role_url("conceptflowai_app", installation.role_passwords["conceptflowai_app"])
     )
     try:
         store = AuthStore(engine)
@@ -297,7 +297,7 @@ def _remove_previous_planning_profile(installation: Installation) -> None:
 
 def build_profiles(
     installation: Installation,
-    database: NativePostgres,
+    database: PostgresDatabase,
     *,
     port: int,
     parent_pid: int,
@@ -317,7 +317,7 @@ def build_profiles(
     private_directory(installation.home / "run", create=True)
 
     def db(role: str) -> str:
-        return database.url(role, installation.role_passwords[role])
+        return database.role_url(role, installation.role_passwords[role])
 
     storage = {
         "local_storage_directory": str(installation.home / "objects"),

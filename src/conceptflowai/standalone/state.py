@@ -176,7 +176,6 @@ def read_json(path: Path) -> dict[str, Any]:
 class Installation:
     home: Path
     id: UUID
-    owner_password: str = field(repr=False)
     role_passwords: dict[str, str] = field(repr=False)
     storage_key: str = field(repr=False)
     vault_key: str = field(repr=False)
@@ -188,11 +187,10 @@ class Installation:
         value = read_json(home / "installation.json")
         try:
             if (
-                set(value)
+                set(value) - {"owner_password"}
                 != {
                     "format",
                     "id",
-                    "owner_password",
                     "role_passwords",
                     "storage_key",
                     "vault_key",
@@ -204,7 +202,10 @@ class Installation:
             identity = UUID(value["id"])
             if str(identity) != value["id"] or set(value["role_passwords"]) != LOGIN_ROLES:
                 raise ValueError
-            for token in (value["owner_password"], *value["role_passwords"].values()):
+            passwords = list(value["role_passwords"].values())
+            if "owner_password" in value:  # Existing installations may retain the legacy field.
+                passwords.append(value["owner_password"])
+            for token in passwords:
                 if not isinstance(token, str) or re.fullmatch(r"[A-Za-z0-9_-]{43}", token) is None:
                     raise ValueError
             for key in (value["storage_key"], value["vault_key"]):
@@ -233,7 +234,6 @@ class Installation:
             return cls(
                 home,
                 identity,
-                value["owner_password"],
                 value["role_passwords"],
                 value["storage_key"],
                 value["vault_key"],
@@ -255,7 +255,6 @@ def initialize(home: Path) -> tuple[Installation, bool]:
     value = {
         "format": FORMAT,
         "id": str(uuid4()),
-        "owner_password": secrets.token_urlsafe(32),
         "role_passwords": {role: secrets.token_urlsafe(32) for role in sorted(LOGIN_ROLES)},
         "storage_key": base64.b64encode(secrets.token_bytes(32)).decode(),
         "vault_key": base64.b64encode(secrets.token_bytes(32)).decode(),
