@@ -243,7 +243,6 @@ def _api(profile: WorkerProfile, control: WorkerControl, listen_fd: int | None) 
     import uvicorn
 
     from conceptflowai.api.app import create_app
-    from conceptflowai.config import Settings
     from conceptflowai.db import verify_runtime_role
     from conceptflowai.standalone.auth import (
         LocalIdentityProvider,
@@ -251,8 +250,9 @@ def _api(profile: WorkerProfile, control: WorkerControl, listen_fd: int | None) 
         local_auth_router,
     )
     from conceptflowai.standalone.health import NativeInfrastructureProbe
+    from conceptflowai.standalone.profiles import NativeAPISettings
 
-    settings = Settings(_env_file=None, **profile.settings)
+    settings = NativeAPISettings(_env_file=None, **profile.settings)
     assert profile.local_auth is not None
     provider = LocalIdentityProvider(
         settings.app_public_origin,
@@ -354,12 +354,12 @@ def _artifact(profile: WorkerProfile, control: WorkerControl) -> None:
 
 
 def _runtime(profile: WorkerProfile, control: WorkerControl) -> None:
-    from conceptflowai.config import RuntimeWorkerSettings
     from conceptflowai.runtime.configuration import configured_kernel
     from conceptflowai.runtime.repository import RuntimeJobs, verify_runtime_worker_role
     from conceptflowai.runtime.worker import RuntimeWorker, runtime_pool
+    from conceptflowai.standalone.profiles import NativeRuntimeSettings
 
-    settings = RuntimeWorkerSettings(_env_file=None, **profile.settings)
+    settings = NativeRuntimeSettings(_env_file=None, **profile.settings)
     engine = _engine(settings.runtime_database_url)
     try:
         verify_runtime_worker_role(engine)

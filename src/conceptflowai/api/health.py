@@ -62,7 +62,7 @@ class InfrastructureProbe:
 
     async def redis(self) -> None:
         async with Redis.from_url(
-            self.settings.redis_url.get_secret_value(),
+            self.settings.require_redis_url(),
             socket_connect_timeout=self.settings.dependency_timeout_seconds,
             socket_timeout=self.settings.dependency_timeout_seconds,
         ) as connection:

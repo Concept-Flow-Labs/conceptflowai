@@ -6,7 +6,7 @@ from typing import Literal, Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import Field, PostgresDsn, RedisDsn, SecretStr, model_validator
+from pydantic import Field, PostgresDsn, RedisDsn, SecretStr, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -160,6 +160,24 @@ class AiNodeConfiguration(BaseSettings):
     )
 
 
+class RedisConfiguration(BaseSettings):
+    """Local fixture endpoint, with explicit overrides for Redis-backed services."""
+
+    redis_url: SecretStr | None = SecretStr("redis://localhost:56379/0")
+
+    @field_validator("redis_url")
+    @classmethod
+    def validate_redis_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            RedisDsn(value.get_secret_value())
+        return value
+
+    def require_redis_url(self) -> str:
+        if self.redis_url is None:
+            raise ValueError("A Redis-backed service requires REDIS_URL")
+        return self.redis_url.get_secret_value()
+
+
 class Settings(
     AiNodeConfiguration,
     ArtifactConfiguration,
@@ -167,6 +185,7 @@ class Settings(
     DeliveryConfiguration,
     SchedulingConfiguration,
     ConnectionConfiguration,
+    RedisConfiguration,
 ):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -182,7 +201,6 @@ class Settings(
     app_public_origin: str = "http://localhost:8000"
     api_public_origin: str = "http://localhost:8000"
     database_url: SecretStr
-    redis_url: SecretStr
     dependency_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
     artifacts_enabled: bool = False
     # Accept the obsolete environment key so existing local env files can load.
@@ -244,7 +262,6 @@ class Settings(
             "postgresql+psycopg",
         }:
             raise ValueError("DATABASE_URL must use postgres, postgresql or postgresql+psycopg")
-        RedisDsn(self.redis_url.get_secret_value())
         for origin in (self.app_public_origin, self.api_public_origin):
             parsed = urlsplit(origin)
             # Accessing port rejects nonnumeric and out-of-range URL ports.
@@ -289,7 +306,7 @@ class Settings(
         return self.api_public_origin.rstrip("/") + "/api/v1/auth/callback"
 
 
-class RuntimeWorkerSettings(ArtifactConfiguration, AiNodeConfiguration):
+class RuntimeWorkerSettings(ArtifactConfiguration, AiNodeConfiguration, RedisConfiguration):
     """Separate least-privileged runtime process; never load the API environment."""
 
     model_config = SettingsConfigDict(
@@ -299,7 +316,6 @@ class RuntimeWorkerSettings(ArtifactConfiguration, AiNodeConfiguration):
         frozen=True,
     )
     runtime_database_url: SecretStr
-    redis_url: SecretStr
     ai_node_api_key: SecretStr | None = Field(default=None, repr=False)
     planning_external_processing_allowed: bool = True
     planning_external_workspace_denylist: tuple[UUID, ...] = ()
@@ -353,7 +369,6 @@ class RuntimeWorkerSettings(ArtifactConfiguration, AiNodeConfiguration):
             "postgresql+psycopg",
         }:
             raise ValueError("Use the PostgreSQL psycopg driver for the runtime worker")
-        RedisDsn(self.redis_url.get_secret_value())
         if self.runtime_heartbeat_seconds * 2 >= self.runtime_lease_seconds:
             raise ValueError("Runtime heartbeats must be shorter than half the lease")
         return self

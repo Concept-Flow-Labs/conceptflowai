@@ -11,7 +11,7 @@ pytestmark = pytest.mark.integration
 
 def test_login_limit_is_atomic_bounded_and_expires() -> None:
     settings = Settings()
-    limiter = RedisLoginLimiter(settings.redis_url.get_secret_value(), 2)
+    limiter = RedisLoginLimiter(settings.require_redis_url(), 2)
     origin = "test:" + uuid4().hex
     key = "conceptflowai:login:" + token_digest(origin)
     try:

@@ -495,7 +495,7 @@ def main() -> int:
     settings = RuntimeWorkerSettings()
     engine = create_database_engine(settings.runtime_database_url.get_secret_value())
     jobs = RuntimeJobs(engine)
-    transport = RedisWakeups(settings.redis_url.get_secret_value())
+    transport = RedisWakeups(settings.require_redis_url())
     from conceptflowai.runtime.configuration import configured_kernel
 
     worker = RuntimeWorker(settings, jobs, configured_kernel(settings))

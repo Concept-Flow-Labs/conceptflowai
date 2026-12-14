@@ -3,7 +3,7 @@ from typing import Any, cast
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from conceptflowai.config import Settings
+from conceptflowai.config import RuntimeWorkerSettings, Settings
 
 
 def configuration(**overrides: object) -> Settings:
@@ -100,9 +100,28 @@ def test_required_dependencies_have_no_implicit_credentials(
         Settings(_env_file=None)
 
 
-def test_runtime_worker_uses_separate_principal_and_redacts_credentials() -> None:
-    from conceptflowai.config import RuntimeWorkerSettings
+def test_redis_backed_settings_use_fixture_default_and_accept_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = SecretStr("postgresql://tester:synthetic-password@localhost/test")
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    assert (
+        Settings(_env_file=None, database_url=db).require_redis_url() == "redis://localhost:56379/0"
+    )
+    assert (
+        RuntimeWorkerSettings(_env_file=None, runtime_database_url=db).require_redis_url()
+        == "redis://localhost:56379/0"
+    )
+    override = "rediss://other.example.test:6380/2"
+    monkeypatch.setenv("REDIS_URL", override)
+    assert Settings(_env_file=None, database_url=db).require_redis_url() == override
+    assert (
+        RuntimeWorkerSettings(_env_file=None, runtime_database_url=db).require_redis_url()
+        == override
+    )
 
+
+def test_runtime_worker_uses_separate_principal_and_redacts_credentials() -> None:
     settings = RuntimeWorkerSettings(
         _env_file=None,
         runtime_database_url=SecretStr("postgresql://worker:private-password@localhost/db"),
@@ -124,8 +143,6 @@ def test_runtime_worker_uses_separate_principal_and_redacts_credentials() -> Non
     ],
 )
 def test_invalid_runtime_worker_settings_fail_safely(field: str, value: Any) -> None:
-    from conceptflowai.config import RuntimeWorkerSettings
-
     values: dict[str, Any] = {
         "runtime_database_url": SecretStr("postgresql://worker:private-password@localhost/db"),
         "redis_url": SecretStr("redis://localhost:6379/0"),
@@ -153,8 +170,6 @@ def test_total_run_artifact_budget_is_bounded(value: int) -> None:
 
 
 def test_report_worker_uses_separate_storage_aliases(monkeypatch: pytest.MonkeyPatch) -> None:
-    from conceptflowai.config import RuntimeWorkerSettings
-
     monkeypatch.setenv("OBJECT_STORE_RUNTIME_ACCESS_KEY", "runtime-only")
     monkeypatch.setenv("OBJECT_STORE_RUNTIME_SECRET_KEY", "private-password")
     settings = RuntimeWorkerSettings(

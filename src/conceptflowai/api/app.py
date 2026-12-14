@@ -239,7 +239,7 @@ def create_app(
         login_limiter
         if login_limiter is not None
         else RedisLoginLimiter(
-            configuration.redis_url.get_secret_value(),
+            configuration.require_redis_url(),
             configuration.dependency_timeout_seconds,
         )
     )

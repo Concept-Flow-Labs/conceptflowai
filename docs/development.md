@@ -307,6 +307,10 @@ belong in the corresponding worker file. The planning worker can also use
 recognized AI settings from the root `.env`. An exported setting takes
 precedence over the worker’s file, followed by the shared `.env` value.
 
+The split-service fixture uses `redis://localhost:56379/0` for the API and runtime
+worker by default. To use a different Redis endpoint for that fixture, set
+`REDIS_URL` in `.env` and `.env.runtime`.
+
 Optional templates contain disabled features or placeholder credentials. Creating
 a file does not activate a service. Scheduler setup generates its restricted
 password separately and refuses an existing `.env.scheduler`; it is intentionally

@@ -210,11 +210,11 @@ def test_polling_loop_retries_safe_dependency_failures_and_stops_on_role_change(
 def test_runtime_uses_sql_claims_and_bounded_outbox_ack_without_redis(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import conceptflowai.config as config
     import conceptflowai.runtime.configuration as runtime_configuration
     import conceptflowai.runtime.repository as repository
     import conceptflowai.runtime.transport as transport
     import conceptflowai.runtime.worker as implementation
+    import conceptflowai.standalone.profiles as profiles
 
     cfg = SimpleNamespace(
         runtime_database_url=SecretStr("postgresql://fixture"),
@@ -223,7 +223,7 @@ def test_runtime_uses_sql_claims_and_bounded_outbox_ack_without_redis(
         runtime_poll_seconds=0.01,
     )
     constructor = Mock(return_value=cfg)
-    monkeypatch.setattr(config, "RuntimeWorkerSettings", constructor)
+    monkeypatch.setattr(profiles, "NativeRuntimeSettings", constructor)
     engine = Mock()
     monkeypatch.setattr(workers, "_engine", Mock(return_value=engine))
     verify = Mock()
@@ -456,14 +456,14 @@ def test_api_has_native_profile_identity_header_and_no_plaintext_password(
     import uvicorn
 
     import conceptflowai.api.app as implementation
-    import conceptflowai.config as config
     import conceptflowai.db as database
+    import conceptflowai.standalone.profiles as profiles
 
     cfg = SimpleNamespace(
         database_url=SecretStr("postgresql://fixture"), app_public_origin="http://localhost:8000"
     )
     constructor = Mock(return_value=cfg)
-    monkeypatch.setattr(config, "Settings", constructor)
+    monkeypatch.setattr(profiles, "NativeAPISettings", constructor)
     engine = Mock()
     monkeypatch.setattr(workers, "_engine", Mock(return_value=engine))
     verify = Mock()
@@ -499,13 +499,13 @@ def test_api_checks_inherited_listener_against_its_private_listen_port(
     import uvicorn
 
     import conceptflowai.api.app as implementation
-    import conceptflowai.config as config
     import conceptflowai.db as database
+    import conceptflowai.standalone.profiles as profiles
 
     cfg = SimpleNamespace(
         database_url=SecretStr("postgresql://fixture"), app_public_origin="http://localhost:8000"
     )
-    monkeypatch.setattr(config, "Settings", Mock(return_value=cfg))
+    monkeypatch.setattr(profiles, "NativeAPISettings", Mock(return_value=cfg))
     engine = Mock()
     monkeypatch.setattr(workers, "_engine", Mock(return_value=engine))
     monkeypatch.setattr(database, "verify_runtime_role", Mock())

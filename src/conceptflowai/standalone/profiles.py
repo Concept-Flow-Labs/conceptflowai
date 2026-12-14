@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 import psutil
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
 from conceptflowai.auth.oidc import VerifiedIdentity
@@ -82,12 +83,12 @@ class _PlanningSettings(_ExplicitSources, PlanningWorkerSettings):
     pass
 
 
-class _RuntimeSettings(_ExplicitSources, RuntimeWorkerSettings):
-    pass
+class NativeRuntimeSettings(_ExplicitSources, RuntimeWorkerSettings):
+    redis_url: SecretStr | None = None
 
 
-class _APISettings(_ExplicitSources, Settings):
-    pass
+class NativeAPISettings(_ExplicitSources, Settings):
+    redis_url: SecretStr | None = None
 
 
 class _DeliverySettings(_ExplicitSources, DeliveryWorkerSettings):
@@ -335,7 +336,6 @@ def build_profiles(
         "app_public_origin": origin,
         "api_public_origin": origin,
         "database_url": db("conceptflowai_app"),
-        "redis_url": "redis://localhost:1/0",
         "web_assets_directory": str(web_directory()) if web_port is None else None,
         "artifacts_enabled": True,
         "schedules_enabled": True,
@@ -381,7 +381,6 @@ def build_profiles(
     )
     runtime: dict[str, Any] = {
         "runtime_database_url": db("conceptflowai_runtime_worker"),
-        "redis_url": "redis://localhost:1/0",
         **storage,
         **python,
         **connectors,
@@ -431,7 +430,7 @@ def build_profiles(
             mode="json", include=set(ConnectionConfiguration.model_fields)
         )
     )
-    validated_api = _APISettings(_env_file=None, **api)
+    validated_api = NativeAPISettings(_env_file=None, **api)
     if validated_api.ai_node_model:
         runtime.update(
             ai_node_model=validated_api.ai_node_model,
@@ -443,7 +442,7 @@ def build_profiles(
             planning_external_processing_allowed=validated_api.planning_external_processing_allowed,
             planning_external_workspace_denylist=api["planning_external_workspace_denylist"],
         )
-        _RuntimeSettings(_env_file=None, **runtime)
+        NativeRuntimeSettings(_env_file=None, **runtime)
         if validated_api.planning_external_processing_allowed:
             scheduler["ai_node_model"] = validated_api.ai_node_model
             planning["ai_node_model"] = validated_api.ai_node_model

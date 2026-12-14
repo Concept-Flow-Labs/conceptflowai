@@ -231,7 +231,7 @@ once, then start these commands in two terminals:
 
 | Terminal | Command | Runs |
 | --- | --- | --- |
-| Backend | `make native-backend` | API and workers connected to your PostgreSQL server |
+| Backend | `make native-backend` | API and workers using your PostgreSQL database and queue |
 | Web | `make native-web` | Vite with frontend hot reload |
 
 Open [the development app](http://localhost:8000/app/) and sign in with

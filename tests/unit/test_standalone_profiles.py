@@ -21,9 +21,7 @@ from conceptflowai.config import (
     ConnectionWorkerSettings,
     DeliveryWorkerSettings,
     PlanningWorkerSettings,
-    RuntimeWorkerSettings,
     SchedulerWorkerSettings,
-    Settings,
 )
 from conceptflowai.connectors.broker import BrokerSettings, implementation_digest
 from conceptflowai.standalone import profiles
@@ -200,14 +198,28 @@ def test_default_profiles_validate_with_the_existing_role_setting_models(
 ) -> None:
     documents = build(installation)
     models = {
-        "api": Settings,
+        "api": profiles.NativeAPISettings,
         "artifact": ArtifactWorkerSettings,
-        "runtime": RuntimeWorkerSettings,
+        "runtime": profiles.NativeRuntimeSettings,
         "scheduler": SchedulerWorkerSettings,
         "connectors": BrokerSettings,
     }
     for role, model in models.items():
         model(_env_file=None, **documents[role]["settings"])
+
+
+def test_native_profiles_have_no_redis_url_and_ignore_the_fixture_environment(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("REDIS_URL", "redis://fixture.example.test:6380/2")
+    documents = build(installation)
+    for role, model in (
+        ("api", profiles.NativeAPISettings),
+        ("runtime", profiles.NativeRuntimeSettings),
+    ):
+        settings = documents[role]["settings"]
+        assert "redis_url" not in settings
+        assert model(_env_file=None, **settings).redis_url is None
 
 
 def test_shared_artifact_limits_are_identical_for_api_scanner_runtime_and_imap(
@@ -230,9 +242,9 @@ def test_shared_artifact_limits_are_identical_for_api_scanner_runtime_and_imap(
     )
     documents = build(installation, owner=owner)
     models = {
-        "api": Settings,
+        "api": profiles.NativeAPISettings,
         "artifact": ArtifactWorkerSettings,
-        "runtime": RuntimeWorkerSettings,
+        "runtime": profiles.NativeRuntimeSettings,
         "connections": ConnectionWorkerSettings,
     }
     expected_names = {
@@ -268,10 +280,13 @@ def test_run_limits_match_manual_admission_scheduler_and_runtime(
     }
     configure(installation, api=limits)
     documents = build(installation)
-    for role, model in (("api", Settings), ("scheduler", SchedulerWorkerSettings)):
+    for role, model in (
+        ("api", profiles.NativeAPISettings),
+        ("scheduler", SchedulerWorkerSettings),
+    ):
         configured = model(_env_file=None, **documents[role]["settings"])
         assert {name: getattr(configured, name) for name in limits} == limits
-    runtime = RuntimeWorkerSettings(_env_file=None, **documents["runtime"]["settings"])
+    runtime = profiles.NativeRuntimeSettings(_env_file=None, **documents["runtime"]["settings"])
     assert runtime.run_artifact_max_bytes == limits["run_artifact_max_bytes"]
     assert runtime.step_inline_json_max_bytes == limits["step_inline_json_max_bytes"]
 
@@ -508,7 +523,7 @@ def test_key_only_planning_configuration_is_projected_without_provider_credentia
     assert documents["api"]["settings"]["planning_external_workspace_denylist"] == [
         str(denied_workspace)
     ]
-    api = Settings(_env_file=None, **documents["api"]["settings"])
+    api = profiles.NativeAPISettings(_env_file=None, **documents["api"]["settings"])
     worker = PlanningWorkerSettings(_env_file=None, **documents["planning"]["settings"])
     assert api.planning_enabled and worker.planning_enabled
     assert len(api.provider_policies()) == len(worker.provider_policies()) == 1
@@ -526,7 +541,7 @@ def test_delivery_credentials_stay_only_in_the_validated_delivery_profile(
         delivery={"delivery_enabled": True, "delivery_providers": [smtp(), ses()]},
     )
     documents = build(installation)
-    api = Settings(_env_file=None, **documents["api"]["settings"])
+    api = profiles.NativeAPISettings(_env_file=None, **documents["api"]["settings"])
     worker = DeliveryWorkerSettings(_env_file=None, **documents["delivery"]["settings"])
     assert len(api.delivery_policies()) == len(worker.delivery_policies()) == 2
     assert [policy.sender_identity_hash for policy in api.delivery_policies()] == [
@@ -557,7 +572,7 @@ def test_imap_version_and_binding_match_without_disclosing_its_credential(
         connections={"connections_enabled": True, "connection_providers": [imap(owner)]},
     )
     documents = build(installation, owner=owner)
-    api = Settings(_env_file=None, **documents["api"]["settings"])
+    api = profiles.NativeAPISettings(_env_file=None, **documents["api"]["settings"])
     worker = ConnectionWorkerSettings(_env_file=None, **documents["connections"]["settings"])
     public_policy = api.connection_providers[0]
     private_policy = worker.connection_providers[0]
