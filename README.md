@@ -225,9 +225,10 @@ routing in JSON workflows.
 ## Contributing
 
 For Docker-free development on macOS or Linux, install Git, Make, uv, Node.js 22,
-and pnpm 10.11.0. Set `DATABASE_URL` for your PostgreSQL database in the checkout's
-`.env`. From the repository root, run `make bootstrap` and `make native-init`
-once, then start these commands in two terminals:
+and either Corepack or pnpm 10.11.0. Make uses Corepack when available to run the
+project's pinned pnpm version. Set `DATABASE_URL` for your PostgreSQL database
+in the checkout's `.env`. From the repository root, run `make bootstrap` and
+`make native-init` once, then start these commands in two terminals:
 
 | Terminal | Command | Runs |
 | --- | --- | --- |

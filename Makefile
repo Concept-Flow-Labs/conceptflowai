@@ -1,5 +1,5 @@
 UV ?= uv
-PNPM ?= pnpm
+PNPM ?= $(if $(shell command -v corepack 2>/dev/null),corepack pnpm,pnpm)
 DOCKER ?= docker
 API_PORT ?= 8000
 NATIVE_API_PORT ?= 8001
@@ -34,7 +34,7 @@ help:
 
 help-dev:
 	@printf '%s\n' \
-	  'bootstrap         Install locked Python and Node dependencies (requires uv/pnpm)' \
+	  'bootstrap         Install locked Python and Node dependencies' \
 	  'env-init          Create missing integration fixture role env files; preserve existing files (ENV_SERVICES selects services)' \
 	  'dev-up/dev-down   Start/stop PostgreSQL, Redis and private object storage; retain data' \
 	  'objectstore-up    Start and provision the versioned private object store' \
@@ -98,7 +98,7 @@ bootstrap-python:
 
 bootstrap-node:
 	@command -v node >/dev/null || { printf '%s\n' 'Install Node.js 22.15.0 as documented in docs/development.md.' >&2; exit 1; }
-	@command -v $(PNPM) >/dev/null || { printf '%s\n' 'Install pnpm 10.11.0 as documented in docs/development.md.' >&2; exit 1; }
+	@command -v $(firstword $(PNPM)) >/dev/null || { printf '%s\n' 'Install Corepack or pnpm 10.11.0 as documented in docs/development.md.' >&2; exit 1; }
 	$(PNPM) install --frozen-lockfile
 
 env-init:

@@ -3,12 +3,16 @@
 ## Run from source without Docker
 
 On macOS or Linux, install Git, Make, [uv](https://docs.astral.sh/uv/getting-started/installation/),
-Node.js 22.15.0, and [pnpm 10.11.0](https://pnpm.io/installation). From the
-repository root, install the locked dependencies once:
+and Node.js 22.15.0. When Corepack is on your PATH, the Make targets run
+`corepack pnpm` with the version pinned in `package.json`. Otherwise, install
+[pnpm 10.11.0](https://pnpm.io/installation). From the repository root, install
+the locked dependencies once:
 
 ```sh
 make bootstrap
 ```
+
+Set `PNPM=pnpm` on a Make command to select your standalone pnpm installation.
 
 Create an empty database on your PostgreSQL server and set its administrator
 `DATABASE_URL` in the repository root's private `.env`. The

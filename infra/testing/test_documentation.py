@@ -2,6 +2,7 @@
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -75,6 +76,39 @@ def test_code_examples_have_valid_syntax(guide: Path) -> None:
                 pytest.fail(f"{description}: {error}")
         elif language == "python":
             compile(source, description, "exec")
+
+
+@pytest.mark.parametrize(
+    ("tools", "override", "expected"),
+    [
+        (("corepack",), None, ("corepack", "pnpm ")),
+        (("pnpm",), None, ("pnpm", "")),
+        (("corepack", "pnpm"), "pnpm", ("pnpm", "")),
+    ],
+)
+def test_documented_web_commands_use_an_available_package_manager(
+    tmp_path: Path, tools: tuple[str, ...], override: str | None, expected: tuple[str, str]
+) -> None:
+    make = shutil.which("make")
+    if make is None:
+        pytest.skip("Make is required for the documented contributor commands")
+    for tool in ("node", *tools):
+        executable = tmp_path / tool
+        executable.write_text('#!/bin/sh\nprintf "called %s [%s]\\n" "${0##*/}" "$*"\n')
+        executable.chmod(0o755)
+    command = [make, "bootstrap-node", "native-web"]
+    if override is not None:
+        command.append(f"PNPM={override}")
+    result = subprocess.run(
+        command, cwd=ROOT, env={"PATH": str(tmp_path)}, capture_output=True, text=True, timeout=5
+    )
+    assert result.returncode == 0, result.stderr
+    executable_name, prefix = expected
+    assert f"called {executable_name} [{prefix}install --frozen-lockfile]" in result.stdout
+    assert (
+        f"called {executable_name} [{prefix}--filter @conceptflowai/web dev --port 8000]"
+        in result.stdout
+    )
 
 
 def test_documented_python_workflow_compiles_and_validates(tmp_path: Path) -> None:
