@@ -27,6 +27,7 @@ from conceptflowai.planning.configuration import PlanningConfiguration
 from conceptflowai.sandbox import SandboxError
 from conceptflowai.standalone import cli
 from conceptflowai.standalone import sandbox as native_sandbox
+from conceptflowai.standalone.postgres import NativePostgresError
 from conceptflowai.standalone.state import (
     Installation,
     StandaloneError,
@@ -892,6 +893,29 @@ def test_safe_cli_failure_never_echoes_private_dependency_details(
     output = capsys.readouterr()
     assert "STANDALONE_CONFIGURATION_OR_STARTUP_INVALID" in output.err
     assert "synthetic-private-key" not in output.err + output.out
+
+
+@pytest.mark.parametrize(
+    ("platform", "remedy"),
+    [
+        ("darwin", "restart your Mac, then rerun the same command"),
+        ("linux", "Check your system's System V shared-memory limits"),
+    ],
+)
+def test_start_reports_postgres_shared_memory_exhaustion(
+    installation: Installation,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    platform: str,
+    remedy: str,
+) -> None:
+    failure = NativePostgresError("STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED")
+    monkeypatch.setattr(cli, "standalone", Mock(side_effect=failure))
+    monkeypatch.setattr(sys, "platform", platform)
+    assert cli.main(["start", "--home", str(installation.home)]) == 2
+    diagnostic = capsys.readouterr().err
+    assert failure.code in diagnostic
+    assert remedy in diagnostic
 
 
 def test_an_already_locked_installation_never_starts_a_second_supervisor(

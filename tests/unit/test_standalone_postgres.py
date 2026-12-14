@@ -87,6 +87,47 @@ def test_symlinked_home_is_rejected(tmp_path: Path) -> None:
         NativePostgres(link, "a" * 32, uuid4().hex)
 
 
+@pytest.mark.parametrize(
+    ("stderr", "expected"),
+    [
+        (
+            b"FATAL: could not create shared memory segment: No space left on device\n"
+            b"DETAIL: Failed system call was shmget(key=1, size=56, 03600).\n",
+            "STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED",
+        ),
+        (
+            b'FATAL: could not write to file "pg_wal/fixture": No space left on device\n',
+            "STANDALONE_DATABASE_INITIALIZATION_FAILED",
+        ),
+        (
+            b"FATAL: could not create shared memory segment: Permission denied\n"
+            b"DETAIL: Failed system call was shmget(key=1, size=56, 03600).\n",
+            "STANDALONE_DATABASE_INITIALIZATION_FAILED",
+        ),
+    ],
+)
+def test_initdb_exposes_only_fixed_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stderr: bytes, expected: str
+) -> None:
+    server = manager(tmp_path)
+    server.state_directory.mkdir(mode=0o700)
+
+    def failed_initdb(command: list[str], **kwargs: Any) -> None:
+        assert kwargs["stderr"] == subprocess.PIPE
+        password_file = next(
+            arg.removeprefix("--pwfile=") for arg in command if arg.startswith("--pwfile=")
+        )
+        assert Path(password_file).is_file()
+        raise subprocess.CalledProcessError(1, command, stderr=stderr + b"private fixture value")
+
+    monkeypatch.setattr(subprocess, "run", failed_initdb)
+    with pytest.raises(NativePostgresError) as error:
+        server._initialize(tmp_path)
+    assert str(error.value) == expected
+    assert not server.initialized
+    assert list(server.state_directory.iterdir()) == []
+
+
 def test_unmarked_database_directory_is_never_adopted_or_reinitialized(tmp_path: Path) -> None:
     state = tmp_path / "postgres"
     state.mkdir(mode=0o700)

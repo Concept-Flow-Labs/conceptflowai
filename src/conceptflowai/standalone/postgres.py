@@ -324,12 +324,19 @@ class NativePostgres:
                 ],
                 check=True,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 timeout=60,
                 env=self._environment(),
             )
             self.initialized = True
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError) as error:
+            if (
+                isinstance(error, subprocess.CalledProcessError)
+                and error.stderr
+                and b"shared memory segment: No space left on device" in error.stderr
+                and b"Failed system call was shmget(" in error.stderr
+            ):
+                raise NativePostgresError("STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED") from None
             raise NativePostgresError("STANDALONE_DATABASE_INITIALIZATION_FAILED") from None
         finally:
             password_path.unlink(missing_ok=True)

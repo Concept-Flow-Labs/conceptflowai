@@ -618,6 +618,17 @@ def main(argv: list[str] | None = None) -> int:
                 f"({error.code}).",
                 file=sys.stderr,
             )
+        elif error.code == "STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED":
+            print(
+                f"PostgreSQL reached the system's shared-memory limit ({error.code}).",
+                file=sys.stderr,
+            )
+            remedy = (
+                "Save your work, restart your Mac, then rerun the same command."
+                if sys.platform == "darwin"
+                else "Check your system's System V shared-memory limits before retrying."
+            )
+            print(remedy, file=sys.stderr)
         elif error.code == "STANDALONE_MIGRATION_REVIEW_REQUIRED":
             print(
                 error.code

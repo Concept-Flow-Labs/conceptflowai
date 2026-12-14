@@ -225,6 +225,8 @@ commands running in two terminals:
 Open [the development app](http://localhost:8000/app/) and sign in with
 `admin` / `admin` on a fresh checkout workspace. Each checkout stores this
 mode's data in its private `.conceptflowai/` directory.
+If macOS reports `STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED`, save your work,
+restart the Mac, and rerun `make native-backend`.
 [Docker-free contributor setup](docs/development.md#run-from-source-without-docker)
 
 For the Compose contributor stack with isolated Python functions enabled,

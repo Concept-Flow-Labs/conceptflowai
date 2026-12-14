@@ -35,8 +35,10 @@ run `tail -f .conceptflowai/logs/runtime.log`. To use different ports, pass the
 same `NATIVE_API_PORT` and `NATIVE_WEB_PORT` values to both Make commands.
 `NATIVE_HOME` on `make native-backend` selects a different private workspace.
 
-If PostgreSQL cannot allocate a shared-memory segment on macOS, save your work
-and restart the Mac before retrying.
+If startup reports `STANDALONE_DATABASE_SHARED_MEMORY_EXHAUSTED`, PostgreSQL
+could not allocate a System V shared-memory segment. On macOS, save your work,
+restart the Mac, and rerun `make native-backend`. The limit applies across all
+processes, including a PostgreSQL server started in its own terminal.
 [PostgreSQL kernel resource limits](https://www.postgresql.org/docs/18/kernel-resources.html)
 
 ## Start with Docker Compose
