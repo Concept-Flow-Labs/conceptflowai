@@ -306,6 +306,8 @@ For hot reload, troubleshooting, and building a wheel from source, see the
 [development guide](docs/development.md#start-with-docker-compose).
 From a bootstrapped checkout, run `make check` for the application checks and
 `make test-docs` for guide links and code examples.
+See [workflow integration tests and live AI evaluation](docs/development.md#workflow-integration-tests-and-live-ai-evaluation)
+for the disposable runtime suite, step traces, and opt-in provider checks.
 
 ConceptFlowAI is available under the [MIT License](LICENSE). Select
 **Third-party licenses** in the web app footer to view license terms and

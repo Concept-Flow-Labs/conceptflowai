@@ -51,6 +51,7 @@ DATABASE_TEST_FILES = [
     "tests/integration/test_template_catalog.py",
     "tests/integration/test_runtime_repository.py",
     "tests/integration/test_runtime_api.py",
+    "tests/integration/test_workflow_scenarios.py",
     "tests/integration/test_planning_repository.py",
     "tests/integration/test_delivery_repository.py",
     "tests/integration/test_scheduling_repository.py",

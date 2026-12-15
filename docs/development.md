@@ -197,6 +197,49 @@ covers optional storage integration. To test custom Python on the server,
 build the runner with `make python-sandbox-build`, inspect its immutable image
 ID and configure the broker. [Runner setup](#enable-isolated-python-functions)
 
+### Workflow integration tests and live AI evaluation
+
+Use the disposable database described in [Integration fixture setup](#integration-fixture-setup).
+The isolated `database` profile includes these tests. To run just the workflow
+scenarios with the fixture's migration and app-role database URLs already set,
+run the following command.
+
+```sh
+CFA_REQUIRE_INTEGRATION=1 uv run --locked pytest tests/integration/test_workflow_scenarios.py
+```
+
+The suite exercises the API, PostgreSQL, the runtime worker, and the Action
+broker protocol. It checks each step's bound input digest, output, attempt
+history, and run events. The default run uses fixture Python execution and AI
+responses, including invalid responses. Use `--log-file=.cache/workflow-e2e.log`,
+`--log-file-level=INFO`, and `--log-disable=httpx` to save ordered event and
+attempt metadata without HTTP request URLs. The test trace omits workflow
+inputs, outputs, and credentials.
+
+Set `CFA_TEST_WORKFLOW_NATIVE_SANDBOX=1` to run the same Actions in the native
+sandbox on a supported macOS or Linux host. To include four live AI evaluations,
+provide the worker credential as a private `AI_NODE_API_KEY`. The following
+example selects GPT-5.6 Luna through the OpenAI Responses API. For other model
+routes, see the [AI Node guide](workflows.md#ai-nodes).
+
+```sh
+export AI_NODE_MODEL=gpt-5.6-luna
+export AI_NODE_ROUTE='{
+  "id":"openai",
+  "profile":"openai_responses",
+  "endpoint":"https://api.openai.com/v1/responses",
+  "allowed_origins":["https://api.openai.com"],
+  "reasoning_effort":"none"
+}'
+CFA_REQUIRE_INTEGRATION=1 CFA_TEST_WORKFLOW_NATIVE_SANDBOX=1 CFA_TEST_LIVE_AI=1 \
+  uv run --locked pytest tests/integration/test_workflow_scenarios.py
+```
+
+The live tests send synthetic email bodies to the selected provider and may
+incur usage charges. They compare the extracted roles and names against fixed
+expected values, including a missing-name case. The workflow renders email text
+for inspection.
+
 ## Integration fixture setup
 
 Contributors use separate processes to test service integration, Keycloak identities and the Docker Python runner.
