@@ -24,7 +24,9 @@ In the first terminal, run `make native-backend`. It starts the loopback API on
 port 8001 and supervises the runtime, scheduler,
 artifact worker, and connector broker. The native sandbox starts when its
 confinement check passes. The launcher also starts any configured planning,
-mailbox intake, and delivery workers.
+mailbox intake, and delivery workers. Saving Python or JSON source changes
+under `src/` restarts the API and workers together. The API is briefly
+unavailable during the restart, and Vite can stay running.
 
 In a second terminal at the repository root, run `make native-web`. When the
 backend is ready, open [the app](http://localhost:8000/app/). Vite handles
@@ -39,8 +41,10 @@ using the [standalone configuration guide](operations/local-release.md#configure
 For this workspace's config path run
 `uv run --locked conceptflowai config --home .conceptflowai`.
 
-Press Ctrl+C in each terminal to stop. After backend source edits, restart
-`make native-backend`. To observe a service in another terminal, for example,
+Press Ctrl+C in each terminal to stop. Use
+`CFA_DEV_RELOAD=false make native-backend` to disable the backend watcher.
+Restart the backend manually after changing `.env` or workspace configuration.
+To observe a service in another terminal, for example,
 run `tail -f .conceptflowai/logs/runtime.log`. To use different ports, pass the
 same `NATIVE_API_PORT` and `NATIVE_WEB_PORT` values to both Make commands.
 `NATIVE_HOME` selects a different private workspace. Pass the same value to

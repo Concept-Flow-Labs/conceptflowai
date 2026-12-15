@@ -251,12 +251,13 @@ in the checkout's `.env`. From the repository root, run `make bootstrap` and
 
 | Terminal | Command | Runs |
 | --- | --- | --- |
-| Backend | `make native-backend` | API and workers using your PostgreSQL database and queue |
+| Backend | `make native-backend` | API and workers with automatic source reload |
 | Web | `make native-web` | Vite with frontend hot reload |
 
 Open [the development app](http://localhost:8000/app/) and sign in with
 `admin` / `admin` on a fresh checkout workspace. Each checkout stores this
-mode's private files and settings in `.conceptflowai/`.
+mode's private files and settings in `.conceptflowai/`. Run
+`CFA_DEV_RELOAD=false make native-backend` to disable backend reload.
 [Docker-free contributor setup](docs/development.md#run-from-source-without-docker)
 
 For the disposable Compose contributor fixture with isolated Python functions enabled,

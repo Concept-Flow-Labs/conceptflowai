@@ -48,7 +48,7 @@ help-dev:
 	  'package           Build the complete pip-installable wheel and source archive' \
 	  'standalone        Start the native local app after build-web and database setup' \
 	  'native-init       Prepare the PostgreSQL database from DATABASE_URL in .env' \
-	  'native-backend    Start the native API and workers using your PostgreSQL database' \
+	  'native-backend    Start the native API and workers with source reload' \
 	  'native-web        Start Vite for the native backend in a second terminal' \
 	  'artifact-worker   Run the separate artifact validation worker' \
 	  'artifact-scan-once Process one pending artifact validation job' \
@@ -275,7 +275,8 @@ native-init:
 	$(UV) run --locked conceptflowai init-db --home "$(NATIVE_HOME)"
 
 native-backend:
-	$(UV) run --locked conceptflowai start --home "$(NATIVE_HOME)" --port "$(NATIVE_API_PORT)" --web-port "$(NATIVE_WEB_PORT)" --no-browser
+	$(UV) run --locked python infra/compose/reload-worker.py --exit-on-success \
+	  conceptflowai.standalone.cli start --home "$(NATIVE_HOME)" --port "$(NATIVE_API_PORT)" --web-port "$(NATIVE_WEB_PORT)" --no-browser
 
 native-web:
 	CFA_VITE_API_TARGET="http://127.0.0.1:$(NATIVE_API_PORT)" $(PNPM) --filter @conceptflowai/web dev --port "$(NATIVE_WEB_PORT)"

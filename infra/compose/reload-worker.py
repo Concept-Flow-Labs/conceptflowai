@@ -1,5 +1,6 @@
-"""Run a contributor worker with optional reloads on bind-mounted source changes."""
+"""Run a contributor Python module and restart it on source changes."""
 
+import argparse
 import os
 import signal
 import subprocess
@@ -23,29 +24,34 @@ def source_state() -> dict[Path, tuple[int, int]]:
     return state
 
 
-def main() -> None:
-    module = sys.argv[1]
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exit-on-success", action="store_true")
+    parser.add_argument("module")
+    parser.add_argument("args", nargs=argparse.REMAINDER)
+    options = parser.parse_args()
+    command = [sys.executable, "-m", options.module, *options.args]
     if os.environ.get("CFA_DEV_RELOAD") == "false":
-        os.execl(sys.executable, sys.executable, "-m", module)
+        os.execv(sys.executable, command)
 
     stopping = Event()
     signal.signal(signal.SIGINT, lambda *_: stopping.set())
     signal.signal(signal.SIGTERM, lambda *_: stopping.set())
-    previous = source_state()
     while not stopping.is_set():
-        worker = subprocess.Popen([sys.executable, "-m", module])
-        try:
-            while not stopping.wait(1):
-                worker.poll()
-                current = source_state()
-                if current != previous:
-                    previous = current
-                    print(f"Reloading {module} after a source change.", flush=True)
-                    break
-        finally:
-            worker.send_signal(signal.SIGINT)
-            worker.wait()
+        previous = source_state()
+        # Forward one shutdown signal to the supervisor and wait for its workers to stop.
+        with subprocess.Popen(command, start_new_session=True) as worker:
+            try:
+                while not stopping.wait(1):
+                    if worker.poll() == 0 and options.exit_on_success:
+                        return 0
+                    if source_state() != previous:
+                        print(f"Reloading {options.module} after a source change.", flush=True)
+                        break
+            finally:
+                worker.send_signal(signal.SIGINT)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
