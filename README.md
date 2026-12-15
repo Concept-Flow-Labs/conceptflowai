@@ -63,9 +63,9 @@ a custom location.
    describe what the Action should do. Generate the Python function, then
    open **Schemas, approval & testing** and choose **Test this Action** to
    try it on its own.
-   For a Connection Node, choose an operation and an approved account
-   and select **Apply connection**. For an AI Node, enter **Instructions** and
-   choose **Save AI Node**.
+   For a Connection Node, choose an operation and an approved account. For an
+   AI Node, enter **Instructions**. Valid settings edits appear in the draft as
+   you make them and are available immediately in **Test workflow**.
 3. Open **Test workflow**, fill in any required inputs, and choose **Run
    preview**. Review the result and make any changes. Both tests are
    available before saving or approving Python source.
@@ -95,11 +95,12 @@ function** on that step to create its runnable code.
 
 In the graph editor, select **Conditional Node** to choose between two paths in
 a JSON workflow. Set a condition on a workflow input or earlier step output,
-choose **Save condition**, and connect **True** and **False** to their next
-steps. The run follows the matching route and marks the other route as skipped.
+then connect **True** and **False** to their next steps. The run follows the
+matching route and marks the other route as skipped.
 Use **Multi-Conditions Node** for several exact values and a **Default** route.
 Use **Merge Node** to rejoin the routes and pass the selected branch’s output
-to the next step. [Configure branching and merges](docs/workflows.md#conditional-nodes)
+to the next step. A Merge selects its branch automatically when only one is
+available. [Configure branching and merges](docs/workflows.md#conditional-nodes)
 
 For independent work, choose **Enable parallel paths** under **Connect steps**.
 Connect one step's output to multiple next steps, then connect their ends to a

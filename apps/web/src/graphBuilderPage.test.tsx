@@ -76,6 +76,30 @@ describe("partial draft preview", () => {
     );
   });
 
+  it("blocks previews while an invalid edit is visible on the canvas", () => {
+    const definition = blankWorkflow("wf_preview", "Preview");
+    definition.nodes = [createNode("logic.if", "first")];
+    definition.entry_node_id = "first";
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <DraftPreview
+            workflowId=""
+            token=""
+            definition={definition}
+            canRunWholeDraft
+            disabled={false}
+            hasPendingStepEdits
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(html).toContain(
+      "Fix or discard the incomplete edit to run a preview.",
+    );
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Run preview<\/button>/);
+  });
+
   it("offers a reachable step when the whole draft is not ready", () => {
     const definition = blankWorkflow("wf_preview", "Preview");
     definition.entry_node_id = "first";

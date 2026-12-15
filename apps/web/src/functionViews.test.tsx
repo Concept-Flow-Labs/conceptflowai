@@ -118,6 +118,7 @@ function render(
             draftToken="draft-token"
             saved
             requirements={requirements}
+            onRequirements={() => {}}
             saveDraft={async () => "saved-token"}
             saveReviewDraft={async () => "saved-token"}
             disabled={false}

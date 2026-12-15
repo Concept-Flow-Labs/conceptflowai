@@ -75,7 +75,7 @@ connection before running.
 You can also add **Map Fields** from **Available steps**. It picks up the
 connected input and passes it through by default. To keep or rename specific
 fields, open **Field mapping**, choose **Add field**, and select an input field
-and output name. Choose **Save mapping** to apply your choices or **Use
+and output name. Valid changes update the draft immediately. Choose **Use
 automatic mapping** to pass the input through again. Selected fields retain
 their original types. An optional field appears only when the input includes it.
 You can also describe
@@ -230,7 +230,9 @@ Under **Check a value from**, choose the workflow input or an earlier step.
 Select a **Field** and **Condition**. For comparisons, choose **Text** or
 **JSON** and enter a value of the matching type. For example, `5` under JSON is
 a number, and `5` under Text is a string. **Exists** checks whether the field
-is present, including when its value is `null`. Choose **Save condition**.
+is present, including when its value is `null`. Valid edits update the draft
+immediately. If an edit is incomplete, fix the value shown at the node or
+choose **Discard invalid edit** to restore its last valid setting.
 
 Add the steps for each route. Drag from **True** and **False** to their first
 steps, or use **Connect steps** in the step list and select a **Route**.
@@ -252,14 +254,15 @@ check, then add up to 10 distinct case values. Choose **Text** for strings or
 field’s type. Comparisons match the value exactly and text matches are case
 sensitive.
 
-Choose **Save cases**, then connect every case and the **Default** route. The
+Connect each case and the **Default** route after entering the match values. The
 node selects one matching case or takes **Default** when no case matches. To
 remove a case, disconnect its route first.
 
 ### Merge Nodes
 
 Add a **Merge Node** after building the routes. Under **Branch to merge**,
-choose the Conditional or Multi-Conditions Node and select **Save merge**.
+choose the Conditional or Multi-Conditions Node if more than one is available.
+The Merge selects the only available branch automatically.
 Connect the last step of every route to the Merge Node. You can connect a
 route directly to the merge to carry through the workflow input or the
 preceding step’s value.
@@ -302,11 +305,11 @@ In graph workflows, Action Nodes run Python in isolation. To generate and review
 3. Choose **Schemas, approval & testing** to see the declared schemas and
    source. Open **Test this Action**, enter an input and choose **Test function**.
    The test runs the current Python code in isolation and validates the result.
-   It can use schema edits from the inspector before you apply them. To use
-   those schema edits in the whole workflow, choose **Apply function settings**.
+   Valid schema edits in the inspector are used by both the Action test and
+   the whole workflow preview.
 4. When you want to publish, expand **Review source for publication**, select
-   the review checkbox, and choose **Approve reviewed source** and **Apply function settings**.
-   Editing or regenerating the code clears approval.
+   the review checkbox, and choose **Approve reviewed source**. This records
+   approval in the current draft. Editing or regenerating the code clears approval.
 5. Review **Publication checks**, choose the **Result step** and **Download
    format**, and publish. On the workflow page, supply the typed inputs and
    choose **Validate before Run**, then **Run validated version**.
@@ -613,8 +616,9 @@ stay in a separate broker; never paste them into a workflow, prompt or function.
 
 Add a **Connection Node** in the graph editor to open the operation picker.
 Choose an operation in **Connector**, select the
-**Approved account** and choose **Apply connection**. The editor checks the
-schemas and can generate an Action to adapt mismatched data. Use **Connector
+**Approved account**. Both choices update the draft immediately. If connected
+schemas are incompatible, use **Match connected schemas** to insert a mapping
+or generate an Action to adapt the data. Use **Connector
 schemas and options** to inspect or edit the declared arguments and result.
 Connection, Action and AI Nodes can run on either side of branches and merges
 in JSON workflows. Validate, save, publish and run as usual.

@@ -257,10 +257,8 @@ function GraphBuilder({
   );
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [resetVersion, setResetVersion] = useState(0);
-  const [settingsDirty, setSettingsDirty] = useState(false);
-  const [canvasSettingsEditing, setCanvasSettingsEditing] = useState<
-    string | null
-  >(null);
+  const [settingsEditing, setSettingsEditing] = useState<string | null>(null);
+  const settingsDirty = settingsEditing !== null;
   const [codeEditing, setCodeEditing] = useState<{
     nodeId: string;
     source: string;
@@ -586,9 +584,16 @@ function GraphBuilder({
     };
   }, [editing?.value, codeEditing]);
   const selected = editing?.value.nodes.find((node) => node.id === selectedId);
-  function trackCanvasSettings(id: string, dirty: boolean) {
-    setCanvasSettingsEditing(dirty ? id : null);
-    setSettingsDirty(dirty);
+  function trackSettings(id: string, dirty: boolean) {
+    setSettingsEditing(dirty ? id : null);
+  }
+  function settingsLocked(id: string) {
+    return (
+      locked ||
+      !!activeAction ||
+      !!codeEditing ||
+      (settingsDirty && settingsEditing !== id)
+    );
   }
   const canvasNodes: CanvasNode[] = projection.nodes.map((node) => ({
     ...node,
@@ -610,7 +615,8 @@ function GraphBuilder({
               key={`${node.id}:${resetVersion}`}
               node={editing.value.nodes.find((item) => item.id === node.id)!}
               definition={editing.value}
-              disabled={graphLocked}
+              disabled={settingsLocked(node.id)}
+              onDirty={(invalid) => trackSettings(node.id, invalid)}
               onSave={(condition) =>
                 commit([
                   {
@@ -626,15 +632,17 @@ function GraphBuilder({
               key={`${node.id}:${resetVersion}`}
               node={editing.value.nodes.find((item) => item.id === node.id)!}
               definition={editing.value}
-              disabled={graphLocked}
+              disabled={settingsLocked(node.id)}
+              onDirty={(invalid) => trackSettings(node.id, invalid)}
               onSave={(changes) => saveCases(node.id, changes)}
             />
           ) : node.data.type === mergeNodeType ? (
             <MergeNodeEditor
-              key={`${node.id}:${resetVersion}:${JSON.stringify(editing.value.nodes.find((item) => item.id === node.id)?.config.value_schema)}`}
+              key={`${node.id}:${resetVersion}`}
               node={editing.value.nodes.find((item) => item.id === node.id)!}
               definition={editing.value}
-              disabled={graphLocked}
+              disabled={settingsLocked(node.id)}
+              onDirty={(invalid) => trackSettings(node.id, invalid)}
               onSave={commit}
             />
           ) : node.data.type === joinNodeType ? (
@@ -672,6 +680,9 @@ function GraphBuilder({
                 requirementsFor(editing.value, node.id) ||
                 (automaticActions.includes(node.id) ? adapterRequirements : "")
               }
+              onRequirements={(requirements) => {
+                prepareActionRequirements(node.id, requirements);
+              }}
               saveDraft={(requirements) =>
                 saveActionRequirements(node.id, requirements)
               }
@@ -711,6 +722,7 @@ function GraphBuilder({
               key={`${node.id}:${resetVersion}`}
               node={editing.value.nodes.find((item) => item.id === node.id)!}
               disabled={graphLocked}
+              editDraft
               onSave={(instructions) =>
                 commit([
                   {
@@ -723,15 +735,10 @@ function GraphBuilder({
             />
           ) : node.data.type === fieldMappingNodeType ? (
             <FieldMappingEditor
-              key={`${node.id}:${resetVersion}:${JSON.stringify(editing.value.nodes.find((item) => item.id === node.id)?.config.fields)}`}
+              key={`${node.id}:${resetVersion}`}
               node={editing.value.nodes.find((item) => item.id === node.id)!}
-              disabled={
-                locked ||
-                !!activeAction ||
-                !!codeEditing ||
-                (settingsDirty && canvasSettingsEditing !== node.id)
-              }
-              onDirty={(dirty) => trackCanvasSettings(node.id, dirty)}
+              disabled={settingsLocked(node.id)}
+              onDirty={(dirty) => trackSettings(node.id, dirty)}
               onSave={(fields) =>
                 commit([
                   {
@@ -747,14 +754,33 @@ function GraphBuilder({
               key={`${node.id}:${resetVersion}`}
               node={editing.value.nodes.find((item) => item.id === node.id)!}
               definition={editing.value}
-              disabled={
-                locked ||
-                !!activeAction ||
-                !!codeEditing ||
-                (settingsDirty && canvasSettingsEditing !== node.id)
+              disabled={settingsLocked(node.id)}
+              onDirty={(dirty) => trackSettings(node.id, dirty)}
+              onApply={(operations) => editConnection(node.id, operations)}
+              onAdapt={
+                editing.value.edges.some((edge) => {
+                  if (edge.to !== node.id && edge.from !== node.id)
+                    return false;
+                  const from = editing.value.nodes.find(
+                    (step) => step.id === edge.from,
+                  );
+                  const to = editing.value.nodes.find(
+                    (step) => step.id === edge.to,
+                  );
+                  return (
+                    from &&
+                    to &&
+                    !controlNode(from.type) &&
+                    !controlNode(to.type) &&
+                    !schemasCompatible(
+                      valueSchema(from),
+                      to.config.input_schema,
+                    )
+                  );
+                })
+                  ? () => act(() => matchConnectorSchemas(node.id))
+                  : undefined
               }
-              onDirty={(dirty) => trackCanvasSettings(node.id, dirty)}
-              onApply={(operations) => configureConnection(node.id, operations)}
             />
           )}
         </div>
@@ -841,7 +867,7 @@ function GraphBuilder({
     return next;
   }
 
-  function configureConnection(id: string, operations: GraphOperation[]) {
+  function editConnection(id: string, operations: GraphOperation[]) {
     const current = editingRef.current;
     if (!current || locked) return;
     let next = applyCanvasOperations(current.value, operations);
@@ -866,6 +892,14 @@ function GraphBuilder({
         },
       ]);
     }
+    replaceEditing({ ...current, value: next });
+    setLocalError(null);
+  }
+
+  function matchConnectorSchemas(id: string) {
+    const current = editingRef.current;
+    if (!current || locked) return;
+    let next = current.value;
     const inserted: string[] = [];
     let waitingForAction = false;
     let unresolved = false;
@@ -923,12 +957,11 @@ function GraphBuilder({
         unresolved = true;
       }
     }
-    const hasChanges = diffGraph(current.base, next).operations.length > 0;
     replaceEditing({ ...current, value: next });
     setLocalError(null);
     recordActivity(
       id,
-      "Applied the connector choice and checked its neighboring schemas.",
+      "Checked the connector against its neighboring schemas.",
     );
     if (waitingForAction)
       recordActivity(
@@ -938,7 +971,7 @@ function GraphBuilder({
     if (unresolved)
       recordActivity(
         id,
-        "A schema mismatch needs attention in Draft validation.",
+        "A schema mismatch needs attention in Publication checks.",
       );
     for (const actionId of inserted)
       recordActivity(
@@ -947,7 +980,6 @@ function GraphBuilder({
       );
     if (inserted.length)
       setAutomaticActions((previous) => [...previous, ...inserted]);
-    else if (hasChanges) save.mutate(next);
   }
   function editMetadata(field: "name" | "description", text: string) {
     const current = editingRef.current;
@@ -965,7 +997,7 @@ function GraphBuilder({
     if (settingsDirty && id !== selectedId) {
       setLocalError(
         new Error(
-          "Apply or discard the current step settings before selecting another step.",
+          "Fix or discard the incomplete edit before selecting another step.",
         ),
       );
       return;
@@ -996,7 +1028,9 @@ function GraphBuilder({
   function available(type: CanvasStepType) {
     if (
       type === mergeNodeType &&
-      !editing?.value.nodes.some((node) => branchNode(node.type))
+      !editing?.value.nodes.some(
+        (node) => branchNode(node.type) && !node.config.merge_node_id,
+      )
     )
       return false;
     if (type === joinNodeType && (editing?.value.nodes.length ?? 0) < 2)
@@ -1138,8 +1172,7 @@ function GraphBuilder({
     if (fresh.data) {
       replaceEditing(editable(fresh.data));
       setSelectedId(null);
-      setSettingsDirty(false);
-      setCanvasSettingsEditing(null);
+      setSettingsEditing(null);
       setCodeEditing(null);
       setAutomaticActions([]);
       setResetVersion((version) => version + 1);
@@ -1261,8 +1294,7 @@ function GraphBuilder({
                 onClick={() => {
                   if (!draft.data) return;
                   replaceEditing(editable(draft.data));
-                  setSettingsDirty(false);
-                  setCanvasSettingsEditing(null);
+                  setSettingsEditing(null);
                   setAutomaticActions([]);
                   setResetVersion((version) => version + 1);
                   setSelectedId(null);
@@ -1911,7 +1943,7 @@ function GraphBuilder({
                     </button>
                   ) : (
                     <PythonFunctionEditor
-                      key={`${selected.id}:${workflowId ? draft.data?.value.draft_edit_token : JSON.stringify(selected.config)}`}
+                      key={`${selected.id}:${resetVersion}:${selected.config.source}`}
                       node={selected}
                       workflowId={workflowId}
                       testSource={
@@ -1919,23 +1951,36 @@ function GraphBuilder({
                           ? testSource
                           : undefined
                       }
-                      disabled={locked || !!activeAction || !!codeEditing}
-                      testDisabled={!canEdit}
+                      disabled={settingsLocked(selected.id)}
+                      testDisabled={
+                        !canEdit ||
+                        (settingsDirty && settingsEditing !== selected.id)
+                      }
                       editedSource={
                         codeEditing?.nodeId === selected.id
                           ? codeEditing.source
                           : undefined
                       }
-                      onDirty={setSettingsDirty}
-                      onApply={(changes) =>
+                      onDirty={(invalid) => trackSettings(selected.id, invalid)}
+                      onApply={(changes) => {
+                        const current = editingRef.current?.value.nodes.find(
+                          (node) => node.id === selected.id,
+                        );
+                        if (
+                          !current ||
+                          current.config.source !== selected.config.source
+                        )
+                          throw new Error(
+                            "The Python source changed. Review the current source.",
+                          );
                         commit([
                           {
                             op: "update_node_config",
                             node_id: selected.id,
                             changes,
                           },
-                        ])
-                      }
+                        ]);
+                      }}
                       onShowCode={() => {
                         showPanel("canvas");
                         focusCanvasControls(selected.id, true);
@@ -2007,7 +2052,8 @@ function GraphBuilder({
               </fieldset>
               {settingsDirty && (
                 <p className="field-help">
-                  Apply step settings before saving or changing the graph.
+                  Fix or discard the incomplete edit before saving or changing
+                  the graph.
                 </p>
               )}
             </>
@@ -2027,15 +2073,10 @@ function GraphBuilder({
                 bindings are configured on the workflow page after publication.
               </p>
               <WorkflowInputEditor
-                key={JSON.stringify(editing.value.input_schema)}
+                key={resetVersion}
                 schema={editing.value.input_schema}
-                disabled={
-                  locked ||
-                  !!activeAction ||
-                  !!codeEditing ||
-                  !!canvasSettingsEditing
-                }
-                onDirty={setSettingsDirty}
+                disabled={settingsLocked("workflow-input")}
+                onDirty={(invalid) => trackSettings("workflow-input", invalid)}
                 onApply={(schema) =>
                   commit([{ op: "set_input_schema", schema }])
                 }

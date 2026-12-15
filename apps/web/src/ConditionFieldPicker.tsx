@@ -36,7 +36,7 @@ export function ConditionFieldPicker({
   source: string;
   pointer: string;
   disabled: boolean;
-  onSource: (id: string) => void;
+  onSource: (id: string, pointer: string) => void;
   onPointer: (pointer: string) => void;
 }) {
   const sources = [
@@ -71,8 +71,7 @@ export function ConditionFieldPicker({
           disabled={disabled}
           value={source}
           onChange={(event) => {
-            onSource(event.target.value);
-            onPointer(event.target.value ? "/value" : "");
+            onSource(event.target.value, event.target.value ? "/value" : "");
           }}
         >
           {source && !sources.some((entry) => entry.id === source) && (

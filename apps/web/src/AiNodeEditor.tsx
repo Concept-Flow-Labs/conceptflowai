@@ -6,9 +6,11 @@ export function AiNodeEditor({
   node,
   disabled,
   onSave,
+  editDraft = false,
 }: {
   node: WorkflowNode;
   disabled: boolean;
+  editDraft?: boolean;
   onSave: (instructions: string) => void | Promise<void>;
 }) {
   const original =
@@ -17,6 +19,21 @@ export function AiNodeEditor({
       : "";
   const [instructions, setInstructions] = useState(original);
   const [error, setError] = useState<unknown>(null);
+
+  if (editDraft)
+    return (
+      <label>
+        Instructions
+        <textarea
+          rows={5}
+          value={original}
+          maxLength={4000}
+          required
+          disabled={disabled}
+          onChange={(event) => void onSave(event.target.value)}
+        />
+      </label>
+    );
 
   return (
     <form

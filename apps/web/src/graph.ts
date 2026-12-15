@@ -1244,7 +1244,7 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
       )
         issues.push({
           code: "CONDITION_REQUIRED",
-          message: "Save the condition or cases for this step.",
+          message: "Enter the condition or match values for this step.",
           nodeId: item.id,
         });
       const routes = branchRoutes(item);

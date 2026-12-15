@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { useWorkspace } from "./App";
 import { mutationHeaders, request, sha256 } from "./api";
@@ -50,16 +50,19 @@ export function PythonFunctionEditor({
   const testSourceCode = editedSource ?? source;
   const sourceRef = useRef(source);
   sourceRef.current = source;
-  const [input, setInput] = useState(
-    JSON.stringify(node.config.input_schema, null, 2),
-  );
-  const [output, setOutput] = useState(
-    JSON.stringify(node.config.output_schema, null, 2),
-  );
-  const [approved, setApproved] = useState(
-    String(node.config.approved_source_hash ?? ""),
-  );
-  const [dirty, setDirty] = useState(false);
+  const savedSchemas = {
+    input: JSON.stringify(node.config.input_schema, null, 2),
+    output: JSON.stringify(node.config.output_schema, null, 2),
+  };
+  const schemaKey = JSON.stringify(savedSchemas);
+  const [edits, setEdits] = useState<{
+    input: string;
+    output: string;
+    key: string;
+  }>();
+  const { input, output } = edits?.key === schemaKey ? edits : savedSchemas;
+  const approved = String(node.config.approved_source_hash ?? "");
+  const [schemaError, setSchemaError] = useState<unknown>(null);
   const [reviewed, setReviewed] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [editedTestInputs, setTestInputs] = useState<string>();
@@ -80,34 +83,48 @@ export function PythonFunctionEditor({
     (stringInput ? '""' : "{}");
   const displayedInput = stringInput ? stringFromJson(rawInputs) : rawInputs;
   const testInputs = stringInput ? JSON.stringify(displayedInput) : rawInputs;
-  function config(code = source) {
-    const inputSchema = parseJson(input),
-      outputSchema = parseJson(output);
+  function schemas(inputText: string, outputText: string) {
+    const inputSchema = parseJson(inputText);
+    const outputSchema = parseJson(outputText);
     if (!schemaValid(inputSchema) || !schemaValid(outputSchema))
-      throw new Error(
-        "Declare valid input and output schemas before applying or testing.",
-      );
-    if (!code.trim() || new TextEncoder().encode(code).length > 65536)
-      throw new Error(
-        "Use function source within 64 KiB, defining main(inputs) or main(**kwargs).",
-      );
-    return {
-      source: code,
-      input_schema: inputSchema,
-      output_schema: outputSchema,
-      approved_source_hash: code === source ? approved : "",
-    };
+      throw new Error("Declare valid input and output schemas.");
+    return { input_schema: inputSchema, output_schema: outputSchema };
   }
-  function change(action: () => void) {
-    action();
-    setDirty(true);
-    onDirty(true);
-    setError(null);
+  function change(field: "input" | "output", text: string) {
+    const next = { input, output, [field]: text };
     test.reset();
+    try {
+      const changes = schemas(next.input, next.output);
+      onApply(changes);
+      setEdits({
+        ...next,
+        key: JSON.stringify({
+          input: JSON.stringify(changes.input_schema, null, 2),
+          output: JSON.stringify(changes.output_schema, null, 2),
+        }),
+      });
+      setSchemaError(null);
+      onDirty(false);
+    } catch (failure) {
+      setEdits({ ...next, key: schemaKey });
+      setSchemaError(failure);
+      onDirty(true);
+    }
   }
   const test = useMutation({
     mutationFn: async () => {
-      const value = config(testSourceCode);
+      if (
+        !testSourceCode.trim() ||
+        new TextEncoder().encode(testSourceCode).length > 65536
+      )
+        throw new Error(
+          "Use function source within 64 KiB, defining main(inputs) or main(**kwargs).",
+        );
+      const value = {
+        ...schemas(input, output),
+        source: testSourceCode,
+        approved_source_hash: testSourceCode === source ? approved : "",
+      };
       parseJson(testInputs);
       const { value: result } = await request<FunctionCheck>(
         `/api/v1/workspaces/${workspace.id}/functions/test`,
@@ -121,17 +138,6 @@ export function PythonFunctionEditor({
       return { result, source: testSourceCode };
     },
   });
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    try {
-      onApply(config());
-      setDirty(false);
-      onDirty(false);
-      setError(null);
-    } catch (failure) {
-      setError(failure);
-    }
-  }
   async function approve() {
     if (!reviewed) return;
     try {
@@ -141,9 +147,7 @@ export function PythonFunctionEditor({
         (value) => sha256(new Blob([value])),
       );
       if (hash === null) return;
-      setApproved(hash);
-      setDirty(true);
-      onDirty(true);
+      onApply({ approved_source_hash: hash });
       setError(null);
     } catch (failure) {
       setError(failure);
@@ -153,68 +157,77 @@ export function PythonFunctionEditor({
     test.data?.source === testSourceCode ? test.data.result : undefined;
   return (
     <div className="node-config-form">
-      <form onSubmit={(event) => void submit(event)}>
-        <fieldset disabled={disabled}>
-          <legend>Generated function</legend>
+      <fieldset disabled={disabled}>
+        <legend>Generated function</legend>
+        <details>
+          <summary>Input and output schemas</summary>
+          <SchemaEditor
+            id={`function-input-${node.id}`}
+            label="Function input schema"
+            text={input}
+            disabled={disabled}
+            onChange={(text) => change("input", text)}
+          />
+          <SchemaEditor
+            id={`function-output-${node.id}`}
+            label="Function output schema"
+            text={output}
+            disabled={disabled}
+            onChange={(text) => change("output", text)}
+          />
+          <ErrorNotice error={schemaError} />
+          {!!schemaError && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                setEdits(undefined);
+                setSchemaError(null);
+                onDirty(false);
+              }}
+            >
+              Discard invalid edit
+            </button>
+          )}
+        </details>
+        <div>
+          <label htmlFor={`function-source-${node.id}`}>Python source</label>
+          <textarea
+            id={`function-source-${node.id}`}
+            className="mono"
+            rows={12}
+            value={source}
+            spellCheck={false}
+            placeholder="Generate this function from the Action’s requirements."
+            readOnly
+          />
           <details>
-            <summary>Input and output schemas</summary>
-            <SchemaEditor
-              id={`function-input-${node.id}`}
-              label="Function input schema"
-              text={input}
-              disabled={disabled}
-              onChange={(text) => change(() => setInput(text))}
-            />
-            <SchemaEditor
-              id={`function-output-${node.id}`}
-              label="Function output schema"
-              text={output}
-              disabled={disabled}
-              onChange={(text) => change(() => setOutput(text))}
-            />
+            <summary>Review source for publication</summary>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={reviewed}
+                onChange={(event) => setReviewed(event.target.checked)}
+              />
+              I reviewed this exact source, its calculations and declared
+              inputs/outputs.
+            </label>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={!reviewed || !source.trim() || !!schemaError}
+              onClick={() => void approve()}
+            >
+              Approve reviewed source
+            </button>
+            <p className="field-help">
+              {approved
+                ? `Approval recorded: ${approved.slice(0, 12)}… The server verifies this exact source hash before publication.`
+                : "Source is not approved. Generation never grants approval; source edits clear it."}
+            </p>
           </details>
-          <div>
-            <label htmlFor={`function-source-${node.id}`}>Python source</label>
-            <textarea
-              id={`function-source-${node.id}`}
-              className="mono"
-              rows={12}
-              value={source}
-              spellCheck={false}
-              placeholder="Generate this function from the Action’s requirements."
-              readOnly
-            />
-            <details>
-              <summary>Review source for publication</summary>
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={reviewed}
-                  onChange={(event) => setReviewed(event.target.checked)}
-                />
-                I reviewed this exact source, its calculations and declared
-                inputs/outputs.
-              </label>
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={!reviewed || !source.trim()}
-                onClick={() => void approve()}
-              >
-                Approve reviewed source
-              </button>
-              <p className="field-help">
-                {approved
-                  ? `Approval recorded: ${approved.slice(0, 12)}… The server verifies this exact source hash before publication. Apply the function settings.`
-                  : "Source is not approved. Generation never grants approval; source edits clear it."}
-              </p>
-            </details>
-          </div>
-          <button className="button" disabled={!dirty}>
-            Apply function settings
-          </button>
-        </fieldset>
-      </form>
+        </div>
+      </fieldset>
       <ErrorNotice error={error} />
       <details>
         <summary>Test this Action</summary>

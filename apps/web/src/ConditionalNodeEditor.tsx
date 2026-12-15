@@ -20,11 +20,13 @@ export function ConditionalNodeEditor({
   definition,
   disabled,
   onSave,
+  onDirty,
 }: {
   node: WorkflowNode;
   definition: WorkflowDefinition;
   disabled: boolean;
   onSave: (condition: Record<string, unknown>) => void;
+  onDirty: (invalid: boolean) => void;
 }) {
   const saved = isObject(node.config.condition) ? node.config.condition : {};
   const binding = saved.op === "exists" ? saved.value : saved.left;
@@ -32,66 +34,64 @@ export function ConditionalNodeEditor({
     isObject(saved.right) && saved.right.source === "literal"
       ? saved.right.value
       : "";
-  const simple =
+  const [simple] = useState(
     !node.config.condition ||
-    (operators.some(([op]) => op === saved.op) &&
-      isObject(binding) &&
-      (binding.source === "input" || binding.source === "node") &&
-      !binding.optional &&
-      (saved.op === "exists" ||
-        (isObject(saved.right) && saved.right.source === "literal")));
-  const [source, setSource] = useState(
-    isObject(binding) && binding.source === "node"
-      ? String(binding.node_id)
-      : "",
+      (operators.some(([op]) => op === saved.op) &&
+        isObject(binding) &&
+        (binding.source === "input" || binding.source === "node") &&
+        !binding.optional &&
+        (saved.op === "exists" ||
+          (isObject(saved.right) && saved.right.source === "literal"))),
   );
-  const [pointer, setPointer] = useState(
-    isObject(binding) ? String(binding.pointer) : "",
-  );
-  const [op, setOp] = useState(String(saved.op ?? "eq"));
-  const [value, setValue] = useState(
-    typeof literal === "string" ? literal : JSON.stringify(literal),
-  );
-  const [valueType, setValueType] = useState(
-    typeof literal === "string" ? "text" : "json",
-  );
-  const [expression, setExpression] = useState(JSON.stringify(saved, null, 2));
+  const initial = {
+    source:
+      isObject(binding) && binding.source === "node"
+        ? String(binding.node_id)
+        : "",
+    pointer: isObject(binding) ? String(binding.pointer) : "",
+    op: String(saved.op ?? "eq"),
+    value: typeof literal === "string" ? literal : JSON.stringify(literal),
+    valueType: typeof literal === "string" ? "text" : "json",
+    expression: JSON.stringify(saved, null, 2),
+  };
+  const [draft, setDraft] = useState(initial);
+  const { source, pointer, op, value, valueType, expression } = draft;
   const [error, setError] = useState("");
+  function edit(changes: Partial<typeof draft>) {
+    const next = { ...draft, ...changes };
+    setDraft(next);
+    try {
+      const left = next.source
+        ? { source: "node", node_id: next.source, pointer: next.pointer }
+        : { source: "input", pointer: next.pointer };
+      const condition = simple
+        ? next.op === "exists"
+          ? { op: next.op, value: left }
+          : {
+              op: next.op,
+              left,
+              right: {
+                source: "literal",
+                value:
+                  next.valueType === "text"
+                    ? next.value
+                    : parseJson(next.value),
+              },
+            }
+        : parseJson(next.expression);
+      if (!isObject(condition)) throw new Error("Enter a condition object.");
+      onSave(condition);
+      setError("");
+      onDirty(false);
+    } catch (problem) {
+      setError(
+        problem instanceof Error ? problem.message : "Review this condition.",
+      );
+      onDirty(true);
+    }
+  }
   return (
-    <form
-      className="node-config-form"
-      aria-label="Conditional Node settings"
-      onSubmit={(event) => {
-        event.preventDefault();
-        try {
-          const left = source
-            ? { source: "node", node_id: source, pointer }
-            : { source: "input", pointer };
-          const condition = simple
-            ? op === "exists"
-              ? { op, value: left }
-              : {
-                  op,
-                  left,
-                  right: {
-                    source: "literal",
-                    value: valueType === "text" ? value : parseJson(value),
-                  },
-                }
-            : parseJson(expression);
-          if (!isObject(condition))
-            throw new Error("Enter a condition object.");
-          onSave(condition);
-          setError("");
-        } catch (problem) {
-          setError(
-            problem instanceof Error
-              ? problem.message
-              : "Review this condition.",
-          );
-        }
-      }}
-    >
+    <div className="node-config-form" aria-label="Conditional Node settings">
       {simple ? (
         <>
           <ConditionFieldPicker
@@ -100,15 +100,23 @@ export function ConditionalNodeEditor({
             source={source}
             pointer={pointer}
             disabled={disabled}
-            onSource={setSource}
-            onPointer={setPointer}
+            onSource={(source, pointer) => edit({ source, pointer })}
+            onPointer={(pointer) => edit({ pointer })}
           />
           <label>
             Condition
             <select
               disabled={disabled}
               value={op}
-              onChange={(event) => setOp(event.target.value)}
+              onChange={(event) => {
+                const op = event.target.value;
+                edit({
+                  op,
+                  valueType: ["gt", "gte", "lt", "lte"].includes(op)
+                    ? "json"
+                    : valueType,
+                });
+              }}
             >
               {operators.map(([key, label]) => (
                 <option key={key} value={key}>
@@ -124,7 +132,7 @@ export function ConditionalNodeEditor({
                 <select
                   disabled={disabled}
                   value={valueType}
-                  onChange={(event) => setValueType(event.target.value)}
+                  onChange={(event) => edit({ valueType: event.target.value })}
                 >
                   <option value="text">Text</option>
                   <option value="json">
@@ -137,7 +145,7 @@ export function ConditionalNodeEditor({
                 <input
                   disabled={disabled}
                   value={value}
-                  onChange={(event) => setValue(event.target.value)}
+                  onChange={(event) => edit({ value: event.target.value })}
                 />
               </label>
             </>
@@ -149,18 +157,27 @@ export function ConditionalNodeEditor({
           <textarea
             disabled={disabled}
             value={expression}
-            onChange={(event) => setExpression(event.target.value)}
+            onChange={(event) => edit({ expression: event.target.value })}
           />
         </label>
       )}
-      {error && <p role="alert">{error}</p>}
-      <button
-        type="submit"
-        className="button button-small button-secondary"
-        disabled={disabled}
-      >
-        Save condition
-      </button>
-    </form>
+      {error && (
+        <>
+          <p role="alert">{error}</p>
+          <button
+            type="button"
+            className="text-link"
+            disabled={disabled}
+            onClick={() => {
+              setDraft(initial);
+              setError("");
+              onDirty(false);
+            }}
+          >
+            Discard invalid edit
+          </button>
+        </>
+      )}
+    </div>
   );
 }

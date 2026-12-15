@@ -65,7 +65,13 @@ export function DraftPreview({
   const running = !!result.data && activeRun(result.data.value.state);
   const run = useMutation({
     mutationFn: async () => {
-      if (disabled || running || !scopeReady || issues.length)
+      if (
+        disabled ||
+        hasPendingStepEdits ||
+        running ||
+        !scopeReady ||
+        issues.length
+      )
         throw new Error("Choose a preview scope and complete its inputs.");
       const isCurrent = capture();
       const body = {
@@ -110,7 +116,7 @@ export function DraftPreview({
       >
         {hasPendingStepEdits && (
           <p className="field-help">
-            Apply any open step edits you want to include in this preview.
+            Fix or discard the incomplete edit to run a preview.
           </p>
         )}
         <p className="field-help">
@@ -162,6 +168,7 @@ export function DraftPreview({
           className="button button-secondary"
           disabled={
             disabled ||
+            hasPendingStepEdits ||
             run.isPending ||
             running ||
             !scopeReady ||

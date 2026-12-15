@@ -30,19 +30,19 @@ export function FieldMappingEditor({
           : [],
       )
     : [];
-  const [mappings, setMappings] = useState<Mapping[]>(saved);
+  const [invalid, setInvalid] = useState<Mapping[]>();
+  const mappings = invalid ?? saved;
   const configured = saved.length > 0;
-  const dirty = JSON.stringify(mappings) !== JSON.stringify(saved);
   function edit(fields: Mapping[]) {
-    setMappings(fields);
-    onDirty(JSON.stringify(fields) !== JSON.stringify(saved));
+    const valid = !!fieldMappingSchema({ input_schema: input, fields });
+    if (valid) onSave(fields);
+    setInvalid(valid ? undefined : fields);
+    onDirty(!valid);
   }
-  function save(fields: Mapping[]) {
-    setMappings(fields);
+  function discard() {
+    setInvalid(undefined);
     onDirty(false);
-    onSave(fields);
   }
-  const valid = !!fieldMappingSchema({ input_schema: input, fields: mappings });
   return (
     <details className="node-config-form">
       <summary>Field mapping</summary>
@@ -52,13 +52,7 @@ export function FieldMappingEditor({
           : "Automatic mapping passes the input through unchanged."}
       </p>
       {available.length > 0 && (
-        <form
-          className="node-config-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (valid && !disabled) save(mappings);
-          }}
-        >
+        <div className="node-config-form">
           <p className="field-help">
             Select fields only when you want to keep or rename specific ones.
           </p>
@@ -124,7 +118,7 @@ export function FieldMappingEditor({
               </button>
             </div>
           ))}
-          {!valid && (
+          {invalid && (
             <p role="alert">
               Choose available input fields and distinct output names.
             </p>
@@ -146,16 +140,8 @@ export function FieldMappingEditor({
             >
               Add field
             </button>
-            {dirty && mappings.length > 0 && (
-              <button
-                className="button button-small"
-                disabled={disabled || !valid}
-              >
-                Save mapping
-              </button>
-            )}
           </div>
-        </form>
+        </div>
       )}
       {!available.length && (
         <p className="field-help">
@@ -168,19 +154,19 @@ export function FieldMappingEditor({
           type="button"
           className="button button-small button-secondary"
           disabled={disabled}
-          onClick={() => save([])}
+          onClick={() => edit([])}
         >
           Use automatic mapping
         </button>
       )}
-      {dirty && (
+      {invalid && (
         <button
           type="button"
           className="button button-small button-secondary"
           disabled={disabled}
-          onClick={() => edit(saved)}
+          onClick={discard}
         >
-          Discard mapping edits
+          Discard invalid edit
         </button>
       )}
     </details>

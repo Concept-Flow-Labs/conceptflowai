@@ -49,6 +49,7 @@ export function FunctionGeneration({
   draftToken,
   saved,
   requirements,
+  onRequirements,
   saveDraft,
   saveReviewDraft,
   prepareUnsaved,
@@ -67,6 +68,7 @@ export function FunctionGeneration({
   draftToken: string;
   saved: boolean;
   requirements: string;
+  onRequirements: (requirements: string) => void;
   saveDraft: (requirements: string) => Promise<string>;
   saveReviewDraft: () => Promise<string>;
   prepareUnsaved?: (requirements?: string) => WorkflowDefinition;
@@ -88,7 +90,7 @@ export function FunctionGeneration({
 }) {
   const { session, workspace } = useWorkspace();
   const capture = useCommandScope(workspace.id);
-  const [prompt, setPrompt] = useState(requirements);
+  const prompt = requirements;
   const [sourceEdit, setSourceEdit] = useState<string | null>(null);
   const storedSource = String(node.config.source ?? "");
   const source = sourceEdit ?? storedSource;
@@ -248,7 +250,7 @@ export function FunctionGeneration({
         );
       onActivity(
         node.id,
-        "Applied the function and its schemas. Review and approve the source before running a preview.",
+        "Applied the function and its schemas. Review and approve the source before publishing.",
       );
       onAutomaticSettled(node.id);
     },
@@ -392,7 +394,7 @@ export function FunctionGeneration({
         value={prompt}
         placeholder="What should this Action do?"
         disabled={disabled || busy}
-        onChange={(event) => setPrompt(event.target.value)}
+        onChange={(event) => onRequirements(event.target.value)}
       />
       <div className="action-node-controls">
         <button

@@ -255,6 +255,7 @@ describe("versioned connector authoring", () => {
     expect(html).toContain("Connector argument schema");
     expect(html).toContain("Approved API");
     expect(html).toContain("Connector result schema");
+    expect(html).not.toContain("Apply connection");
     expect(html).not.toContain('type="password"');
   });
 });

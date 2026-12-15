@@ -312,6 +312,19 @@ export function addNodeOperations(
     !branching && jsonWorkflowNode(type)
       ? orderedNodes(definition).at(-1)
       : undefined;
+  if (type === mergeNodeType) {
+    const candidates = definition.nodes.filter(
+      (node) => branchNode(node.type) && !node.config.merge_node_id,
+    );
+    if (candidates.length === 1)
+      operations.push(
+        ...mergeConfigurationOperations(
+          { ...definition, nodes: [...definition.nodes, step] },
+          id,
+          candidates[0].id,
+        ),
+      );
+  }
   if (type === joinNodeType && !parallel)
     operations.push({
       op: "set_policy",

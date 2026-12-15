@@ -81,12 +81,26 @@ describe("Conditional Node", () => {
         definition={draft}
         disabled={false}
         onSave={() => {}}
+        onDirty={() => {}}
       />,
     );
     expect(html).toContain("Workflow input");
     expect(html).toContain('value="/text"');
     expect(html).toContain('value="producer"');
-    expect(html).toContain("Save condition");
+    expect(html).not.toContain("Save condition");
+  });
+
+  it("leaves the branch choice open when more than one can use the merge", () => {
+    let draft = blankWorkflow("wf_merge", "Merge");
+    for (const [type, id] of [
+      ["logic.if", "condition"],
+      ["logic.match", "cases"],
+      ["logic.merge", "merge"],
+    ] as const)
+      draft = applyCanvasOperations(draft, addNodeOperations(draft, type, id));
+    expect(
+      draft.nodes.find((step) => step.id === "merge")?.config.branch_node_id,
+    ).toBeUndefined();
   });
 
   it("pairs a merge with each case and the default route, then binds a continuation", () => {
@@ -113,6 +127,12 @@ describe("Conditional Node", () => {
         },
       },
     ]);
+    expect(
+      draft.nodes.find((step) => step.id === "merge")?.config.branch_node_id,
+    ).toBe("cases");
+    expect(
+      draft.nodes.find((step) => step.id === "cases")?.config.merge_node_id,
+    ).toBe("merge");
     draft = applyCanvasOperations(
       draft,
       mergeConfigurationOperations(draft, "merge", "cases", draft.input_schema),
@@ -178,9 +198,10 @@ describe("Conditional Node", () => {
           definition={draft}
           disabled={false}
           onSave={() => {}}
+          onDirty={() => {}}
         />,
       ),
-    ).toContain("Save cases");
+    ).not.toContain("Save cases");
     expect(
       renderToStaticMarkup(
         <MergeNodeEditor
@@ -188,6 +209,7 @@ describe("Conditional Node", () => {
           definition={draft}
           disabled={false}
           onSave={() => {}}
+          onDirty={() => {}}
         />,
       ),
     ).toContain("Branch to merge");
