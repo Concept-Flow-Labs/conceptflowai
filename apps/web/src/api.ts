@@ -394,6 +394,10 @@ const fallbackMessages: Record<string, string> = {
     "Export and settings duplication are unavailable for filtered workflows until private filter values can be represented safely.",
   PLANNING_ANSWERS_INVALID:
     "Answer the displayed questions using the allowed choices.",
+  PLANNING_CLARIFICATION_INVALID:
+    "The planner could not complete the request. Generate a new proposal to try again.",
+  BRANCHING_PROPOSAL_INVALID:
+    "The planner could not build a valid workflow from this request. Try generating a new proposal.",
   PLANNING_OUTPUT_INVALID:
     "The model response could not be validated. Your saved workflow has not been changed.",
   PLANNING_PROPOSAL_INVALID:

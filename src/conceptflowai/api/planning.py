@@ -19,7 +19,13 @@ from conceptflowai.api.workflows import (
     workflow_view,
 )
 from conceptflowai.auth.models import Principal
-from conceptflowai.planning.domain import PlanningResultView
+from conceptflowai.planning.branching import (
+    AUTHORING_VERSIONS,
+    WORKFLOW_QUESTION_SUMMARY,
+    has_internal_planning_feedback,
+    valid_workflow_questions,
+)
+from conceptflowai.planning.domain import PlanningResultView, internal_planning_questions
 from conceptflowai.planning.repository import PlanningJobRecord
 from conceptflowai.planning.service import (
     ApplyRequest,
@@ -83,9 +89,33 @@ class AppliedPlanView(BaseModel):
 
 
 def job_view(record: PlanningJobRecord) -> PlanningJobView:
-    return PlanningJobView(
+    view = PlanningJobView(
         **{field: getattr(record, field) for field in PlanningJobView.model_fields}
     )
+    result = view.result
+    if result is None:
+        return view
+    authoring = record.prompt_version in AUTHORING_VERSIONS
+    if internal_planning_questions(result.questions) or (
+        authoring
+        and (
+            has_internal_planning_feedback(result)
+            or (result.kind == "clarification" and not valid_workflow_questions(result.questions))
+        )
+    ):
+        return view.model_copy(
+            update={
+                "result": None,
+                "result_kind": None,
+                "result_hash": None,
+                "error_code": "PLANNING_CLARIFICATION_INVALID",
+            }
+        )
+    if authoring and result.kind == "clarification":
+        view.result = result.model_copy(
+            update={"summary": WORKFLOW_QUESTION_SUMMARY, "assumptions": [], "blockers": []}
+        )
+    return view
 
 
 def job_version(request: Request, *, code_prefix: str = "PLANNING") -> int:

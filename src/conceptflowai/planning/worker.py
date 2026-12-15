@@ -15,7 +15,7 @@ from conceptflowai.config import PlanningWorkerSettings
 from conceptflowai.db import RuntimeRoleError, create_database_engine
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.branching import (
-    AUTHORING_VERSION,
+    AUTHORING_VERSIONS,
     GRAPH_PURPOSES,
     branching_catalog,
     branching_request,
@@ -173,7 +173,7 @@ class PlanningWorker:
                 graph_prompt(payload) if branching else (function_version(payload), None)
             )
             catalog = (
-                branching_catalog(self.implementations, authoring=version == AUTHORING_VERSION)
+                branching_catalog(self.implementations, authoring=version in AUTHORING_VERSIONS)
                 if branching
                 else catalog_snapshot(self.implementations)
             )
@@ -264,17 +264,22 @@ class PlanningWorker:
                 reply.usage, model, request_id=reply.request_id, resolved_model=reply.model
             )
             try:
-                compile_candidate = (
-                    compile_branching_candidate if branching else compile_function_candidate
+                result = (
+                    compile_branching_candidate(reply.text, payload, repairing=bool(repairs))
+                    if branching
+                    else compile_function_candidate(reply.text, payload)
                 )
-                result = compile_candidate(reply.text, payload)
             except PlanningCompileError as error:
                 issues = [
                     {"code": issue.code, "path": issue.path} for issue in error.issues[:20]
                 ] or [{"code": error.code, "path": "/"}]
                 # Keep repair data in its own retained private checkpoint. Large
                 # invalid replies cannot expand a future request without bounds.
-                next_repairs = [{"candidate": reply.text[:16_000], "issues": issues}]
+                next_repairs = (
+                    list(repairs)
+                    if repairs and error.code == "PLANNING_CLARIFICATION_INVALID"
+                    else [{"candidate": reply.text[:16_000], "issues": issues}]
+                )
                 accepted = self.jobs.fail(
                     claim.job.id,
                     claim.lease_token,

@@ -1,6 +1,8 @@
 """Branch generation uses the normal draft admission and planning trust boundaries."""
 
 import json
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -9,9 +11,12 @@ from uuid import uuid4
 
 import pytest
 
+from conceptflowai.api.planning import job_view
 from conceptflowai.config import PlanningWorkerSettings
 from conceptflowai.nodes.registry import installed_kernel
 from conceptflowai.planning.branching import (
+    LEGACY_AUTHORING_VERSION,
+    WORKFLOW_QUESTIONS,
     branching_request,
     compile_branching_candidate,
 )
@@ -147,11 +152,62 @@ def test_invalid_or_out_of_scope_branching_operations_are_rejected(problem: str)
 
 
 @pytest.mark.parametrize(
-    ("purpose", "unsaved"),
-    [("branching_workflow", False), ("workflow_authoring", False), ("workflow_authoring", True)],
+    ("purpose", "unsaved", "repair"),
+    [
+        ("branching_workflow", False, False),
+        ("workflow_authoring", False, False),
+        ("workflow_authoring", True, False),
+        ("workflow_authoring", True, True),
+    ],
 )
-def test_worker_returns_graph_proposal_for_review(purpose: str, unsaved: bool) -> None:
+def test_worker_returns_graph_proposal_for_review(
+    purpose: str, unsaved: bool, repair: bool
+) -> None:
     state, submission, operations = proposal_input()
+    if repair:
+        state.current = empty_definition(uuid4(), "New workflow")
+        state.value = state.value.model_copy(
+            update={"prompt": "Receive text and return its uppercase form."}
+        )
+        binding = {"source": "input", "pointer": "/text"}
+        operations = [
+            {
+                "op": "set_input_schema",
+                "schema": {
+                    "type": "object",
+                    "properties": {"text": {"type": "string"}},
+                    "required": ["text"],
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "op": "add_node",
+                "node": {
+                    "id": "uppercase",
+                    "type": "python.function",
+                    "type_version": "1.0.0",
+                    "label": "Uppercase text",
+                    "inputs": {"value": binding},
+                    "config": {
+                        "input_schema": {"type": "string"},
+                        "output_schema": {"type": "string"},
+                        "source": "",
+                        "approved_source_hash": "",
+                    },
+                },
+            },
+            {"op": "set_entry_node", "node_id": "uppercase"},
+            {
+                "op": "set_outputs",
+                "outputs": {
+                    "result": {"source": "node", "node_id": "uppercase", "pointer": "/value"}
+                },
+            },
+            {
+                "op": "set_layout",
+                "ui": {"action_requirements": {"uppercase": "Return the input text in uppercase."}},
+            },
+        ]
     if purpose == "workflow_authoring":
         context = (
             {"workflow_id": None, "draft_edit_token": None, "unsaved_definition": state.current}
@@ -177,26 +233,56 @@ def test_worker_returns_graph_proposal_for_review(purpose: str, unsaved: bool) -
         input_hash=canonical_hash(submission.input_payload),
     )
     jobs = MagicMock(spec=PlanningJobs)
-    jobs.claim.return_value = PlanningClaim(
+    claim = PlanningClaim(
         cast(PlanningJobRecord, job), uuid4(), uuid4(), 1, submission.input_payload
     )
+    jobs.claim.return_value = claim
     jobs.heartbeat.return_value = jobs.mark_dispatched.return_value = jobs.complete.return_value = (
         True
     )
     provider = MagicMock()
     provider.capabilities.native_streaming = True
     response = envelope(
-        {"operations": operations}, mode="patch", token=submission.expected_draft_edit_token
+        {"operations": operations},
+        mode="patch",
+        token=submission.expected_draft_edit_token if purpose == "branching_workflow" else None,
     )
-    provider.generate.return_value = ModelReply(
-        json.dumps(response), Usage(10, 10, 20), "synthetic", "exact-synthetic-model"
-    )
+    candidates = [response]
+    if repair:
+        invalid = [*operations[:2], {"op": "set_entry_node", "node_id": "missing"}, *operations[3:]]
+        candidates[:0] = [
+            envelope({"operations": invalid}, mode="patch"),
+            debugging_clarification(),
+        ]
+    provider.generate.side_effect = [
+        ModelReply(json.dumps(candidate), Usage(10, 10, 20), "synthetic", "exact-synthetic-model")
+        for candidate in candidates
+    ]
 
-    assert PlanningWorker(settings, jobs, provider_factory=lambda _: provider).once()
-    provider.generate.assert_called_once()
+    worker = PlanningWorker(settings, jobs, provider_factory=lambda _: provider)
+    if repair:
+        assert worker.once()
+        jobs.complete.assert_not_called()
+        assert jobs.fail.call_args.args[2] == "BRANCHING_PROPOSAL_INVALID"
+        checkpoint = jobs.fail.call_args.kwargs["checkpoint"]
+        assert checkpoint["repairs"][0]["issues"] == [{"code": "UNKNOWN_NODE", "path": "/"}]
+        jobs.claim.return_value = replace(claim, checkpoint=checkpoint)
+        assert worker.once()
+        jobs.complete.assert_not_called()
+        assert jobs.fail.call_args.args[2] == "PLANNING_CLARIFICATION_INVALID"
+        assert jobs.fail.call_args.kwargs["checkpoint"] == checkpoint
+    assert worker.once()
+    assert provider.generate.call_count == len(candidates)
+    packet = json.loads(provider.generate.call_args.args[0].messages[0].content)
+    if purpose == "workflow_authoring":
+        assert "draft_edit_token" not in packet
     provider.stream.assert_not_called()
     assert jobs.complete.call_args.args[2] == "PROPOSAL"
     assert jobs.complete.call_args.args[3]["proposal"]["operations"] == operations
+    assert (
+        jobs.complete.call_args.args[3]["proposal"]["draft_edit_token"]
+        == submission.expected_draft_edit_token
+    )
     state.repository.apply_proposal.assert_not_called()
 
 
@@ -612,7 +698,12 @@ def test_authoring_clarification_keeps_scope_and_rejects_stale_saved_draft(unsav
         kind="clarification",
         proposed_change=None,
         questions=[
-            {"id": "label", "label": "What should the label be?", "choices": [], "required": True}
+            {
+                "id": "workflow_output",
+                "label": WORKFLOW_QUESTIONS["workflow_output"],
+                "choices": [],
+                "required": True,
+            }
         ],
     )
     result = compile_branching_candidate(json.dumps(candidate), payload)
@@ -629,14 +720,16 @@ def test_authoring_clarification_keeps_scope_and_rejects_stale_saved_draft(unsav
     state.repository.get.return_value = parent
     state.repository.input_payload.return_value = payload
     request = ClarificationRequest.model_validate(
-        {"answers": [{"question_id": "label", "value": "Read the input"}]}
+        {"answers": [{"question_id": "workflow_output", "value": "Return the original text"}]}
     )
     job_id = uuid4()
     state.service.clarify(state.user_id, job_id, request, "clarification-key")
     followup_submission = state.repository.accept.call_args.args[4]
     followup = followup_submission.input_payload
     assert followup["context"]["scope"] == payload["context"]["scope"]
-    assert followup["clarifications"][0]["answers"] == {"label": "Read the input"}
+    assert followup["clarifications"][0]["answers"] == {
+        "workflow_output": "Return the original text"
+    }
     if unsaved:
         state.workflows.get.assert_not_called()
         assert followup_submission.target_workflow_id is None
@@ -646,3 +739,86 @@ def test_authoring_clarification_keeps_scope_and_rejects_stale_saved_draft(unsav
     with pytest.raises(PlanningServiceError) as rejected:
         state.service.clarify(state.user_id, job_id, request, "new-key")
     assert rejected.value.code == "PLANNING_DRAFT_CONFLICT"
+
+
+def debugging_clarification() -> dict[str, Any]:
+    return {
+        **envelope(None),
+        "kind": "clarification",
+        "summary": "Please share the validator's error details.",
+        "proposed_change": None,
+        "questions": [
+            {
+                "id": "workflow_input",
+                "label": "What is the current draft_edit_token?",
+                "choices": ["Provide the validator output"],
+                "required": True,
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize("debugging_summary", [False, True])
+def test_authoring_rejects_debugging_requests_even_with_valid_ids(debugging_summary: bool) -> None:
+    state = state_with_function()
+    state.value = state.value.model_copy(update={"purpose": "workflow_authoring", "node_id": None})
+    payload = submit(state).input_payload
+    result = debugging_clarification()
+    result["summary"] = (
+        "I need the current draft edit token." if debugging_summary else "One detail is needed."
+    )
+    result["questions"][0].update(
+        label=WORKFLOW_QUESTIONS["workflow_input"]
+        if debugging_summary
+        else "Could you tell me what the checker said?",
+        choices=[],
+    )
+
+    with pytest.raises(PlanningCompileError, match="PLANNING_CLARIFICATION_INVALID"):
+        compile_branching_candidate(json.dumps(result), payload)
+
+
+def test_authoring_debugging_questions_from_a_retained_job_are_hidden() -> None:
+    now = datetime.now(UTC)
+    result = debugging_clarification()
+    result.pop("proposed_change")
+    result["proposal"] = None
+    record = cast(
+        PlanningJobRecord,
+        SimpleNamespace(
+            id=uuid4(),
+            workflow_id=uuid4(),
+            target_workflow_id=None,
+            workspace_id=uuid4(),
+            parent_job_id=None,
+            provider="fixture",
+            model="fixture",
+            policy_version="1",
+            prompt_version=LEGACY_AUTHORING_VERSION,
+            state="SUCCEEDED",
+            state_version=2,
+            result_kind="CLARIFICATION",
+            result_hash="retained",
+            preview_source=None,
+            result=result,
+            error_code=None,
+            applied_workflow_id=None,
+            applied_draft_edit_token=None,
+            created_at=now,
+            started_at=now,
+            finished_at=now,
+            retain_until=now,
+            attempts=1,
+            max_attempts=3,
+            charged_tokens=10,
+            reserved_tokens=0,
+            charged_cost_microusd=None,
+            reserved_cost_microusd=None,
+            cost_mode="TOKEN_ONLY",
+            usage_anomaly=False,
+        ),
+    )
+    view = job_view(record)
+    assert view.result is None
+    assert view.error_code == "PLANNING_CLARIFICATION_INVALID"
+    assert "draft_edit_token?" not in view.model_dump_json()

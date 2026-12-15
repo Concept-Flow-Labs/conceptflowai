@@ -14,16 +14,20 @@ from conceptflowai.config import Settings
 from conceptflowai.connectors.contracts import ConnectorError
 from conceptflowai.planning.branching import (
     AUTHORING_VERSION,
+    AUTHORING_VERSIONS,
     GRAPH_PURPOSES,
     branching_catalog,
     branching_proposal,
     branching_request,
     graph_prompt,
+    valid_workflow_questions,
 )
 from conceptflowai.planning.configuration import ModelPolicy, ProviderPolicy
 from conceptflowai.planning.domain import (
+    PlanningQuestion,
     PlanningResultView,
     StrictModel,
+    internal_planning_questions,
     model_output_schema,
     result_hash,
 )
@@ -308,6 +312,8 @@ class PlanningService:
         }
         if unsaved is not None:
             payload["context"]["unsaved"] = True
+        if authoring:
+            payload["authoring_version"] = AUTHORING_VERSION
         if branching:
             if (
                 definition is None
@@ -519,7 +525,7 @@ class PlanningService:
         self, user_id: UUID, job_id: UUID, request: ClarificationRequest, key: str
     ) -> PlanningJobRecord:
         parent = self.repository.get(user_id, job_id)
-        authoring = parent.prompt_version == AUTHORING_VERSION
+        authoring = parent.prompt_version in AUTHORING_VERSIONS
         if not authoring and parent.prompt_version not in FUNCTION_INSTRUCTION_VERSIONS:
             raise PlanningServiceError(
                 "REPORT_PLANNING_RETIRED", "File report planning has been retired.", 410
@@ -539,6 +545,15 @@ class PlanningService:
         ):
             raise PlanningServiceError(
                 "PLANNING_STATE_CONFLICT", "Open a completed clarification.", 409
+            )
+        submitted_questions = [
+            PlanningQuestion.model_validate(question) for question in parent.result["questions"]
+        ]
+        if internal_planning_questions(submitted_questions) or (
+            authoring and not valid_workflow_questions(submitted_questions)
+        ):
+            raise PlanningServiceError(
+                "PLANNING_CLARIFICATION_INVALID", "Generate a new proposal to continue.", 409
             )
         questions = {question["id"]: question for question in parent.result["questions"]}
         answers = {answer.question_id: answer.value for answer in request.answers}

@@ -82,7 +82,8 @@ approval during the run.
 To build with natural language, open **Describe a workflow or step** under
 **AI activity**. Choose **Entire workflow**, **Add after a step**, or
 **Edit a step**, then describe what should happen and choose **Generate
-proposal**. Answer any questions and review the proposal. Choose **Use
+proposal**. The planner may ask about missing inputs, decisions, or expected
+results. It retries invalid proposals automatically. Review the proposal and choose **Use
 proposal** for a new workflow or **Apply to draft** for a saved one. New
 workflows stay in the builder until you save them. Keep the builder open to
 retain unsaved edits.

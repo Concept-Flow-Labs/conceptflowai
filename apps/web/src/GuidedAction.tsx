@@ -317,7 +317,8 @@ export function GuidedAction({
       )}
       {alert && (
         <p role="alert">
-          {alert === "ACTION_REQUIREMENTS_TECHNICAL_QUESTION"
+          {alert === "ACTION_REQUIREMENTS_TECHNICAL_QUESTION" ||
+          alert === "PLANNING_CLARIFICATION_INVALID"
             ? "The chatbot could not confirm the requested behavior. Choose Continue to retry."
             : alert === "PLANNING_WORKER_UPDATE_REQUIRED" ||
                 alert === "PYTHON_GENERATION_CONTEXT_INVALID"

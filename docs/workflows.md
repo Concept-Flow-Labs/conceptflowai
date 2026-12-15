@@ -34,7 +34,9 @@ Choose **Add after a step** and select a step and route to insert one node.
 Choose **Edit a step** to revise an existing node's settings or input binding.
 
 Enter your instructions and choose **Generate proposal**. If the planner needs
-more information, answer the displayed questions and choose **Submit answers**.
+a decision about the workflow, answer its questions and choose **Submit answers**.
+The planner retries invalid proposals automatically. If it cannot build a
+valid proposal, choose **Generate proposal** to try again.
 Review the suggested steps and routes, then choose **Use proposal** for a new
 workflow or **Apply to draft** for a saved one. If the workflow changes during
 generation, generate a fresh proposal.

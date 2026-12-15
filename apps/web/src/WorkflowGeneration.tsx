@@ -5,6 +5,7 @@ import { useWorkspace } from "./App";
 import type { useAiSettings } from "./AiSettings";
 import {
   commandIdentity,
+  failureMessage,
   mutate,
   request,
   type CommandIdentity,
@@ -328,10 +329,7 @@ export function WorkflowGeneration({
         error={generate.error || job.error || apply.error || cancel.error}
       />
       {current?.error_code && (
-        <p role="alert">
-          Generation ended with {current.error_code}. Review the instructions
-          and retry.
-        </p>
+        <p role="alert">{failureMessage(current.error_code)}</p>
       )}
       {current?.result && (
         <div>

@@ -24,6 +24,16 @@ _SECRET_QUESTION = re.compile(
     r"client[\s_-]*secret|private[\s_-]*key)\b",
     re.IGNORECASE,
 )
+_INTERNAL_PLANNING_DETAILS = re.compile(
+    r"\b(?:draft[\s_-]+edit[\s_-]+token|edit[\s_-]+token|payload_json|"
+    r"validator(?:['’]s)?\s+(?:details|errors?|feedback|output|logs?)|"
+    r"stack[\s_-]+trace|(?:branching|planning)_[a-z_]*(?:invalid|conflict|changed))\b",
+    re.IGNORECASE,
+)
+
+
+def internal_planning_details(text: str) -> bool:
+    return bool(_INTERNAL_PLANNING_DETAILS.search(text))
 
 
 class StrictModel(BaseModel):
@@ -87,6 +97,14 @@ class PlanningResultView(StrictModel):
     assumptions: list[str]
     capabilities_needed: list[str]
     proposal: ProposalView | None
+
+
+def internal_planning_questions(questions: list[PlanningQuestion]) -> bool:
+    return any(
+        internal_planning_details(text)
+        for question in questions
+        for text in [question.label, *question.choices]
+    )
 
 
 class PlanningCompileError(ValueError):
@@ -153,6 +171,8 @@ def _safe_strings(result: ModelResult) -> None:
         values.extend([question.label, *question.choices])
         if any(_SECRET_QUESTION.search(value) for value in [question.label, *question.choices]):
             raise PlanningCompileError("PLANNING_UNSAFE_QUESTION")
+    if internal_planning_questions(result.questions):
+        raise PlanningCompileError("PLANNING_CLARIFICATION_INVALID")
     if any(len(value) > 4000 or "\x00" in value for value in values):
         raise PlanningCompileError("PLANNING_OUTPUT_INVALID")
 
