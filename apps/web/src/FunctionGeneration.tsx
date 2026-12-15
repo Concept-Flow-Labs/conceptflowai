@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import { useWorkspace } from "./App";
 import {
   ApiError,
@@ -50,6 +51,7 @@ export function FunctionGeneration({
   requirements,
   saveDraft,
   saveReviewDraft,
+  prepareUnsaved,
   disabled,
   ai,
   autoGenerate,
@@ -67,13 +69,17 @@ export function FunctionGeneration({
   requirements: string;
   saveDraft: (requirements: string) => Promise<string>;
   saveReviewDraft: () => Promise<string>;
+  prepareUnsaved?: (requirements?: string) => WorkflowDefinition;
   disabled: boolean;
   ai: Pick<
     ReturnType<typeof useAiSettings>,
     "provider" | "model" | "blocker" | "allowExternal"
   >;
   autoGenerate: boolean;
-  onApplyProposal: (job: Versioned<PlanningJob>) => Promise<void>;
+  onApplyProposal: (
+    job: Versioned<PlanningJob>,
+    source?: WorkflowDefinition,
+  ) => Promise<void>;
   onBusy: (id: string, busy: boolean) => void;
   onCodeEditing: (id: string, dirty: boolean) => void;
   onActivity: (id: string, message: string) => void;
@@ -91,6 +97,7 @@ export function FunctionGeneration({
     edited && new TextEncoder().encode(source).length > reviewSourceLimit;
   const jobKey = `conceptflow.action.${session.user_id}.${workflowId}.${node.id}`;
   const [storedJob, setStoredJob] = useState(() => {
+    if (!workflowId) return "";
     try {
       return window.sessionStorage.getItem(jobKey) ?? "";
     } catch {
@@ -102,7 +109,7 @@ export function FunctionGeneration({
   function showJob(id: string, review = false) {
     const value = review ? reviewPrefix + id : id;
     try {
-      window.sessionStorage.setItem(jobKey, value);
+      if (workflowId) window.sessionStorage.setItem(jobKey, value);
     } catch {
       // Poll the job in memory if session storage is unavailable.
     }
@@ -112,6 +119,7 @@ export function FunctionGeneration({
   const appliedAttempt = useRef("");
   const autoStarted = useRef(false);
   const submittedSource = useRef<string | null>(null);
+  const submittedDefinition = useRef<WorkflowDefinition | undefined>(undefined);
   const job = useQuery({
     queryKey: ["python-generation", jobId],
     enabled: !!jobId,
@@ -142,19 +150,28 @@ export function FunctionGeneration({
         node.id,
         review
           ? "Preparing Python code for review."
-          : "Saving requirements and current draft.",
+          : workflowId
+            ? "Saving requirements and current draft."
+            : "Preparing Action requirements.",
       );
       const isCurrent = capture();
-      const token = review ? await saveReviewDraft() : await saveDraft(prompt);
+      const local = prepareUnsaved?.(review ? undefined : prompt);
+      const token = local
+        ? ""
+        : review
+          ? await saveReviewDraft()
+          : await saveDraft(prompt);
       if (!isCurrent())
         throw new Error(
           "Open this Action again to resume work on its function.",
         );
       submittedSource.current = reviewSource ?? null;
+      submittedDefinition.current = local;
       const body = functionGenerationCommand({
         nodeId: node.id,
         workflowId,
         draftToken: token,
+        unsavedDefinition: local,
         provider: ai.provider.id,
         model: ai.model.id,
         prompt: review ? "Review Python source." : prompt,
@@ -199,7 +216,7 @@ export function FunctionGeneration({
         disabled ||
         !saved ||
         !job.data ||
-        !functionProposalCurrent(job.data.value, draftToken)
+        !functionProposalCurrent(job.data.value, workflowId ? draftToken : null)
       )
         throw new Error(
           "The draft changed. Start a new request against its current schemas.",
@@ -208,14 +225,20 @@ export function FunctionGeneration({
         current?.result?.proposal?.operations.some(
           (operation) => operation.op === "set_input_schema",
         ) === true;
-      await onApplyProposal(job.data);
+      await onApplyProposal(job.data, submittedDefinition.current);
       return updatedWorkflowInputs;
     },
     onSuccess: (updatedWorkflowInputs) => {
+      if (!workflowId) showJob("");
       if (reviewing) {
         setSourceEdit(null);
         onCodeEditing(node.id, false);
-        onActivity(node.id, "Saved reviewed Python code to the draft.");
+        onActivity(
+          node.id,
+          workflowId
+            ? "Saved reviewed Python code to the draft."
+            : "Applied reviewed Python code to the Action.",
+        );
         return;
       }
       if (updatedWorkflowInputs)
@@ -225,7 +248,7 @@ export function FunctionGeneration({
         );
       onActivity(
         node.id,
-        "Applied the function and its schemas to the draft. Review the source before publishing.",
+        "Applied the function and its schemas. Review and approve the source before running a preview.",
       );
       onAutomaticSettled(node.id);
     },
@@ -251,7 +274,10 @@ export function FunctionGeneration({
   });
   const active =
     !!jobId && (job.isPending || (!!current && planningActive(current.state)));
-  const applicable = functionProposalCurrent(current, draftToken);
+  const applicable = functionProposalCurrent(
+    current,
+    workflowId ? draftToken : null,
+  );
   const busy = generate.isPending || active || apply.isPending;
   const suggestion =
     reviewing && applicable ? functionReviewSource(current, node.id) : null;
@@ -290,7 +316,7 @@ export function FunctionGeneration({
       onActivity(
         node.id,
         reviewing
-          ? "AI review passed. Saving the validated Python code."
+          ? "AI review passed. Applying the validated Python code."
           : "Validated the Python and connected input and output schemas.",
       );
       applyProposal();
@@ -417,7 +443,7 @@ export function FunctionGeneration({
               disabled={disabled || busy || !saved}
               onClick={() => apply.mutate()}
             >
-              Save reviewed code
+              {workflowId ? "Save reviewed code" : "Use reviewed code"}
             </button>
             <button
               type="button"
@@ -467,7 +493,9 @@ export function FunctionGeneration({
                 ? generate.variables !== undefined
                 : reviewing)
                 ? "Reviewing code…"
-                : "Review & save with AI"}
+                : workflowId
+                  ? "Review & save with AI"
+                  : "Review with AI"}
             </button>
             {edited && (
               <button

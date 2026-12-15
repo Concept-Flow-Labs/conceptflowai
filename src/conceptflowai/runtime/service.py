@@ -20,6 +20,7 @@ from conceptflowai.workflows.control import (
 )
 from conceptflowai.workflows.documents import (
     WorkflowDocumentError,
+    admit_draft,
     canonical_hash,
     publication_snapshot,
 )
@@ -43,6 +44,10 @@ class PreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     inputs: dict[str, Any] = Field(default_factory=dict)
     through_node_id: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,99}$")
+
+
+class UnsavedPreviewRequest(PreviewRequest):
+    definition: dict[str, Any]
 
 
 def preview_through_node(definition: dict[str, Any], node_id: str) -> dict[str, Any]:
@@ -207,7 +212,7 @@ class RunService:
     def resume(self, user_id: UUID, run_id: UUID, version: int, key: str) -> RunRecord:
         def prepare(source: RunRecord) -> tuple[RevisionRecord, PreparedRun]:
             types = {node["type"] for node in source.definition["nodes"]}
-            if not types <= JSON_NODE_TYPES | CONTROL_TYPES:
+            if source.workflow_id is None or not types <= JSON_NODE_TYPES | CONTROL_TYPES:
                 raise KernelError("RUN_RESUME_PROFILE_UNSUPPORTED")
             revision = RevisionRecord(
                 id=source.id,
@@ -260,38 +265,10 @@ class RunService:
     def preview(
         self, user_id: UUID, workflow_id: UUID, token: str, request: PreviewRequest, key: str
     ) -> RunRecord:
-        from conceptflowai.connectors.catalog import get_operation
-
         def prepare(draft: WorkflowDraft) -> tuple[RevisionRecord, PreparedRun]:
-            definition = draft.definition
-            if request.through_node_id is not None:
-                definition = preview_through_node(definition, request.through_node_id)
-            if any(
-                node["type"] not in CONTROL_TYPES | JSON_NODE_TYPES for node in definition["nodes"]
-            ):
-                raise KernelError("WORKFLOW_PREVIEW_READ_ONLY")
-            snapshot = publication_snapshot(definition, 1, self.kernel.installed_implementations())
-            if any(
-                get_operation(node["config"]["operation_id"], require_implemented=True).effect
-                != "read"
-                for node in snapshot.definition["nodes"]
-                if node["type"] == "connector.operation"
-            ):
-                raise KernelError("WORKFLOW_PREVIEW_READ_ONLY")
-            revision = RevisionRecord(
-                id=uuid4(),
-                workflow_id=workflow_id,
-                workspace_id=draft.workspace_id,
-                revision=1,
-                definition=snapshot.definition,
-                definition_hash=snapshot.definition_hash,
-                execution_hash=snapshot.execution_hash,
-                pinned_dependencies=snapshot.pinned_dependencies,
-                publisher_user_id=user_id,
-                source_draft_edit_token=token,
-                created_at=datetime.now(UTC),
+            return self._prepare_preview(
+                user_id, workflow_id, draft.workspace_id, token, draft.definition, request
             )
-            return revision, self._prepare(revision, request.inputs)
 
         command = {"preview_draft": token, "inputs": request.inputs}
         if request.through_node_id is not None:
@@ -299,3 +276,58 @@ class RunService:
         return self.repository.preview(
             user_id, workflow_id, token, key, command_hash(command), prepare
         )
+
+    def preview_unsaved(
+        self, user_id: UUID, workspace_id: UUID, request: UnsavedPreviewRequest, key: str
+    ) -> RunRecord:
+        def prepare() -> tuple[RevisionRecord, PreparedRun]:
+            workflow_id = uuid4()
+            return self._prepare_preview(
+                user_id,
+                workflow_id,
+                workspace_id,
+                "",
+                admit_draft(request.definition, workflow_id),
+                request,
+            )
+
+        return self.repository.preview_unsaved(
+            user_id, workspace_id, key, command_hash(request.model_dump(mode="json")), prepare
+        )
+
+    def _prepare_preview(
+        self,
+        user_id: UUID,
+        workflow_id: UUID,
+        workspace_id: UUID,
+        token: str,
+        definition: dict[str, Any],
+        request: PreviewRequest,
+    ) -> tuple[RevisionRecord, PreparedRun]:
+        from conceptflowai.connectors.catalog import get_operation
+
+        if request.through_node_id is not None:
+            definition = preview_through_node(definition, request.through_node_id)
+        if any(node["type"] not in CONTROL_TYPES | JSON_NODE_TYPES for node in definition["nodes"]):
+            raise KernelError("WORKFLOW_PREVIEW_READ_ONLY")
+        snapshot = publication_snapshot(definition, 1, self.kernel.installed_implementations())
+        if any(
+            get_operation(node["config"]["operation_id"], require_implemented=True).effect != "read"
+            for node in snapshot.definition["nodes"]
+            if node["type"] == "connector.operation"
+        ):
+            raise KernelError("WORKFLOW_PREVIEW_READ_ONLY")
+        revision = RevisionRecord(
+            id=uuid4(),
+            workflow_id=workflow_id,
+            workspace_id=workspace_id,
+            revision=1,
+            definition=snapshot.definition,
+            definition_hash=snapshot.definition_hash,
+            execution_hash=snapshot.execution_hash,
+            pinned_dependencies=snapshot.pinned_dependencies,
+            publisher_user_id=user_id,
+            source_draft_edit_token=token,
+            created_at=datetime.now(UTC),
+        )
+        return revision, self._prepare(revision, request.inputs)

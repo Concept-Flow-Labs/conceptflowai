@@ -87,7 +87,7 @@ class PreparedRun:
 class RunRecord:
     id: UUID
     workspace_id: UUID
-    workflow_id: UUID
+    workflow_id: UUID | None
     revision: int
     initiator_user_id: UUID
     definition: JsonObject = field(repr=False)
@@ -290,6 +290,7 @@ def admit_prepared_run(
     *,
     run_id: UUID | None = None,
     preview: bool = False,
+    unsaved_preview: bool = False,
     checkpoint: ResumeCheckpoint | None = None,
 ) -> RunRecord:
     """Admit inside the caller's transaction and held workspace admission lock.
@@ -385,7 +386,7 @@ def admit_prepared_run(
     row = Run(
         id=run_id or uuid4(),
         workspace_id=published.workspace_id,
-        workflow_id=workflow_id,
+        workflow_id=None if unsaved_preview else workflow_id,
         revision=0 if preview else revision,
         initiator_user_id=user_id,
         resumed_from_run_id=checkpoint.source_id if checkpoint else None,
@@ -598,6 +599,8 @@ class RunRepository:
     ) -> RunRecord:
         with self._transaction(user_id) as session:
             source = self._owned(session, user_id, run_id)
+            if source.workflow_id is None:
+                raise RuntimeConflictError
             role = _role(session, user_id, source.workspace_id, start=True)
             if source.revision == 0 and role not in {"owner", "admin", "builder"}:
                 raise RuntimePermissionError
@@ -682,6 +685,45 @@ class RunRepository:
                 session, user_id, snapshot, prepared, idempotency_key, request_hash, preview=True
             )
 
+    def preview_unsaved(
+        self,
+        user_id: UUID,
+        workspace_id: UUID,
+        key: str,
+        request_hash: str,
+        prepare: Callable[[], tuple[RevisionRecord, PreparedRun]],
+    ) -> RunRecord:
+        with self._transaction(user_id) as session:
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:workspace, 0))"),
+                {"workspace": str(workspace_id)},
+            )
+            if _role(session, user_id, workspace_id) not in {"owner", "admin", "builder"}:
+                raise RuntimePermissionError
+            existing = session.scalar(
+                select(Run).where(
+                    Run.workspace_id == workspace_id,
+                    Run.workflow_id.is_(None),
+                    Run.initiator_user_id == user_id,
+                    Run.idempotency_key == key,
+                )
+            )
+            if existing is not None:
+                if existing.request_hash != request_hash:
+                    raise RuntimeIdempotencyConflict
+                return _run(existing)
+            snapshot, prepared = prepare()
+            return admit_prepared_run(
+                session,
+                user_id,
+                snapshot,
+                prepared,
+                key,
+                request_hash,
+                preview=True,
+                unsaved_preview=True,
+            )
+
     def list_own(
         self, user_id: UUID, workflow_id: UUID, limit: int = 50, before: UUID | None = None
     ) -> list[RunRecord]:
@@ -746,6 +788,8 @@ class RunRepository:
     ) -> ActionInputContext | None:
         with self._transaction(user_id) as session:
             run = self._owned(session, user_id, run_id)
+            if run.workflow_id is None:
+                return None
             step = self._step_for_run(session, run_id, step_id)
             node = next(
                 (item for item in run.definition["nodes"] if item["id"] == step.node_id), None

@@ -59,14 +59,16 @@ a custom location.
 1. In **Workflow library**, choose **Start blank workflow** to open the graph
    editor. Choose a node under **Available steps**. Select a node to configure
    it and drag between compatible ports to connect steps.
-2. For an Action, [configure an AI provider](#configure-ai-assistance), save
-   the draft, and describe what the Action should do. Generate the Python
-   function, then open **Step settings** to test it and approve the reviewed
-   source. For a Connection Node, choose an operation and an approved account
+2. For an Action, [configure an AI provider](#configure-ai-assistance) and
+   describe what the Action should do. Generate the Python function, then
+   open **Schemas, approval & testing** to review and approve its source.
+   For a Connection Node, choose an operation and an approved account
    and select **Apply connection**. For an AI Node, enter **Instructions** and
    choose **Save AI Node**.
-3. Choose **Save draft**. Once validation passes, use **Run draft preview** to
-   test the draft or choose **Publish saved draft** to create a fixed version.
+3. Open **Test workflow**, fill in any required inputs, and choose **Run
+   preview**. Review the result in the builder and make any changes.
+4. Choose **Save draft** to add the workflow to the library. Use **Run draft
+   preview** to test a saved draft and **Publish saved draft** to create a fixed version.
    Choose **Open workflow and runs** to run the published version with typed
    inputs. **Workflows** shows published workflows and **Draft Workflows**
    shows unpublished drafts and edits.
@@ -77,10 +79,13 @@ gives the canvas more room and **Full screen** expands the builder. Connection
 operations use [approved account grants](docs/connectors.md). Writes require
 approval during the run.
 
-To build with natural language, save the draft and open **Describe a workflow or
-step** under **AI activity**. Choose **Entire workflow**, **Add after a step**,
-or **Edit a step**, then describe what should happen. Answer any questions and
-review the proposal before selecting **Apply to draft**.
+To build with natural language, open **Describe a workflow or step** under
+**AI activity**. Choose **Entire workflow**, **Add after a step**, or
+**Edit a step**, then describe what should happen and choose **Generate
+proposal**. Answer any questions and review the proposal. Choose **Use
+proposal** for a new workflow or **Apply to draft** for a saved one. New
+workflows stay in the builder until you save them. Keep the builder open to
+retain unsaved edits.
 [Author a workflow or step with AI](docs/workflows.md#author-a-workflow-or-step-with-ai)
 
 In the graph editor, select **Conditional Node** to choose between two paths in
@@ -114,7 +119,7 @@ library and then **Open** on its card. [Archive or delete a workflow](docs/workf
 | Generate or test a Python function and download its result as JSON, PDF or a named file | [Python functions](docs/workflows.md#create-a-python-function-workflow) · [AI assistance](docs/workflows.md#generate-a-function-with-ai) |
 | Inspect the JSON a Python Action received and reuse it in an isolated test | [Debug an Action from a run](docs/workflows.md#debug-an-action-from-a-run) |
 | Pass data through automatically or select and rename fields visually | [Map fields](docs/workflows.md#map-fields) |
-| Preview a saved draft through a selected step before the rest is ready | [Run through a step](docs/workflows.md#run-through-a-step) |
+| Preview through a selected step before the rest is ready | [Run through a step](docs/workflows.md#run-through-a-step) |
 | Resume a failed linear or exclusive-branch run from its saved checkpoint | [Resume a failed workflow](docs/workflows.md#resume-a-failed-workflow) |
 | Run on a schedule or from an authenticated webhook | [Webhooks and timers with typed inputs](docs/workflows.md#start-from-a-webhook-or-json-timer) |
 | Connect to a database, API or outgoing webhook | [Connector catalog and permissions](docs/connectors.md) |

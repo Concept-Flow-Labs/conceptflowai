@@ -95,6 +95,28 @@ def submit(state: Any, value: PlanningRequest | None = None) -> PlanningSubmissi
     return cast(PlanningSubmission, state.repository.accept.call_args.args[4])
 
 
+def test_generate_a_function_before_saving_the_workflow() -> None:
+    state = state_with_function()
+    request = state.value.model_copy(
+        update={
+            "workflow_id": None,
+            "draft_edit_token": None,
+            "unsaved_definition": state.current,
+        }
+    )
+    submission = submit(state, request)
+    assert submission.target_workflow_id is None
+    assert submission.expected_draft_edit_token is None
+    state.workflows.get.assert_not_called()
+    result = compile_function_candidate(
+        json.dumps(envelope(CANDIDATE, mode="patch")), submission.input_payload
+    )
+    assert result.proposal is not None
+    config = result.proposal.definition["nodes"][0]["config"]
+    assert config["source"] == SOURCE
+    assert config["approved_source_hash"] == ""
+
+
 def state_with_function() -> Any:
     configuration = planning_configuration(planning_providers=(synthetic_policy(),))
     repository = MagicMock(spec=PlanningRepository)

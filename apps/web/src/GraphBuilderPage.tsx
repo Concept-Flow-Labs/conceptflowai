@@ -522,6 +522,24 @@ function GraphBuilder({
       ]);
     },
   });
+  async function applyPlanningProposal(
+    job: Versioned<PlanningJob>,
+    source?: WorkflowDefinition,
+  ) {
+    if (workflowId) {
+      await applyGeneration.mutateAsync(job);
+      return;
+    }
+    const current = editingRef.current;
+    const proposal = job.value.result?.proposal;
+    if (!current || current.value !== source || !proposal)
+      throw new Error("Generate again for the current workflow.");
+    const definition = proposal.definition as WorkflowDefinition;
+    replaceEditing({
+      ...current,
+      value: { ...definition, workflow_id: current.value.workflow_id },
+    });
+  }
   const archived = workflowArchived(metadata.data);
   const canEdit = workflowId
     ? workflowPermissions(workspace.role, metadata.data).canEdit
@@ -620,7 +638,7 @@ function GraphBuilder({
               node={editing.value.nodes.find((item) => item.id === node.id)!}
               workflowId={workflowId}
               draftToken={draft.data?.value.draft_edit_token ?? ""}
-              saved={!dirty && !settingsDirty}
+              saved={(!workflowId || !dirty) && !settingsDirty}
               requirements={
                 requirementsFor(editing.value, node.id) ||
                 (automaticActions.includes(node.id) ? adapterRequirements : "")
@@ -637,8 +655,13 @@ function GraphBuilder({
                       .draft_edit_token
                   : draft.data.value.draft_edit_token;
               }}
+              prepareUnsaved={
+                workflowId
+                  ? undefined
+                  : (requirements) =>
+                      prepareActionRequirements(node.id, requirements)
+              }
               disabled={
-                !workflowId ||
                 locked ||
                 settingsDirty ||
                 (!!codeEditing && codeEditing !== node.id) ||
@@ -647,9 +670,7 @@ function GraphBuilder({
               }
               ai={ai}
               autoGenerate={automaticActions[0] === node.id}
-              onApplyProposal={async (job) => {
-                await applyGeneration.mutateAsync(job);
-              }}
+              onApplyProposal={applyPlanningProposal}
               onBusy={trackAction}
               onCodeEditing={trackCodeEdits}
               onActivity={recordActivity}
@@ -756,13 +777,24 @@ function GraphBuilder({
     ]);
   }
   async function saveActionRequirements(id: string, requirements: string) {
-    const current = editingRef.current;
-    if (!current?.value.nodes.some((node) => node.id === id) || !draft.data)
+    if (!draft.data)
       throw new Error("Open the saved Action before generating.");
-    if (requirements === requirementsFor(current.value, id) && !dirty)
+    const next = actionRequirementsDefinition(id, requirements);
+    if (next === editingRef.current?.value && !dirty)
       return draft.data.value.draft_edit_token;
+    return (await save.mutateAsync(next)).value.draft_edit_token;
+  }
+  function actionRequirementsDefinition(id: string, requirements?: string) {
+    const current = editingRef.current;
+    if (!current?.value.nodes.some((node) => node.id === id))
+      throw new Error("Open the Action before generating.");
+    if (
+      requirements === undefined ||
+      requirements === requirementsFor(current.value, id)
+    )
+      return current.value;
     const prior = current.value.ui?.action_requirements;
-    const next = {
+    return {
       ...current.value,
       ui: {
         ...current.value.ui,
@@ -772,7 +804,12 @@ function GraphBuilder({
         },
       },
     };
-    return (await save.mutateAsync(next)).value.draft_edit_token;
+  }
+  function prepareActionRequirements(id: string, requirements?: string) {
+    const next = actionRequirementsDefinition(id, requirements);
+    const current = editingRef.current!;
+    if (next !== current.value) replaceEditing({ ...current, value: next });
+    return next;
   }
 
   function configureConnection(id: string, operations: GraphOperation[]) {
@@ -1379,12 +1416,21 @@ function GraphBuilder({
         <h2 id="graph-ai-title">AI activity</h2>
         {canEdit && (
           <WorkflowGeneration
+            key={workspace.id}
             workflowId={workflowId}
             draftToken={draft.data?.value.draft_edit_token ?? ""}
-            disabled={graphLocked || dirty}
+            unsavedDefinition={workflowId ? undefined : editing.value}
+            disabled={graphLocked || (!!workflowId && dirty)}
             nodes={editing.value.nodes}
             ai={ai}
-            onApply={(job) => applyGeneration.mutateAsync(job)}
+            onApply={async (job, source) => {
+              await applyPlanningProposal(job, source);
+              if (!workflowId) {
+                setResetVersion((version) => version + 1);
+                setSelectedId(null);
+                setSelectedEdge(null);
+              }
+            }}
           />
         )}
         {ai.blocker && (
@@ -1399,6 +1445,8 @@ function GraphBuilder({
               <Link
                 className="button button-small button-secondary"
                 to="/app/settings"
+                target={workflowId ? undefined : "_blank"}
+                rel={workflowId ? undefined : "noopener"}
               >
                 Open AI settings
               </Link>
@@ -1834,7 +1882,7 @@ function GraphBuilder({
                     </button>
                   ) : (
                     <PythonFunctionEditor
-                      key={`${selected.id}:${draft.data?.value.draft_edit_token}`}
+                      key={`${selected.id}:${workflowId ? draft.data?.value.draft_edit_token : JSON.stringify(selected.config)}`}
                       node={selected}
                       workflowId={workflowId}
                       testSource={
@@ -2053,11 +2101,15 @@ function GraphBuilder({
           </div>
         )}
         <div>
-          <h2 id="graph-validation-heading">Draft validation</h2>
+          <h2 id="graph-validation-heading">
+            {workflowId ? "Draft validation" : "Workflow validation"}
+          </h2>
           <p className="muted">
-            {dirty
-              ? "Local graph checks are shown below. Save to run complete server validation."
-              : "The server validates installed steps, bindings and publication requirements."}
+            {!workflowId
+              ? "The server checks steps and inputs when you run a preview."
+              : dirty
+                ? "Local graph checks are shown below. Save to run complete server validation."
+                : "The server validates installed steps, bindings and publication requirements."}
           </p>
         </div>
         {projection.issues.length > 0 && (
@@ -2095,13 +2147,15 @@ function GraphBuilder({
           error={validation.error}
           onRetry={() => void validation.refetch()}
         />
-        {workflowId && canEdit && !dirty && (
+        {canEdit && (workflowId ? !dirty : editing.value.nodes.length > 0) && (
           <DraftPreview
             key={editing.token}
             workflowId={workflowId}
             token={editing.token}
             definition={editing.value}
-            canRunWholeDraft={validation.data?.publishable === true}
+            canRunWholeDraft={
+              workflowId ? validation.data?.publishable === true : true
+            }
             disabled={graphLocked}
           />
         )}

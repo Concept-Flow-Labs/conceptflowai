@@ -151,7 +151,7 @@ state_dir=/private/tmp/returned-state-directory
 
 Start requires the existing locked local development virtualenv and an
 independently hashed frozen source checkpoint with exactly
-`0024_dag_worker_gate` as its migration head. It verifies
+`0025_unsaved_previews` as its migration head. It verifies
 all recorded hashes, rejects unrecorded source files/symlinks and checks the lock
 against this checkout. Built `apps/web/dist` assets are copied into a read-only
 fixture snapshot. Rebuild and create a fresh fixture for a later visual pass.

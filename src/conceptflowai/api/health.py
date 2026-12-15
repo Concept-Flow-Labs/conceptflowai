@@ -13,7 +13,7 @@ from conceptflowai.config import Settings
 
 type DependencyName = Literal["database", "redis", "queue", "object_store"]
 type DependencyStatus = Literal["ok", "unavailable"]
-REQUIRED_SCHEMA_REVISION = "0024_dag_worker_gate"
+REQUIRED_SCHEMA_REVISION = "0025_unsaved_previews"
 
 
 class Readiness(BaseModel):

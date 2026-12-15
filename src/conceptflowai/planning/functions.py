@@ -331,7 +331,10 @@ def captured_function(payload: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError
         elif "review_source" in payload:
             raise ValueError
-        if not isinstance(context.get("draft_edit_token"), str) or not context["draft_edit_token"]:
+        token = context["draft_edit_token"]
+        if not (isinstance(token, str) and token) and not (
+            token is None and context.get("unsaved") is True
+        ):
             raise ValueError
         UUID(context["workflow_id"])
         nodes = [

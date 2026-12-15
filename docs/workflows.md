@@ -9,10 +9,14 @@ workflow. Both open the graph editor. Choose a node under **Available steps**.
 Use **Save draft** at any point. The first save assigns `No Name - <count>` if
 the name is blank.
 
-When draft validation passes, expand **Run draft preview** to test with typed
-inputs. The run page shows the output and which branch routes were skipped.
-Previews allow read-only connector operations. Choose **Publish saved draft**
-when you are ready to create a fixed version.
+For a new workflow, expand **Test workflow** and choose **Run preview** with
+typed inputs. The result appears in the builder. Follow **Open preview details
+in a new tab** to see step results and which branch routes were skipped. Use
+**Save draft** when you want to add the workflow to the library. Unsaved
+edits live in the current builder tab. In a saved workflow, expand **Run draft
+preview** once validation passes. Both previews allow read-only connector
+operations. Choose **Publish saved draft** when you are ready to create a fixed
+version.
 
 Select a node on the canvas to open its setup. Use Tab to focus a node and
 Enter to select it. Drag nodes to arrange the canvas and connect compatible
@@ -23,15 +27,17 @@ canvas and **Exit full screen** to return.
 ### Author a workflow or step with AI
 
 [Configure an AI provider](../README.md#configure-ai-assistance) in **Settings**.
-Save the draft, then expand **Describe a workflow or step** under **AI activity**.
+Expand **Describe a workflow or step** under **AI activity**. For an existing
+workflow, save edits before generating a proposal.
 Choose **Entire workflow** for a new graph or changes across several steps.
 Choose **Add after a step** and select a step and route to insert one node.
 Choose **Edit a step** to revise an existing node's settings or input binding.
 
 Enter your instructions and choose **Generate proposal**. If the planner needs
 more information, answer the displayed questions and choose **Submit answers**.
-Review the suggested steps and routes, then choose **Apply to draft**. If the
-draft changes during generation, generate a fresh proposal for the saved draft.
+Review the suggested steps and routes, then choose **Use proposal** for a new
+workflow or **Apply to draft** for a saved one. If the workflow changes during
+generation, generate a fresh proposal.
 
 The planner uses the node types enabled in the installation. Use **Entire
 workflow** to add a condition together with new routes. To join existing routes,
@@ -41,12 +47,12 @@ an Action. When these requirements change, generate and review the Action code
 again before publishing. Select an approved account for new Connection Nodes.
 AI Nodes require a configured runtime model.
 
-The planner receives your instructions and the saved draft's step names, routes,
-routing rules, and schemas. It may also receive the selected step's saved
+The planner receives your instructions and the workflow's step names, routes,
+routing rules, and schemas. It may also receive the selected step's
 instructions when editing an Action or AI Node. Existing Python source and
-connector credentials stay out of the request. Applying a proposal saves the
-draft. Preview, publication, and external write approval each use their own
-controls.
+connector credentials stay out of the request. **Use proposal** updates the
+canvas so you can test it before saving. **Apply to draft** updates the saved
+draft. Preview, publication, and external write approval each use their own controls.
 
 ### Use the guided editor
 
@@ -281,23 +287,25 @@ choose **Restore workflow** in **Workflow details** before editing.
 
 ## Create a Python function workflow
 
-In existing graph workflows, Action Nodes run Python in isolation. To generate and review one:
+In graph workflows, Action Nodes run Python in isolation. To generate and review one:
 
 1. Add an **Action Node**, enter its **Requirements** and choose **Generate
    function**. Add further Actions for each transformation. The editor passes
    the preceding step’s JSON output into each new Action.
-2. Edit **Python code** in the Action and choose **Review & save with AI**.
-   If AI suggests corrections, inspect them and choose **Save reviewed code**
-   or **Keep editing**. Use `main(**kwargs)` for named object fields or
+2. Edit **Python code** in the Action and choose **Review with AI** for a new
+   workflow or **Review & save with AI** for a saved one. If AI suggests
+   corrections, inspect them and choose **Use reviewed code** or
+   **Save reviewed code**. Use `main(**kwargs)` for named object fields or
    `main(inputs)` for the whole value. Return a JSON-compatible value.
 3. Choose **Schemas, approval & testing** to see the declared schemas and
-   saved source. To change schemas, choose **Apply function settings** and
-   **Save draft** after editing them. To run an optional test, enter
-   **Test input (JSON value)** and choose **Test function**. The test
+   source. Choose **Apply function settings** after editing the schemas.
+   In a saved workflow, you can test the Action on its own. Save your changes,
+   enter **Test input (JSON value)** and choose **Test function**. The test
    executes the source in isolation and validates the result for those inputs.
-4. Select the source review checkbox and choose **Approve reviewed source**,
-   **Apply function settings** and **Save draft**. Editing or regenerating the
-   code clears approval.
+4. Select the source review checkbox and choose **Approve reviewed source**
+   and **Apply function settings**. In a new workflow, use **Test workflow**
+   to run through the Action before choosing **Save draft**. Editing or
+   regenerating the code clears approval.
 5. Review **Draft validation**, choose the **Result step** and **Download
    format**, and publish. On the workflow page, supply the typed inputs and
    choose **Validate before Run**, then **Run validated version**.
@@ -418,7 +426,8 @@ Saved drafts survive reloads. A conflicting edit from another tab requires
 
 ### Run through a step
 
-Save the draft and open **Run draft preview**. Under **Preview scope**, choose
+Open **Test workflow** in a new workflow or **Run draft preview** in a saved
+workflow. Under **Preview scope**, choose
 **Run through** followed by the step name. Supply the workflow's typed inputs,
 then choose **Run through step**. The preview starts at the workflow entry,
 executes the steps needed to reach the selected step, and shows its value as

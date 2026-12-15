@@ -177,7 +177,7 @@ export function PythonFunctionEditor({
             </button>
             <p className="field-help">
               {approved
-                ? `Approval recorded: ${approved.slice(0, 12)}… The server verifies this exact source hash before publication. Apply settings and save the draft.`
+                ? `Approval recorded: ${approved.slice(0, 12)}… The server verifies this exact source hash before publication. Apply the function settings.`
                 : "Source is not approved. Generation never grants approval; source edits clear it."}
             </p>
           </div>
@@ -187,7 +187,13 @@ export function PythonFunctionEditor({
         </fieldset>
       </form>
       <ErrorNotice error={error} />
-      <section aria-label="Test function">
+      {!workflowId && (
+        <p className="field-help">
+          Approve the reviewed source and apply the function settings, then use
+          Test workflow to run this Action.
+        </p>
+      )}
+      <section aria-label="Test function" hidden={!workflowId}>
         {testSource && (
           <>
             <p className="field-help" role="status">

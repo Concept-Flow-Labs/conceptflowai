@@ -14,13 +14,19 @@ from conceptflowai.api.workflows import command_body, edit_token, idempotency_ke
 from conceptflowai.auth.models import Principal
 from conceptflowai.runtime.repository import RunRecord
 from conceptflowai.runtime.result_files import DownloadFormat, ResultFileError, result_file
-from conceptflowai.runtime.service import ActionInputView, PreviewRequest, RunRequest, RunService
+from conceptflowai.runtime.service import (
+    ActionInputView,
+    PreviewRequest,
+    RunRequest,
+    RunService,
+    UnsavedPreviewRequest,
+)
 
 
 class RunSummary(BaseModel):
     id: UUID
     workspace_id: UUID
-    workflow_id: UUID
+    workflow_id: UUID | None
     revision: int
     state: str
     state_version: int
@@ -210,6 +216,44 @@ def run_router(service: RunService, security: SessionSecurity) -> APIRouter:
         payload = await command_body(request, PreviewRequest)
         record = await run_in_threadpool(
             service.preview, user.user_id, workflow_id, token, payload, key
+        )
+        response.headers["Location"] = f"/api/v1/runs/{record.id}"
+        response.headers["ETag"] = f'"{record.state_version}"'
+        return view(record)
+
+    @router.post(
+        "/workspaces/{workspace_id}/preview-run",
+        response_model=RunView,
+        status_code=202,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {"schema": UnsavedPreviewRequest.model_json_schema()}
+                },
+            },
+            "parameters": mutation_headers
+            + [
+                {
+                    "name": "Idempotency-Key",
+                    "in": "header",
+                    "required": True,
+                    "schema": {"type": "string"},
+                }
+            ],
+        },
+    )
+    async def preview_unsaved(
+        request: Request,
+        response: Response,
+        workspace_id: UUID,
+        user: Annotated[Principal, Depends(principal)],
+    ) -> RunView:
+        security.check_csrf(request, user)
+        key = idempotency_key(request)
+        payload = await command_body(request, UnsavedPreviewRequest)
+        record = await run_in_threadpool(
+            service.preview_unsaved, user.user_id, workspace_id, payload, key
         )
         response.headers["Location"] = f"/api/v1/runs/{record.id}"
         response.headers["ETag"] = f'"{record.state_version}"'

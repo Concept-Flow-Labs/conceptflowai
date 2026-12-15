@@ -38,6 +38,7 @@ describe("new graph workflow", () => {
     expect(html).toContain("Multi-Conditions Node");
     expect(html).toContain("Merge Node");
     expect(html).toContain("Describe a workflow or step");
+    expect(html).not.toContain("Save the draft and finish any open step edits");
     expect(html).toContain("Add after a step");
     expect(html).toContain("Edit a step");
     expect(html).toContain(
@@ -51,6 +52,30 @@ describe("new graph workflow", () => {
 });
 
 describe("partial draft preview", () => {
+  it("offers a preview before a workflow has a saved ID", () => {
+    const definition = blankWorkflow("wf_preview", "Preview");
+    definition.entry_node_id = "first";
+    definition.nodes = [createNode("python.function", "first")];
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <DraftPreview
+            workflowId=""
+            token=""
+            definition={definition}
+            canRunWholeDraft
+            disabled={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(html).toContain("<summary>Test workflow</summary>");
+    expect(html).toContain(
+      '<button class="button button-secondary">Run preview</button>',
+    );
+  });
+
   it("offers a reachable step when the whole draft is not ready", () => {
     const definition = blankWorkflow("wf_preview", "Preview");
     definition.entry_node_id = "first";

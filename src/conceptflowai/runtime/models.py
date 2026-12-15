@@ -16,6 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -59,6 +60,15 @@ class Run(Base):
             name="fk_runs_workflow",
         ),
         CheckConstraint("revision >= 0", name="ck_runs_revision_nonnegative"),
+        CheckConstraint("workflow_id IS NOT NULL OR revision = 0", name="ck_runs_unsaved_preview"),
+        Index(
+            "uq_runs_unsaved_preview_acceptance",
+            "workspace_id",
+            "initiator_user_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("workflow_id IS NULL"),
+        ),
         CheckConstraint(
             "state IN ('QUEUED','RUNNING','CANCEL_REQUESTED','SUCCEEDED','FAILED','"
             "CANCELLED','EXPIRED')",
@@ -108,7 +118,7 @@ class Run(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
-    workflow_id: Mapped[UUID] = mapped_column(Uuid)
+    workflow_id: Mapped[UUID | None] = mapped_column(Uuid)
     revision: Mapped[int] = mapped_column(Integer)
     published_revision: Mapped[int | None] = mapped_column(
         Integer, Computed("NULLIF(revision, 0)", persisted=True), deferred=True

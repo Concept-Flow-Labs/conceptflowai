@@ -29,7 +29,7 @@ def manifest():
         "format": smoke.FORMAT,
         "application_version": "0.1.0",
         "python_version": "3.13.18",
-        "schema_revision": "0024_dag_worker_gate",
+        "schema_revision": "0025_unsaved_previews",
         "source": {"__init__.py": checksum},
         "migrations": {"env.py": checksum},
         "static": {"index.html": checksum},

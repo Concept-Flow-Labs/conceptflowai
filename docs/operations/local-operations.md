@@ -14,9 +14,9 @@ schema revision. Inspect `/api/v1/capabilities` before testing optional features
 An older development schema must be migrated using reviewed credentials before
 starting newer source; do not work around a failed readiness check.
 
-Apply migration `0024_dag_worker_gate` before starting the API and runtime for
-parallel workflows. The migration keeps `dag.v1` runs invisible to older
-runtime workers. Use forward recovery after DAG runs exist. In the runtime
+Apply migrations through `0025_unsaved_previews` before starting the API and
+runtime. The database can retain private preview runs without a saved workflow.
+Use forward recovery after unsaved previews or DAG runs exist. In the runtime
 worker environment, set `RUNTIME_WORKER_SLOTS` to one through eight to limit
 concurrent steps per process. The default is four. Each run also observes
 its published **Parallel steps per run** limit.

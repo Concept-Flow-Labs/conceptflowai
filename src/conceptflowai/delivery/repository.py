@@ -580,7 +580,7 @@ class DeliveryRepository:
             run = session.scalar(
                 select(Run).where(Run.id == run_id, Run.initiator_user_id == user_id)
             )
-            if run is None:
+            if run is None or run.workflow_id is None:
                 raise DeliveryNotFoundError
             _role(session, user_id, run.workspace_id, send=True)
             _workspace_lock(session, run.workspace_id)

@@ -2,10 +2,10 @@
 
 import json
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, insert
 
 from conceptflowai.config import RuntimeWorkerSettings
 from conceptflowai.db import create_database_engine
@@ -14,6 +14,7 @@ from conceptflowai.planning.provider_types import CancelCheck, ModelReply, Model
 from conceptflowai.runtime.repository import RuntimeJobs
 from conceptflowai.runtime.worker import RuntimeWorker
 from conceptflowai.sandbox import source_hash
+from conceptflowai.tenancy.models import Membership
 from conceptflowai.workflows.documents import empty_definition
 from tests.integration.test_identity_api import sign_in
 from tests.integration.test_workflow_api import api, headers, workspace
@@ -133,7 +134,7 @@ def test_unnamed_draft_runs_privately_then_publishes_and_can_be_renamed(
         assert original.json()["definition"]["name"] == "No Name - 1"
 
 
-def test_ai_node_runs_in_draft_preview_and_after_publication(
+def test_ai_node_runs_before_saving_in_draft_preview_and_after_publication(
     runtime_engine: Engine,
     runtime_database_url: str,
     admin_engine: Engine,
@@ -178,6 +179,41 @@ def test_ai_node_runs_in_draft_preview_and_after_publication(
                 "logic.merge",
             ]
             destination = workspace(client)
+            inputs = {"inputs": {"text": "Read this text."}}
+            preview_url = f"/api/v1/workspaces/{destination}/preview-run"
+            body = {"definition": document, **inputs}
+            preview_headers = headers(client, key="unsaved-ai-preview")
+            unsaved = client.post(preview_url, headers=preview_headers, json=body)
+            assert unsaved.status_code == 202, unsaved.text
+            assert unsaved.json()["workflow_id"] is None
+            assert unsaved.json()["revision"] == 0
+            assert (
+                client.post(preview_url, headers=preview_headers, json=body).json()["id"]
+                == unsaved.json()["id"]
+            )
+            changed = {"definition": document, "inputs": {"text": "Changed."}}
+            assert (
+                client.post(preview_url, headers=preview_headers, json=changed).status_code == 409
+            )
+            with api(runtime_engine, runtime_database_url, runtime_kernel=kernel) as operator:
+                operator_id = UUID(str(sign_in(operator)["user_id"]))
+                with admin_engine.begin() as connection:
+                    connection.execute(
+                        insert(Membership).values(
+                            workspace_id=UUID(destination), user_id=operator_id, role="operator"
+                        )
+                    )
+                assert operator.get(unsaved.headers["location"]).status_code == 404
+                forbidden = operator.post(
+                    preview_url, headers=headers(operator, key="operator-preview"), json=body
+                )
+                assert forbidden.status_code == 403
+            assert worker.run_once() and worker.run_once()
+            unsaved_result = client.get(unsaved.headers["location"]).json()
+            assert unsaved_result["state"] == "SUCCEEDED"
+            assert unsaved_result["outputs"] == {"result": "Topic"}
+            assert library(client, destination, state="all") == []
+
             created = client.post(
                 f"/api/v1/workspaces/{destination}/workflows",
                 headers=headers(client, key="ai-create"),
@@ -186,7 +222,6 @@ def test_ai_node_runs_in_draft_preview_and_after_publication(
             assert created.status_code == 201, created.text
             url = f"/api/v1/workflows/{created.json()['workflow']['id']}"
             token = created.headers["etag"]
-            inputs = {"inputs": {"text": "Read this text."}}
             preview = client.post(
                 url + "/preview-run", headers=headers(client, token, "ai-preview"), json=inputs
             )
@@ -211,6 +246,8 @@ def test_ai_node_runs_in_draft_preview_and_after_publication(
     finally:
         worker_engine.dispose()
     assert [json.loads(item.messages[0].content) for item in sent] == [
+        {"text": "Read this text."},
+        "Summary",
         {"text": "Read this text."},
         "Summary",
         {"text": "Read this text."},

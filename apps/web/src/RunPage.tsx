@@ -51,7 +51,7 @@ function RunDetails({ runId }: { runId: string }) {
   });
   const workflow = useQuery({
     queryKey: ["workflow", run.data?.value.workflow_id],
-    enabled: !!run.data,
+    enabled: !!run.data?.value.workflow_id,
     queryFn: async () =>
       (
         await request<Workflow>(
@@ -175,13 +175,15 @@ function RunDetails({ runId }: { runId: string }) {
   const canTestAction =
     workspace.id === record.workspace_id && permissions.canEdit;
   const canResume =
+    !!record.workflow_id &&
     record.state === "FAILED" &&
     (!parallel || record.error_code === "CONNECTOR_OUTCOME_UNKNOWN") &&
     functionWorkflow(definition) &&
     workspace.id === record.workspace_id &&
     (record.revision ? permissions.canRun : permissions.canEdit);
   const workflowUnavailable =
-    workflow.error instanceof ApiError && workflow.error.status === 404;
+    !record.workflow_id ||
+    (workflow.error instanceof ApiError && workflow.error.status === 404);
   const metricValues = detail.data?.output?.metrics;
   const metrics = Array.isArray(metricValues)
     ? metricValues.filter(
@@ -215,7 +217,9 @@ function RunDetails({ runId }: { runId: string }) {
         Started {shortDate(record.created_at)} using{" "}
         {record.revision
           ? `published version ${record.revision}`
-          : "a saved draft"}
+          : record.workflow_id
+            ? "a saved draft"
+            : "an unsaved workflow"}
         .
       </PageHeading>
       {record.resumed_from_run_id && (
@@ -351,7 +355,8 @@ function RunDetails({ runId }: { runId: string }) {
           {canResume && runToken && (
             <RunRecovery run={record} token={runToken} />
           )}
-          {record.state === "SUCCEEDED" &&
+          {record.workflow_id &&
+            record.state === "SUCCEEDED" &&
             output &&
             artifact.data?.state === "READY" &&
             artifact.data.media_type === "application/pdf" && (
@@ -456,7 +461,9 @@ function RunDetails({ runId }: { runId: string }) {
                           step={step}
                           reused={reused}
                           actionWorkflowId={
-                            isAction ? record.workflow_id : undefined
+                            isAction
+                              ? (record.workflow_id ?? undefined)
+                              : undefined
                           }
                           canTestAction={canTestAction}
                           showOutput={
@@ -529,12 +536,14 @@ function RunDetails({ runId }: { runId: string }) {
               </div>
             )}
             <ErrorNotice error={artifact.error} />
-            <Link
-              className="text-link"
-              to={`/app/workflows/${record.workflow_id}`}
-            >
-              Return to the saved workflow
-            </Link>
+            {record.workflow_id && (
+              <Link
+                className="text-link"
+                to={`/app/workflows/${record.workflow_id}`}
+              >
+                Return to the saved workflow
+              </Link>
+            )}
           </section>
         </aside>
       </div>

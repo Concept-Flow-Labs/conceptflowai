@@ -176,7 +176,7 @@ def planning_router(service: PlanningService, security: SessionSecurity) -> APIR
         actor: Annotated[Principal, Depends(principal)],
     ) -> PlanningJobView:
         security.check_csrf(request, actor)
-        body = await command_body(request, PlanningRequest, max_bytes=32_768)
+        body = await command_body(request, PlanningRequest)
         record = await run_in_threadpool(
             service.accept, actor.user_id, workspace_id, body, idempotency_key(request)
         )

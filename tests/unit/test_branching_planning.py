@@ -146,11 +146,19 @@ def test_invalid_or_out_of_scope_branching_operations_are_rejected(problem: str)
         )
 
 
-@pytest.mark.parametrize("purpose", ["branching_workflow", "workflow_authoring"])
-def test_worker_returns_graph_proposal_for_review(purpose: str) -> None:
+@pytest.mark.parametrize(
+    ("purpose", "unsaved"),
+    [("branching_workflow", False), ("workflow_authoring", False), ("workflow_authoring", True)],
+)
+def test_worker_returns_graph_proposal_for_review(purpose: str, unsaved: bool) -> None:
     state, submission, operations = proposal_input()
     if purpose == "workflow_authoring":
-        state.value = state.value.model_copy(update={"purpose": purpose})
+        context = (
+            {"workflow_id": None, "draft_edit_token": None, "unsaved_definition": state.current}
+            if unsaved
+            else {}
+        )
+        state.value = state.value.model_copy(update={"purpose": purpose, **context})
         submission = submit(state)
     settings = PlanningWorkerSettings(
         _env_file=None,
@@ -165,7 +173,7 @@ def test_worker_returns_graph_proposal_for_review(purpose: str) -> None:
         **vars(submission),
         id=uuid4(),
         workspace_id=state.workspace_id,
-        workflow_id=state.workflow_id,
+        workflow_id=submission.new_workflow_id,
         input_hash=canonical_hash(submission.input_payload),
     )
     jobs = MagicMock(spec=PlanningJobs)
@@ -177,7 +185,9 @@ def test_worker_returns_graph_proposal_for_review(purpose: str) -> None:
     )
     provider = MagicMock()
     provider.capabilities.native_streaming = True
-    response = envelope({"operations": operations}, mode="patch", token=state.token)
+    response = envelope(
+        {"operations": operations}, mode="patch", token=submission.expected_draft_edit_token
+    )
     provider.generate.return_value = ModelReply(
         json.dumps(response), Usage(10, 10, 20), "synthetic", "exact-synthetic-model"
     )
@@ -247,8 +257,10 @@ def test_branching_proposal_supports_matching_and_merging_routes() -> None:
     assert result.proposal.definition["outputs"] == operations[5]["outputs"]
 
 
-def test_branching_proposal_can_start_from_an_empty_draft() -> None:
+@pytest.mark.parametrize("unsaved", [False, True])
+def test_branching_proposal_can_start_from_an_empty_draft(unsaved: bool) -> None:
     state, _, operations = proposal_input()
+    state.workflows.get.reset_mock()
     current = state.current
     state.current = empty_definition(state.workflow_id, "Empty draft")
     state.workflows.get.return_value = (
@@ -261,9 +273,27 @@ def test_branching_proposal_can_start_from_an_empty_draft() -> None:
         {"op": "set_input_schema", "schema": current["input_schema"]},
         {"op": "add_node", "node": first_action},
     ]
+    if unsaved:
+        state.value = state.value.model_copy(
+            update={
+                "purpose": "workflow_authoring",
+                "workflow_id": None,
+                "draft_edit_token": None,
+                "unsaved_definition": state.current,
+            }
+        )
+    submission = submit(state)
+    if unsaved:
+        state.workflows.get.assert_not_called()
+        assert submission.target_workflow_id is None
+        assert submission.expected_draft_edit_token is None
     result = compile_branching_candidate(
-        json.dumps(envelope({"operations": operations}, mode="patch", token=state.token)),
-        submit(state).input_payload,
+        json.dumps(
+            envelope(
+                {"operations": operations}, mode="patch", token=submission.expected_draft_edit_token
+            )
+        ),
+        submission.input_payload,
     )
     assert result.proposal is not None
     assert result.proposal.definition["input_schema"] == current["input_schema"]
@@ -564,10 +594,16 @@ def test_authoring_proposes_new_connector_without_broker_grant() -> None:
         )
 
 
-def test_authoring_clarification_keeps_draft_scope_and_rejects_stale_draft() -> None:
+@pytest.mark.parametrize("unsaved", [False, True])
+def test_authoring_clarification_keeps_scope_and_rejects_stale_saved_draft(unsaved: bool) -> None:
     state = state_with_function()
+    context = (
+        {"workflow_id": None, "draft_edit_token": None, "unsaved_definition": state.current}
+        if unsaved
+        else {}
+    )
     state.value = state.value.model_copy(
-        update={"purpose": "workflow_authoring", "graph_mode": "edit"}
+        update={"purpose": "workflow_authoring", "graph_mode": "edit", **context}
     )
     submission = submit(state)
     payload = submission.input_payload
@@ -597,9 +633,14 @@ def test_authoring_clarification_keeps_draft_scope_and_rejects_stale_draft() -> 
     )
     job_id = uuid4()
     state.service.clarify(state.user_id, job_id, request, "clarification-key")
-    followup = state.repository.accept.call_args.args[4].input_payload
+    followup_submission = state.repository.accept.call_args.args[4]
+    followup = followup_submission.input_payload
     assert followup["context"]["scope"] == payload["context"]["scope"]
     assert followup["clarifications"][0]["answers"] == {"label": "Read the input"}
+    if unsaved:
+        state.workflows.get.assert_not_called()
+        assert followup_submission.target_workflow_id is None
+        return
     _, draft = state.workflows.get.return_value
     draft.draft_edit_token = "new-token"
     with pytest.raises(PlanningServiceError) as rejected:

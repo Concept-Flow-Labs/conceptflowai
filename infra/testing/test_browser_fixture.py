@@ -276,14 +276,14 @@ class BrowserSafetyTests(unittest.TestCase):
                 path.chmod(0o700)
 
     def test_source_requires_independent_checkpoint_hashes_and_exact_current_head(self):
-        self.assertEqual(fixture.HEAD, "0024_dag_worker_gate")
+        self.assertEqual(fixture.HEAD, "0025_unsaved_previews")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             (root / "migrations/versions").mkdir(parents=True)
             (root / "src").mkdir()
             (root / "packages").mkdir()
             (root / "uv.lock").write_bytes((fixture.ROOT / "uv.lock").read_bytes())
-            migration = root / "migrations/versions/0024_dag_worker_gate.py"
+            migration = root / "migrations/versions/0025_unsaved_previews.py"
             migration.write_text(
                 f"revision: str = '{fixture.HEAD}'\ndown_revision: str | None = None\n"
             )

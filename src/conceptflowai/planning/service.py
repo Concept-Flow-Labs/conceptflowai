@@ -6,7 +6,7 @@ import copy
 import json
 import re
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import Field, field_validator
 
@@ -55,9 +55,11 @@ from conceptflowai.workflows.control import BRANCH_TYPES, branch_ports
 from conceptflowai.workflows.documents import (
     ImplementationRegistry,
     PatchRequest,
+    admit_draft,
     canonical_hash,
 )
 from conceptflowai.workflows.repository import WorkflowRepository
+from conceptflowai.workflows.service import command_hash
 
 _SECRET = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{30,}|AKIA[A-Z0-9]{16})\b")
 
@@ -86,6 +88,7 @@ class PlanningRequest(StrictModel):
     prompt: str = Field(min_length=1, max_length=6000)
     workflow_id: UUID | None = Field(default=None, strict=False)
     draft_edit_token: str | None = Field(default=None, max_length=100)
+    unsaved_definition: dict[str, Any] | None = None
     artifact_id: UUID | None = Field(default=None, strict=False)
     allow_external_processing: bool = False
     sheet_name: str | None = Field(default=None, min_length=1, max_length=31)
@@ -137,8 +140,17 @@ def planning_command(request: PlanningRequest) -> dict[str, Any]:
     # idempotency fingerprint after an additive API upgrade.
     command = request.model_dump(
         mode="json",
-        exclude={"sheet_name", "header_row", "review_source", "graph_mode", "graph_port"},
+        exclude={
+            "sheet_name",
+            "header_row",
+            "review_source",
+            "graph_mode",
+            "graph_port",
+            "unsaved_definition",
+        },
     )
+    if request.unsaved_definition is not None:
+        command["unsaved_definition"] = request.unsaved_definition
     if request.graph_mode is not None or request.graph_port is not None:
         command.update(graph_mode=request.graph_mode, graph_port=request.graph_port)
     if request.review_source is not None:
@@ -193,7 +205,7 @@ class PlanningService:
         key: str,
     ) -> PlanningJobRecord:
         replay = self.repository.replay(
-            user_id, workspace_id, key, canonical_hash(planning_command(request))
+            user_id, workspace_id, key, command_hash(planning_command(request))
         )
         if replay is not None:
             return replay
@@ -222,6 +234,19 @@ class PlanningService:
         review = request.purpose == "python_source_review"
         branching = request.purpose in GRAPH_PURPOSES
         authoring = request.purpose == "workflow_authoring"
+        unsaved = request.unsaved_definition
+        accepts_unsaved = request.purpose in {
+            "workflow_authoring",
+            "python_function",
+            "python_source_review",
+        }
+        invalid_target = (
+            request.workflow_id is None
+            if unsaved is None
+            else not accepts_unsaved
+            or request.workflow_id is not None
+            or request.draft_edit_token is not None
+        )
         if not authoring and (request.graph_mode is not None or request.graph_port is not None):
             raise PlanningServiceError("BRANCHING_CONTEXT_INVALID", "Select a workflow step.")
         if review != (request.review_source is not None):
@@ -229,7 +254,7 @@ class PlanningService:
                 "PYTHON_REVIEW_CONTEXT_INVALID", "Provide source only for a Python review."
             )
         if (
-            request.workflow_id is None
+            invalid_target
             or request.artifact_id is not None
             or request.sheet_name is not None
             or request.header_row != 1
@@ -247,15 +272,20 @@ class PlanningService:
                 if branching
                 else "Save and select an enabled Python function without file context.",
             )
-        workflow_id = request.workflow_id
-        workflow, draft = self.workflows.get(user_id, workflow_id)
-        if workflow.workspace_id != workspace_id:
-            raise PlanningServiceError(
-                "PLANNING_CONTEXT_UNAVAILABLE", "Select your workspace.", 404
-            )
-        if request.draft_edit_token != draft.draft_edit_token:
-            raise PlanningServiceError("PLANNING_DRAFT_CONFLICT", "Reload the current draft.", 409)
-        definition = draft.definition
+        workflow_id = request.workflow_id or uuid4()
+        if unsaved is None:
+            workflow, draft = self.workflows.get(user_id, workflow_id)
+            if workflow.workspace_id != workspace_id:
+                raise PlanningServiceError(
+                    "PLANNING_CONTEXT_UNAVAILABLE", "Select your workspace.", 404
+                )
+            if request.draft_edit_token != draft.draft_edit_token:
+                raise PlanningServiceError(
+                    "PLANNING_DRAFT_CONFLICT", "Reload the current draft.", 409
+                )
+            definition = draft.definition
+        else:
+            definition = admit_draft(unsaved, workflow_id)
         payload: dict[str, Any] = {
             "prompt": request.prompt,
             "context": {
@@ -276,6 +306,8 @@ class PlanningService:
             "model_policy_hash": policy_hash(provider, model),
             "clarifications": [],
         }
+        if unsaved is not None:
+            payload["context"]["unsaved"] = True
         if branching:
             if (
                 definition is None
@@ -444,7 +476,7 @@ class PlanningService:
             user_id,
             workspace_id,
             key,
-            canonical_hash(command),
+            command_hash(command),
             PlanningSubmission(
                 provider=provider.id,
                 model=model.id,
@@ -462,7 +494,9 @@ class PlanningService:
                 },
                 consent_scope=consent_scope,
                 input_payload=payload,
-                target_workflow_id=UUID(context["workflow_id"]) if context["definition"] else None,
+                target_workflow_id=UUID(context["workflow_id"])
+                if context["draft_edit_token"] is not None
+                else None,
                 expected_draft_edit_token=context["draft_edit_token"],
                 new_workflow_id=UUID(context["workflow_id"]),
                 parent_job_id=parent.id if parent else None,
@@ -524,14 +558,17 @@ class PlanningService:
         if authoring:
             version, prompt_hash = graph_prompt(payload)
             catalog = branching_catalog(self.implementations, authoring=True)
-            workflow, draft = self.workflows.get(user_id, UUID(payload["context"]["workflow_id"]))
-            if (
-                workflow.workspace_id != parent.workspace_id
-                or draft.draft_edit_token != payload["context"]["draft_edit_token"]
-            ):
-                raise PlanningServiceError(
-                    "PLANNING_DRAFT_CONFLICT", "Generate again for the current saved draft.", 409
-                )
+            if parent.target_workflow_id is not None:
+                workflow, draft = self.workflows.get(user_id, parent.target_workflow_id)
+                if (
+                    workflow.workspace_id != parent.workspace_id
+                    or draft.draft_edit_token != payload["context"]["draft_edit_token"]
+                ):
+                    raise PlanningServiceError(
+                        "PLANNING_DRAFT_CONFLICT",
+                        "Generate again for the current saved draft.",
+                        409,
+                    )
         else:
             version = function_version(payload)
             prompt_hash = function_prompt_hash(version)

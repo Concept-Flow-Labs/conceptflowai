@@ -32,6 +32,7 @@ import { useCommandScope } from "./useCommandScope";
 export function WorkflowGeneration({
   workflowId,
   draftToken,
+  unsavedDefinition,
   disabled,
   nodes,
   ai,
@@ -39,10 +40,14 @@ export function WorkflowGeneration({
 }: {
   workflowId: string;
   draftToken: string;
+  unsavedDefinition?: WorkflowDefinition;
   disabled: boolean;
   nodes: WorkflowNode[];
   ai: ReturnType<typeof useAiSettings>;
-  onApply: (job: Versioned<PlanningJob>) => Promise<unknown>;
+  onApply: (
+    job: Versioned<PlanningJob>,
+    source?: WorkflowDefinition,
+  ) => Promise<unknown>;
 }) {
   const { session, workspace } = useWorkspace();
   const capture = useCommandScope(workspace.id);
@@ -60,12 +65,15 @@ export function WorkflowGeneration({
     routes.find((route) => route.id === port)?.id ?? routes[0]?.id;
   const storageKey = `conceptflow.authoring.${session.user_id}.${workflowId}`;
   const [jobId, setJobId] = useState(() => {
+    if (!workflowId) return "";
     try {
       return window.sessionStorage.getItem(storageKey) ?? "";
     } catch {
       return "";
     }
   });
+  const [submittedDefinition, setSubmittedDefinition] =
+    useState<WorkflowDefinition>();
   const [applied, setApplied] = useState("");
   const identity = useRef<CommandIdentity | null>(null);
   const job = useQuery({
@@ -81,26 +89,28 @@ export function WorkflowGeneration({
   const active =
     !!jobId && (job.isPending || (!!current && planningActive(current.state)));
   const questions = current?.result?.questions ?? [];
+  const contextReady = unsavedDefinition
+    ? unsavedDefinition === submittedDefinition
+    : !!draftToken;
+  const canGenerate = !!unsavedDefinition || (!!workflowId && !!draftToken);
   const generate = useMutation({
     mutationFn: async (clarify: boolean) => {
-      if (
-        disabled ||
-        !workflowId ||
-        !draftToken ||
-        ai.blocker ||
-        !ai.provider ||
-        !ai.model
-      )
-        throw new Error("Save the draft and configure an AI provider first.");
+      if (disabled || !canGenerate || ai.blocker || !ai.provider || !ai.model)
+        throw new Error(
+          "Finish any open edits and configure an AI provider first.",
+        );
       const isCurrent = capture();
+      if (clarify && !contextReady)
+        throw new Error("Generate again for the current workflow.");
       if (clarify && !planningQuestionsReady(questions, answers))
         throw new Error("Answer the displayed questions.");
       if (!clarify && mode !== "workflow" && !selectedNode)
         throw new Error("Choose a step on the current draft.");
       const request: PlanningCreateRequest = {
         purpose: "workflow_authoring",
-        workflow_id: workflowId,
-        draft_edit_token: draftToken,
+        ...(unsavedDefinition
+          ? { unsaved_definition: unsavedDefinition }
+          : { workflow_id: workflowId, draft_edit_token: draftToken }),
         prompt: prompt.trim(),
         provider: ai.provider.id,
         model: ai.model.id,
@@ -136,17 +146,22 @@ export function WorkflowGeneration({
         body,
         { key: identity.current.key },
       );
-      return { value, isCurrent };
+      return {
+        value,
+        isCurrent,
+        source: clarify ? submittedDefinition : unsavedDefinition,
+      };
     },
-    onSuccess: ({ value, isCurrent }) => {
+    onSuccess: ({ value, isCurrent, source }) => {
       if (!isCurrent()) return;
       identity.current = null;
       setAnswers({});
       try {
-        window.sessionStorage.setItem(storageKey, value.id);
+        if (workflowId) window.sessionStorage.setItem(storageKey, value.id);
       } catch {
         // Keep polling in memory if storage is unavailable.
       }
+      setSubmittedDefinition(source);
       setJobId(value.id);
     },
   });
@@ -166,13 +181,14 @@ export function WorkflowGeneration({
   const applicable =
     !!current &&
     planningCanApply(current) &&
-    proposal?.draft_edit_token === draftToken &&
+    contextReady &&
+    proposal?.draft_edit_token === (unsavedDefinition ? null : draftToken) &&
     current.id !== applied;
   const apply = useMutation({
     mutationFn: async () => {
       if (disabled || !job.data || !applicable)
-        throw new Error("Generate a proposal for the current saved draft.");
-      await onApply(job.data);
+        throw new Error("Generate a proposal for the current workflow.");
+      await onApply(job.data, submittedDefinition);
       return job.data.value.id;
     },
     onSuccess: setApplied,
@@ -184,7 +200,10 @@ export function WorkflowGeneration({
   );
   const actionRequirements = definition?.ui?.action_requirements;
   return (
-    <details className="node-config-form">
+    <details
+      className="node-config-form"
+      open={unsavedDefinition ? true : undefined}
+    >
       <summary>Describe a workflow or step</summary>
       <form
         className="node-config-form"
@@ -263,14 +282,15 @@ export function WorkflowGeneration({
           />
         </label>
         <p className="field-help">
-          The selected provider receives your instructions and the saved draft’s
-          step names, routes, rules, and schemas. A selected step’s saved
-          instructions may also be included.
+          The selected provider receives your instructions and the workflow’s
+          step names, routes, rules, and schemas. A selected step’s instructions
+          may also be included.
         </p>
-        {(!draftToken || disabled) && (
+        {(!canGenerate || disabled) && (
           <p className="field-help">
-            Save the draft and finish any open step edits to generate a
-            proposal.
+            {unsavedDefinition
+              ? "Finish any open step edits to generate a proposal."
+              : "Save the draft and finish any open step edits to generate a proposal."}
           </p>
         )}
         <div className="button-row">
@@ -278,7 +298,7 @@ export function WorkflowGeneration({
             className="button button-small"
             disabled={
               disabled ||
-              !draftToken ||
+              !canGenerate ||
               busy ||
               !!ai.blocker ||
               !prompt.trim() ||
@@ -325,6 +345,7 @@ export function WorkflowGeneration({
       )}
       {questions.length > 0 && (
         <div className="node-config-form">
+          {!contextReady && <p>Generate again for the current workflow.</p>}
           {questions.map((question) => (
             <label key={question.id}>
               {question.label}
@@ -365,6 +386,7 @@ export function WorkflowGeneration({
             disabled={
               disabled ||
               busy ||
+              !contextReady ||
               !!ai.blocker ||
               !planningQuestionsReady(questions, answers)
             }
@@ -453,12 +475,16 @@ export function WorkflowGeneration({
               disabled={disabled || busy || !applicable}
               onClick={() => apply.mutate()}
             >
-              Apply to draft
+              {unsavedDefinition ? "Use proposal" : "Apply to draft"}
             </button>
           </div>
         )}
       {current && (current.id === applied || current.applied_workflow_id) && (
-        <p role="status">Proposal saved to the draft.</p>
+        <p role="status">
+          {unsavedDefinition
+            ? "Proposal added to the canvas. Run a preview or save the draft."
+            : "Proposal saved to the draft."}
+        </p>
       )}
     </details>
   );

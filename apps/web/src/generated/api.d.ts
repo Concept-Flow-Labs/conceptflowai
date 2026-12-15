@@ -1490,6 +1490,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/preview-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Unsaved */
+        post: operations["preview_unsaved_api_v1_workspaces__workspace_id__preview_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/schedules": {
         parameters: {
             query?: never;
@@ -3547,11 +3564,8 @@ export interface components {
             state: string;
             /** State Version */
             state_version: number;
-            /**
-             * Workflow Id
-             * Format: uuid
-             */
-            workflow_id: string;
+            /** Workflow Id */
+            workflow_id: string | null;
             /**
              * Workspace Id
              * Format: uuid
@@ -3603,11 +3617,8 @@ export interface components {
             state: string;
             /** State Version */
             state_version: number;
-            /**
-             * Workflow Id
-             * Format: uuid
-             */
-            workflow_id: string;
+            /** Workflow Id */
+            workflow_id: string | null;
             /**
              * Workspace Id
              * Format: uuid
@@ -8117,6 +8128,10 @@ export interface operations {
                     review_source?: string | null;
                     /** Sheet Name */
                     sheet_name?: string | null;
+                    /** Unsaved Definition */
+                    unsaved_definition?: {
+                        [key: string]: unknown;
+                    } | null;
                     /** Workflow Id */
                     workflow_id?: string | null;
                 };
@@ -8130,6 +8145,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanningJobView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_unsaved_api_v1_workspaces__workspace_id__preview_run_post: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-CSRF-Token": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Definition */
+                    definition: {
+                        [key: string]: unknown;
+                    };
+                    /** Inputs */
+                    inputs?: {
+                        [key: string]: unknown;
+                    };
+                    /** Through Node Id */
+                    through_node_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
                 };
             };
             /** @description Validation Error */

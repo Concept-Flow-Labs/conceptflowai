@@ -1,3 +1,4 @@
+import type { WorkflowDefinition } from "@conceptflowai/workflow-schema";
 import type { FunctionCheck } from "./functionSchemas";
 import { activeRun } from "./api";
 import { planningCanApply, type PlanningJob } from "./planning";
@@ -12,6 +13,7 @@ export function functionGenerationCommand(value: {
   workflowId: string;
   nodeId: string;
   draftToken: string;
+  unsavedDefinition?: WorkflowDefinition;
   provider: string;
   model: string;
   prompt: string;
@@ -24,8 +26,9 @@ export function functionGenerationCommand(value: {
         ? ("python_function" as const)
         : ("python_source_review" as const),
     node_id: value.nodeId,
-    workflow_id: value.workflowId,
-    draft_edit_token: value.draftToken,
+    ...(value.unsavedDefinition
+      ? { unsaved_definition: value.unsavedDefinition }
+      : { workflow_id: value.workflowId, draft_edit_token: value.draftToken }),
     provider: value.provider,
     model: value.model,
     prompt: value.prompt,
@@ -53,7 +56,7 @@ export function functionReviewSource(job: PlanningJob | undefined, id: string) {
 
 export function functionProposalCurrent(
   job: PlanningJob | undefined,
-  draftToken: string,
+  draftToken: string | null,
   now = Date.now(),
 ) {
   return (
