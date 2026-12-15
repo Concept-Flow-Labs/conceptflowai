@@ -152,6 +152,37 @@ def test_invalid_or_out_of_scope_branching_operations_are_rejected(problem: str)
 
 
 @pytest.mark.parametrize(
+    ("defect", "code", "path_suffix"),
+    [
+        ("output_list", "WORKFLOW_PATCH_SCHEMA_INVALID", "/outputs"),
+        ("inline_source", "ACTION_SOURCE_MUST_BE_EMPTY", "/node/config"),
+    ],
+)
+def test_authoring_reports_action_patch_contract_errors(
+    defect: str, code: str, path_suffix: str
+) -> None:
+    state, _, operations = proposal_input()
+    state.value = state.value.model_copy(update={"purpose": "workflow_authoring"})
+    payload = submit(state).input_payload
+    if defect == "output_list":
+        operations[-1]["outputs"] = [
+            {"name": name, "binding": binding}
+            for name, binding in operations[-1]["outputs"].items()
+        ]
+    else:
+        operations[1]["node"]["config"]["source"] = "def run(value): return value.upper()"
+
+    with pytest.raises(PlanningCompileError, match="BRANCHING_PROPOSAL_INVALID") as raised:
+        compile_branching_candidate(
+            json.dumps(envelope({"operations": operations}, mode="patch")), payload
+        )
+    assert len(raised.value.issues) == 1
+    issue = raised.value.issues[0]
+    assert issue.code == code
+    assert issue.path.endswith(path_suffix)
+
+
+@pytest.mark.parametrize(
     ("purpose", "unsaved", "repair"),
     [
         ("branching_workflow", False, False),
@@ -265,7 +296,13 @@ def test_worker_returns_graph_proposal_for_review(
         jobs.complete.assert_not_called()
         assert jobs.fail.call_args.args[2] == "BRANCHING_PROPOSAL_INVALID"
         checkpoint = jobs.fail.call_args.kwargs["checkpoint"]
-        assert checkpoint["repairs"][0]["issues"] == [{"code": "UNKNOWN_NODE", "path": "/"}]
+        assert checkpoint["repairs"][0]["issues"] == [
+            {
+                "code": "UNKNOWN_NODE",
+                "path": "/",
+                "message": "The selected draft node no longer exists.",
+            }
+        ]
         jobs.claim.return_value = replace(claim, checkpoint=checkpoint)
         assert worker.once()
         jobs.complete.assert_not_called()

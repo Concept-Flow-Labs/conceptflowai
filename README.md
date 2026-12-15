@@ -86,7 +86,8 @@ proposal**. The planner may ask about missing inputs, decisions, or expected
 results. It retries invalid proposals automatically. Review the proposal and choose **Use
 proposal** for a new workflow or **Apply to draft** for a saved one. New
 workflows stay in the builder until you save them. Keep the builder open to
-retain unsaved edits.
+retain unsaved edits. If the proposal adds an Action, choose **Generate
+function** on that step and approve the reviewed source before testing.
 [Author a workflow or step with AI](docs/workflows.md#author-a-workflow-or-step-with-ai)
 
 In the graph editor, select **Conditional Node** to choose between two paths in

@@ -271,7 +271,12 @@ class PlanningWorker:
                 )
             except PlanningCompileError as error:
                 issues = [
-                    {"code": issue.code, "path": issue.path} for issue in error.issues[:20]
+                    {
+                        "code": issue.code,
+                        "path": issue.path,
+                        **({"message": issue.message} if version in AUTHORING_VERSIONS else {}),
+                    }
+                    for issue in error.issues[:20]
                 ] or [{"code": error.code, "path": "/"}]
                 # Keep repair data in its own retained private checkpoint. Large
                 # invalid replies cannot expand a future request without bounds.
