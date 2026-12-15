@@ -191,6 +191,25 @@ def test_explicit_test_returns_only_schema_valid_isolated_result(endpoint: Any) 
     endpoint.service.repository.save_draft.assert_not_called()
 
 
+def test_workspace_function_test_runs_unapproved_code_without_saving(endpoint: Any) -> None:
+    workspace_id = endpoint.workflow.workspace_id
+    body = function_body(endpoint)
+    body["config"]["approved_source_hash"] = ""
+    path = f"/api/v1/workspaces/{workspace_id}/functions/test"
+    assert endpoint.client.post(path, json=body).status_code == 401
+    endpoint.client.cookies.set(SESSION_COOKIE, TOKEN)
+    assert endpoint.client.post(path, json=body).status_code == 403
+    endpoint.service.repository.require_editable_workspace.assert_not_called()
+    endpoint.sandbox.execute.assert_not_called()
+    response = endpoint.client.post(path, json=body, headers=headers())
+    assert response.status_code == 200 and response.json()["output"] == {"result": 4}
+    endpoint.service.repository.require_editable_workspace.assert_called_once()
+    assert endpoint.service.repository.require_editable_workspace.call_args.args[1] == workspace_id
+    endpoint.service.repository.get.assert_not_called()
+    endpoint.service.repository.save_draft.assert_not_called()
+    endpoint.sandbox.execute.assert_called_once()
+
+
 @pytest.mark.parametrize("failure", ["schema", "runner"])
 def test_test_failures_withhold_private_output(endpoint: Any, failure: str) -> None:
     if failure == "schema":
@@ -207,6 +226,7 @@ def test_openapi_documents_request_bodies_and_csrf_headers(endpoint: Any) -> Non
     for path in (
         "/api/v1/workflows/{workflow_id}/preflight",
         "/api/v1/workflows/{workflow_id}/functions/{node_id}/test",
+        "/api/v1/workspaces/{workspace_id}/functions/test",
     ):
         operation = paths[path]["post"]
         assert operation["requestBody"]["required"]

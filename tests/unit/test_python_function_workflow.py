@@ -193,7 +193,9 @@ def test_untrusted_output_must_satisfy_declared_schema_before_commit(
     assert error.value.code == "NODE_OUTPUT_INVALID"
 
 
-def test_unapproved_code_never_reaches_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unapproved_code_never_reaches_runner_in_a_published_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     factory = Mock()
     monkeypatch.setattr("conceptflowai.runtime.functions.SandboxClient", factory)
     document = definition()
@@ -210,6 +212,43 @@ def test_unapproved_code_never_reaches_runner(monkeypatch: pytest.MonkeyPatch) -
         )
     assert error.value.code == "PYTHON_REVIEW_REQUIRED"
     factory.assert_not_called()
+
+
+def test_unapproved_code_can_only_execute_in_a_preview(monkeypatch: pytest.MonkeyPatch) -> None:
+    document = definition()
+    node = document["nodes"][0]
+    node["config"]["approved_source_hash"] = ""
+    kernel = installed_kernel(python_image_digest=IMAGE)
+    implementations = kernel.installed_implementations()
+    with pytest.raises(WorkflowDocumentError, match="before publishing"):
+        publication_snapshot(document, 1, implementations)
+    snapshot = publication_snapshot(document, 1, implementations, preview=True)
+    pins = (
+        snapshot.definition,
+        snapshot.definition_hash,
+        snapshot.execution_hash,
+        snapshot.pinned_dependencies,
+    )
+    with pytest.raises(KernelError) as error:
+        kernel.verify_snapshot(*pins)
+    assert error.value.code == "NODE_IMPLEMENTATION_UNAVAILABLE"
+    assert kernel.verify_snapshot(*pins, preview=True) == ("transform",)
+    assert snapshot.definition["nodes"][0]["config"]["approved_source_hash"] == ""
+
+    client = Mock()
+    client.execute.return_value = {"result": 8}
+    monkeypatch.setattr("conceptflowai.runtime.functions.SandboxClient", Mock(return_value=client))
+    result = FunctionExecutor(settings(), Mock()).run(
+        kernel,
+        snapshot.definition,
+        node["id"],
+        {"value": {"value": 4}},
+        NodeContext(uuid4(), uuid4(), uuid4(), uuid4(), preview=True),
+        timeout_seconds=10,
+        heartbeat=lambda: True,
+    )
+    assert result == {"value": {"result": 8}}
+    client.execute.assert_called_once()
 
 
 def test_custom_source_cannot_escape_through_portability() -> None:

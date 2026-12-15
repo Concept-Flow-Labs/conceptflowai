@@ -61,14 +61,17 @@ a custom location.
    it and drag between compatible ports to connect steps.
 2. For an Action, [configure an AI provider](#configure-ai-assistance) and
    describe what the Action should do. Generate the Python function, then
-   open **Schemas, approval & testing** to review and approve its source.
+   open **Schemas, approval & testing** and choose **Test this Action** to
+   try it on its own.
    For a Connection Node, choose an operation and an approved account
    and select **Apply connection**. For an AI Node, enter **Instructions** and
    choose **Save AI Node**.
 3. Open **Test workflow**, fill in any required inputs, and choose **Run
-   preview**. Review the result in the builder and make any changes.
+   preview**. Review the result and make any changes. Both tests are
+   available before saving or approving Python source.
 4. Choose **Save draft** to add the workflow to the library. Use **Run draft
-   preview** to test a saved draft and **Publish saved draft** to create a fixed version.
+   preview** to test a saved draft. Review and approve any Python source
+   before choosing **Publish saved draft** to create a fixed version.
    Choose **Open workflow and runs** to run the published version with typed
    inputs. **Workflows** shows published workflows and **Draft Workflows**
    shows unpublished drafts and edits.
@@ -87,7 +90,7 @@ results. It retries invalid proposals automatically. Review the proposal and cho
 proposal** for a new workflow or **Apply to draft** for a saved one. New
 workflows stay in the builder until you save them. Keep the builder open to
 retain unsaved edits. If the proposal adds an Action, choose **Generate
-function** on that step and approve the reviewed source before testing.
+function** on that step to create its runnable code.
 [Author a workflow or step with AI](docs/workflows.md#author-a-workflow-or-step-with-ai)
 
 In the graph editor, select **Conditional Node** to choose between two paths in
@@ -227,7 +230,7 @@ JSON workflow if its execution pins are out of date.
 | The browser didn't open | Open the local URL printed by `conceptflowai start`. From another terminal with the environment active, `conceptflowai status` shows the running address. |
 | Sign-in fails on an existing installation | Run `conceptflowai login` to see the username and password saved for that installation. |
 | Sign-in on the split-service development server | Use `admin` / `admin`. For a local Keycloak realm seeded with the old login, see [Fixture sign-in](docs/development.md#fixture-sign-in). |
-| A workflow won't publish or run | Review **Concept Flow AI Bot** in the guided builder or **Draft validation** in the graph editor. Correct the flagged settings and save the draft. Republish if the saved revision pins an older implementation. |
+| A workflow won't publish or run | Review **Concept Flow AI Bot** in the guided builder or **Publication checks** in the graph editor. Correct the flagged settings and save the draft. Republish if the saved revision pins an older implementation. |
 | A published workflow needs a new revision after an app or Python upgrade | Open its saved draft, validate it and publish a new revision. Update any schedules or webhooks that use the old revision. Your earlier results remain in the same app home. |
 | A database connector reports `CONNECTOR_DRIVER_UNAVAILABLE` | Install the matching optional driver in the ConceptFlowAI environment and restart. [Database connector setup](docs/connectors.md#sql-databases--up-to-3-operations-each) |
 | **Action Node** is disabled because Python is unavailable in Compose | Start with `./infra/compose/dev.sh up-python`. See [the contributor Python setup](docs/development.md#run-custom-python-in-the-contributor-stack). |

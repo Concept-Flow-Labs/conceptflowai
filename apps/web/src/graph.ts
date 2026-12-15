@@ -1091,15 +1091,6 @@ export function graphIssues(definition: WorkflowDefinition): GraphIssue[] {
         message:
           "Use Actions, AI Nodes, connectors and Conditional Nodes in a JSON workflow.",
       });
-    if (
-      definition.policy.execution_profile !== "dag.v1" &&
-      definition.policy.max_attempts !== 1
-    )
-      issues.push({
-        code: "PYTHON_RETRY_UNSUPPORTED",
-        message:
-          "JSON workflows run each step once. Set maximum attempts to one.",
-      });
     const aiSteps = functions.filter((item) => item.type === "ai.analyze");
     if (definition.policy.max_ai_tokens < aiSteps.length * aiNodeOutputTokens)
       issues.push({

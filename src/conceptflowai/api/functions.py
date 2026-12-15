@@ -240,6 +240,67 @@ def function_router(
 
         return await run_in_threadpool(check)
 
+    def run_function_test(body: FunctionTestRequest) -> PreflightView:
+        config = body.config
+        if set(config) != {
+            "source",
+            "input_schema",
+            "output_schema",
+            "approved_source_hash",
+        } or not isinstance(config.get("source"), str):
+            raise APIError(422, "PYTHON_CONFIG_INVALID", "Use the declared function configuration.")
+        issues: list[CheckIssue] = []
+        for name in ("input_schema", "output_schema"):
+            schema = config[name]
+            if not isinstance(schema, dict) or _input_schema_issues(schema):
+                issues.append(
+                    CheckIssue(
+                        code="PYTHON_SCHEMA_INVALID",
+                        path="/config/" + name,
+                        message="Use a supported explicit, bounded JSON schema.",
+                    )
+                )
+        issues.extend(
+            CheckIssue.model_validate(issue)
+            for issue in source_issues(
+                config["source"],
+                config["input_schema"] if isinstance(config["input_schema"], dict) else None,
+            )
+        )
+        if issues:
+            return PreflightView(valid=False, issues=issues, issue_count=len(issues))
+        issues.extend(input_issues(config["input_schema"], body.inputs))
+        issues.extend(sandbox_readiness(settings))
+        if issues:
+            return PreflightView(valid=False, issues=issues, issue_count=len(issues))
+        assert settings.sandbox_socket_path is not None
+        try:
+            output = SandboxClient(
+                settings.sandbox_socket_path,
+                expected_image_digest=settings.sandbox_image_digest,
+                expected_policy_version=settings.sandbox_policy_version,
+            ).execute(
+                config["source"],
+                body.inputs,
+                timeout_seconds=10,
+            )
+            issues = input_issues(config["output_schema"], output, "/output")
+        except SandboxError as error:
+            issues = [
+                CheckIssue(
+                    code=error.code,
+                    path="/source",
+                    message="The isolated test could not complete within its policy.",
+                )
+            ]
+            output = None
+        return PreflightView(
+            valid=not issues,
+            issues=issues,
+            issue_count=len(issues),
+            output=output if not issues else None,
+        )
+
     @router.post(
         "/workflows/{workflow_id}/functions/{node_id}/test",
         response_model=PreflightView,
@@ -269,67 +330,26 @@ def function_router(
                 raise APIError(404, "NODE_NOT_FOUND", "Save the function node before testing it.")
             if workflow.lifecycle_state != "ACTIVE":
                 raise APIError(409, "WORKFLOW_ARCHIVED", "Restore this workflow before testing.")
-            config = body.config
-            if set(config) != {
-                "source",
-                "input_schema",
-                "output_schema",
-                "approved_source_hash",
-            } or not isinstance(config.get("source"), str):
-                raise APIError(
-                    422, "PYTHON_CONFIG_INVALID", "Use the declared function configuration."
-                )
-            issues: list[CheckIssue] = []
-            for name in ("input_schema", "output_schema"):
-                schema = config[name]
-                if not isinstance(schema, dict) or _input_schema_issues(schema):
-                    issues.append(
-                        CheckIssue(
-                            code="PYTHON_SCHEMA_INVALID",
-                            path="/config/" + name,
-                            message="Use a supported explicit, bounded JSON schema.",
-                        )
-                    )
-            issues.extend(
-                CheckIssue.model_validate(issue)
-                for issue in source_issues(
-                    config["source"],
-                    config["input_schema"] if isinstance(config["input_schema"], dict) else None,
-                )
-            )
-            if issues:
-                return PreflightView(valid=False, issues=issues, issue_count=len(issues))
-            issues.extend(input_issues(config["input_schema"], body.inputs))
-            issues.extend(sandbox_readiness(settings))
-            if issues:
-                return PreflightView(valid=False, issues=issues, issue_count=len(issues))
-            assert settings.sandbox_socket_path is not None
-            try:
-                output = SandboxClient(
-                    settings.sandbox_socket_path,
-                    expected_image_digest=settings.sandbox_image_digest,
-                    expected_policy_version=settings.sandbox_policy_version,
-                ).execute(
-                    config["source"],
-                    body.inputs,
-                    timeout_seconds=10,
-                )
-                issues = input_issues(config["output_schema"], output, "/output")
-            except SandboxError as error:
-                issues = [
-                    CheckIssue(
-                        code=error.code,
-                        path="/source",
-                        message="The isolated test could not complete within its policy.",
-                    )
-                ]
-                output = None
-            return PreflightView(
-                valid=not issues,
-                issues=issues,
-                issue_count=len(issues),
-                output=output if not issues else None,
-            )
+            return run_function_test(body)
+
+        return await run_in_threadpool(test)
+
+    @router.post(
+        "/workspaces/{workspace_id}/functions/test",
+        response_model=PreflightView,
+        openapi_extra=command_schema(FunctionTestRequest),
+    )
+    async def test_unsaved_function(
+        workspace_id: UUID,
+        request: Request,
+        user: Annotated[Principal, Depends(principal)],
+    ) -> PreflightView:
+        security.check_csrf(request, user)
+        body = await command_body(request, FunctionTestRequest)
+
+        def test() -> PreflightView:
+            workflows.repository.require_editable_workspace(user.user_id, workspace_id)
+            return run_function_test(body)
 
         return await run_in_threadpool(test)
 

@@ -24,12 +24,14 @@ export function DraftPreview({
   definition,
   canRunWholeDraft,
   disabled,
+  hasPendingStepEdits = false,
 }: {
   workflowId: string;
   token: string;
   definition: WorkflowDefinition;
   canRunWholeDraft: boolean;
   disabled: boolean;
+  hasPendingStepEdits?: boolean;
 }) {
   const { session, workspace } = useWorkspace();
   const capture = useCommandScope(workspace.id);
@@ -106,6 +108,11 @@ export function DraftPreview({
           run.mutate();
         }}
       >
+        {hasPendingStepEdits && (
+          <p className="field-help">
+            Apply any open step edits you want to include in this preview.
+          </p>
+        )}
         <p className="field-help">
           Connector previews use approved read-only operations.
         </p>

@@ -510,7 +510,10 @@ def apply_operations(
 
 
 def publication_issues(
-    document: JsonObject, implementations: ImplementationRegistry | None = None
+    document: JsonObject,
+    implementations: ImplementationRegistry | None = None,
+    *,
+    preview: bool = False,
 ) -> ValidationResult:
     structural = validate_workflow(document)
     if not structural.valid:
@@ -545,7 +548,7 @@ def publication_issues(
     for index, node in enumerate(document["nodes"]):
         implementation = installed.get((node["type"], node["type_version"]))
         path = f"/nodes/{index}"
-        if node["type"] == "python.function":
+        if node["type"] == "python.function" and not preview:
             from conceptflowai.sandbox import source_hash
 
             if node["config"].get("approved_source_hash") != source_hash(node["config"]["source"]):
@@ -586,13 +589,19 @@ def publication_issues(
 
 
 def publication_snapshot(
-    document: JsonObject, revision: int, implementations: ImplementationRegistry | None = None
+    document: JsonObject,
+    revision: int,
+    implementations: ImplementationRegistry | None = None,
+    *,
+    preview: bool = False,
 ) -> PublicationSnapshot:
-    issues = publication_issues(document, implementations)
+    issues = publication_issues(document, implementations, preview=preview)
     if not issues.valid:
         raise WorkflowDocumentError(
-            "WORKFLOW_NOT_PUBLISHABLE",
-            "Resolve validation and installed-code blockers before publishing.",
+            "WORKFLOW_PREVIEW_INVALID" if preview else "WORKFLOW_NOT_PUBLISHABLE",
+            "Resolve the workflow issues before running a preview."
+            if preview
+            else "Resolve validation and installed-code blockers before publishing.",
             issues=issues.issues,
         )
     if type(revision) is not int or revision < 1:

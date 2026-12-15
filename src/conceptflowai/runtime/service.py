@@ -120,6 +120,8 @@ def prepare_run(
     requested_inputs: dict[str, Any],
     kernel: ExecutionKernel,
     limits: RunAdmissionLimits,
+    *,
+    preview: bool = False,
 ) -> PreparedRun:
     if retired_report_issues(revision.definition):
         raise KernelError("WORKFLOW_NODE_RETIRED")
@@ -132,6 +134,7 @@ def prepare_run(
         revision.definition_hash,
         revision.execution_hash,
         revision.pinned_dependencies,
+        preview=preview,
     )
     inputs = kernel.validate_inputs(revision.definition, requested_inputs)
     if any(
@@ -227,7 +230,7 @@ class RunService:
                 source_draft_edit_token="",
                 created_at=source.created_at,
             )
-            return revision, self._prepare(revision, source.inputs)
+            return revision, self._prepare(revision, source.inputs, preview=source.revision == 0)
 
         return self.repository.resume(
             user_id,
@@ -238,7 +241,9 @@ class RunService:
             prepare,
         )
 
-    def _prepare(self, revision: RevisionRecord, inputs: dict[str, Any]) -> PreparedRun:
+    def _prepare(
+        self, revision: RevisionRecord, inputs: dict[str, Any], *, preview: bool = False
+    ) -> PreparedRun:
         types = {node["type"] for node in revision.definition["nodes"]}
         if "python.function" in types:
             from conceptflowai.runtime.python_policy import require_python_runner
@@ -260,6 +265,7 @@ class RunService:
                 if self.settings.ai_node_external_processing
                 else (),
             ),
+            preview=preview,
         )
 
     def preview(
@@ -310,7 +316,9 @@ class RunService:
             definition = preview_through_node(definition, request.through_node_id)
         if any(node["type"] not in CONTROL_TYPES | JSON_NODE_TYPES for node in definition["nodes"]):
             raise KernelError("WORKFLOW_PREVIEW_READ_ONLY")
-        snapshot = publication_snapshot(definition, 1, self.kernel.installed_implementations())
+        snapshot = publication_snapshot(
+            definition, 1, self.kernel.installed_implementations(), preview=True
+        )
         if any(
             get_operation(node["config"]["operation_id"], require_implemented=True).effect != "read"
             for node in snapshot.definition["nodes"]
@@ -330,4 +338,4 @@ class RunService:
             source_draft_edit_token=token,
             created_at=datetime.now(UTC),
         )
-        return revision, self._prepare(revision, request.inputs)
+        return revision, self._prepare(revision, request.inputs, preview=True)

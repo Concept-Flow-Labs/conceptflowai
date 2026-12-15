@@ -81,7 +81,7 @@ export function FunctionGeneration({
     source?: WorkflowDefinition,
   ) => Promise<void>;
   onBusy: (id: string, busy: boolean) => void;
-  onCodeEditing: (id: string, dirty: boolean) => void;
+  onCodeEditing: (id: string, source: string | null) => void;
   onActivity: (id: string, message: string) => void;
   onAutomaticSettled: (id: string) => void;
   onShowSettings: () => void;
@@ -232,7 +232,7 @@ export function FunctionGeneration({
       if (!workflowId) showJob("");
       if (reviewing) {
         setSourceEdit(null);
-        onCodeEditing(node.id, false);
+        onCodeEditing(node.id, null);
         onActivity(
           node.id,
           workflowId
@@ -376,7 +376,7 @@ export function FunctionGeneration({
 
   function editSource(value: string) {
     setSourceEdit(value === storedSource ? null : value);
-    onCodeEditing(node.id, value !== storedSource);
+    onCodeEditing(node.id, value === storedSource ? null : value);
     if (reviewing) showJob("");
     generate.reset();
     apply.reset();

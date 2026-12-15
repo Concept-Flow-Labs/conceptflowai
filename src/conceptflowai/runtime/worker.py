@@ -352,12 +352,17 @@ class RuntimeWorker:
         if claim is None:
             return False
         step, run = claim.step, claim.run
+        preview = run.revision == 0
         phase = "snapshot"
         try:
             if retired_report_issues(run.definition):
                 raise KernelError("WORKFLOW_NODE_RETIRED")
             self.kernel.verify_snapshot(
-                run.definition, run.definition_hash, run.execution_hash, run.pinned_dependencies
+                run.definition,
+                run.definition_hash,
+                run.execution_hash,
+                run.pinned_dependencies,
+                preview=preview,
             )
             inputs = self.kernel.validate_inputs(run.definition, run.inputs)
             binding_run_id = run.binding_run_id or run.id
@@ -388,7 +393,7 @@ class RuntimeWorker:
                 run.definition,
                 step.node_id,
                 resolved,
-                NodeContext(run.id, run.workspace_id, step.id, claim.attempt_id),
+                NodeContext(run.id, run.workspace_id, step.id, claim.attempt_id, preview=preview),
                 timeout_seconds=timeout,
                 heartbeat=lambda: (
                     (stopping is None or not stopping.is_set())

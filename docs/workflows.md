@@ -13,10 +13,10 @@ For a new workflow, expand **Test workflow** and choose **Run preview** with
 typed inputs. The result appears in the builder. Follow **Open preview details
 in a new tab** to see step results and which branch routes were skipped. Use
 **Save draft** when you want to add the workflow to the library. Unsaved
-edits live in the current builder tab. In a saved workflow, expand **Run draft
-preview** once validation passes. Both previews allow read-only connector
-operations. Choose **Publish saved draft** when you are ready to create a fixed
-version.
+edits live in the current builder tab. In a saved workflow, use **Run draft
+preview** for the saved version or **Test workflow** for current canvas edits.
+Previews can run Python before source approval and allow read-only connector
+operations. Approve Python source before publishing a fixed version.
 
 Select a node on the canvas to open its setup. Use Tab to focus a node and
 Enter to select it. Drag nodes to arrange the canvas and connect compatible
@@ -204,7 +204,7 @@ step**, then choose **Connect**. Choose steps from **Available steps**. Action, 
 steps require their corresponding deployment capability.
 
 **Save draft** preserves settings and node positions, including incomplete work.
-**Draft validation** lists issues to resolve before publication, such as a
+The **Publication checks** section lists issues to resolve before publication, such as a
 missing connection or a reference to a deleted step. Once the draft is valid,
 choose **Publish saved draft**. [Run the published version](#save-publish-and-run)
 
@@ -277,7 +277,7 @@ the merge as the workflow’s **Result step**.
 2. Select a step to change its settings, or use **Workflow details** to edit
    **Name** and **Description**. Apply any step settings and choose **Save draft**.
    The library displays the saved name and description when you return.
-3. When you want to run the changes, resolve any issues under **Draft validation**
+3. When you want to publish the changes, resolve any issues under **Publication checks**
    and choose **Publish saved draft**. Earlier revisions and their runs retain
    the workflow definition they used.
 
@@ -300,15 +300,14 @@ In graph workflows, Action Nodes run Python in isolation. To generate and review
    **Save reviewed code**. Use `main(**kwargs)` for named object fields or
    `main(inputs)` for the whole value. Return a JSON-compatible value.
 3. Choose **Schemas, approval & testing** to see the declared schemas and
-   source. Choose **Apply function settings** after editing the schemas.
-   In a saved workflow, you can test the Action on its own. Save your changes,
-   enter **Test input (JSON value)** and choose **Test function**. The test
-   executes the source in isolation and validates the result for those inputs.
-4. Select the source review checkbox and choose **Approve reviewed source**
-   and **Apply function settings**. In a new workflow, use **Test workflow**
-   to run through the Action before choosing **Save draft**. Editing or
-   regenerating the code clears approval.
-5. Review **Draft validation**, choose the **Result step** and **Download
+   source. Open **Test this Action**, enter an input and choose **Test function**.
+   The test runs the current Python code in isolation and validates the result.
+   It can use schema edits from the inspector before you apply them. To use
+   those schema edits in the whole workflow, choose **Apply function settings**.
+4. When you want to publish, expand **Review source for publication**, select
+   the review checkbox, and choose **Approve reviewed source** and **Apply function settings**.
+   Editing or regenerating the code clears approval.
+5. Review **Publication checks**, choose the **Result step** and **Download
    format**, and publish. On the workflow page, supply the typed inputs and
    choose **Validate before Run**, then **Run validated version**.
 
@@ -363,7 +362,7 @@ Action that adapts the data. The generator treats missing values as runtime inpu
 connection or available capability prevents generation, the Action shows the
 blocker.
 
-Resolve **Draft validation** issues and approve the exact source before
+Resolve **Publication checks** issues and approve the exact source before
 publishing. Draft generation does not publish or run the workflow.
 
 Action generation sends requirements, saved Action schemas and declared schemas
@@ -374,13 +373,13 @@ AI review accepts up to 16 KiB of source. The review keeps the schemas fixed and
 checks formatting, syntax, the `main` signature and likely runtime issues. The
 server compiles the response and verifies the signature before it can be saved
 with an updated Action name.
-**Test function** runs saved source with inputs you supply.
+**Test function** runs the current Action code with inputs you supply.
 
 Use **Settings** to change the model or external-processing permission.
 
 ## Validate before running
 
-Draft validation checks the graph, bindings, node settings, input/output schemas,
+Publication validation checks the graph, bindings, node settings, input/output schemas,
 Python syntax/signature and reviewed-source hashes. It reports node/field paths
 and source locations where available. Incomplete drafts can still be saved;
 publication requires valid contracts and explicit source review.
@@ -403,7 +402,7 @@ For workflows in the graph editor, use the steps below. The guided builder uses
 [Run Workflow and Save and publish](#create-a-workflow).
 
 In the canvas, apply your step settings, then choose **Save draft**. Review
-**Draft validation** and resolve any issues before choosing **Publish saved
+**Publication checks** and resolve any issues before choosing **Publish saved
 draft**. Publication creates a fixed revision that you can run repeatedly.
 Choose **Open workflow and runs** to run the current published version.
 
@@ -428,8 +427,8 @@ Saved drafts survive reloads. A conflicting edit from another tab requires
 
 ### Run through a step
 
-Open **Test workflow** in a new workflow or **Run draft preview** in a saved
-workflow. Under **Preview scope**, choose
+Open **Test workflow** on the canvas or **Run draft preview** for a saved
+draft. Under **Preview scope**, choose
 **Run through** followed by the step name. Supply the workflow's typed inputs,
 then choose **Run through step**. The preview starts at the workflow entry,
 executes the steps needed to reach the selected step, and shows its value as

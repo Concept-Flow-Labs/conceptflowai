@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -21,8 +22,78 @@ from tests.integration.test_workflow_api import api, headers, workspace
 from tests.integration.test_workflow_library import library
 from tests.integration.test_workflow_lifecycle import identity_database as identity_database
 from tests.unit.test_ai_node import definition as ai_definition
+from tests.unit.test_python_function_workflow import definition as python_definition
 
 pytestmark = pytest.mark.integration
+
+
+def test_unapproved_action_runs_in_an_unsaved_preview_and_cannot_publish(
+    runtime_engine: Engine,
+    runtime_database_url: str,
+    admin_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    image = "sha256:" + "a" * 64
+    kernel = installed_kernel(python_image_digest=image)
+    graph = python_definition()
+    graph["nodes"][0]["config"]["approved_source_hash"] = ""
+    sandbox = Mock()
+    sandbox.execute.return_value = {"result": 8}
+    monkeypatch.setattr("conceptflowai.runtime.functions.SandboxClient", Mock(return_value=sandbox))
+    monkeypatch.setattr(
+        "conceptflowai.runtime.python_policy.require_python_runner", lambda _settings: None
+    )
+    worker_engine = create_database_engine(
+        admin_engine.url.set(
+            username="conceptflowai_runtime_worker", password="conceptflowai-runtime-worker-local"
+        ).render_as_string(hide_password=False)
+    )
+    try:
+        settings = RuntimeWorkerSettings(
+            _env_file=None,
+            runtime_database_url=worker_engine.url.render_as_string(hide_password=False),
+            redis_url="redis://localhost/0",
+            python_nodes_enabled=True,
+            sandbox_image_digest=image,
+            sandbox_socket_path="/fixture/runner.sock",
+        )
+        worker = RuntimeWorker(settings, RuntimeJobs(worker_engine), kernel)
+        with api(runtime_engine, runtime_database_url, runtime_kernel=kernel) as client:
+            sign_in(client)
+            path = f"/api/v1/workspaces/{workspace(client)}"
+            for scope in ({}, {"through_node_id": graph["entry_node_id"]}):
+                preview = client.post(
+                    path + "/preview-run",
+                    headers=headers(client, key=uuid4().hex),
+                    json={"definition": graph, "inputs": {"value": 4}, **scope},
+                )
+                assert preview.status_code == 202, preview.text
+                assert preview.json()["workflow_id"] is None
+                assert worker.run_once()
+                run = client.get(preview.headers["location"]).json()
+                assert run["state"] == "SUCCEEDED", run
+                assert run["outputs"] == {"result": {"result": 8}}
+            assert library(client, workspace(client), state="all") == []
+            created = client.post(
+                path + "/workflows",
+                headers=headers(client, key=uuid4().hex),
+                json={"definition": graph},
+            )
+            assert created.status_code == 201, created.text
+            workflow_url = f"/api/v1/workflows/{created.json()['workflow']['id']}"
+            publish = client.post(
+                workflow_url + "/publish",
+                headers=headers(client, created.headers["etag"], uuid4().hex),
+            )
+            assert publish.status_code == 422, publish.text
+            assert any(
+                issue["code"] == "PYTHON_REVIEW_REQUIRED"
+                for issue in publish.json()["error"]["issues"]
+            )
+            saved = client.get(workflow_url + "/draft").json()["definition"]
+            assert saved["nodes"][0]["config"]["approved_source_hash"] == ""
+    finally:
+        worker_engine.dispose()
 
 
 def test_unnamed_draft_runs_privately_then_publishes_and_can_be_renamed(

@@ -431,6 +431,8 @@ const fallbackMessages: Record<string, string> = {
     "Check the connector write and its recorded outcome in the source run before starting new work.",
   WORKFLOW_NOT_PUBLISHABLE:
     "Resolve the highlighted workflow settings before publishing.",
+  WORKFLOW_PREVIEW_INVALID:
+    "Resolve the highlighted workflow issues before running a preview.",
   ARTIFACT_NOT_READY:
     "The file is still being validated. Its preview will appear when it is ready.",
   INPUT_EXPIRED: "This file has expired. Upload a fresh copy to continue.",

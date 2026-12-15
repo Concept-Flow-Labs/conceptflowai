@@ -141,9 +141,11 @@ function render(
           <AiSettingsPage />
         ) : (
           <PythonFunctionEditor
-            node={definition.nodes[0]}
-            workflowId="workflow"
-            saved
+            node={{
+              ...definition.nodes[0],
+              config: { ...definition.nodes[0].config, source },
+            }}
+            workflowId=""
             disabled={false}
             onApply={() => {}}
             onDirty={() => {}}
@@ -201,6 +203,7 @@ describe("function authoring and admission views", () => {
       /<textarea[^>]+id="function-source-main"[^>]+readonly=""/i,
     );
     expect(inspector).toContain("Generated function");
+    expect(inspector).toContain("Test this Action");
     expect(inspector).toContain("Source is not approved");
     expect(inspector).toMatch(/disabled="">Approve reviewed source/);
   });
@@ -213,6 +216,14 @@ describe("function authoring and admission views", () => {
     expect(editor).toContain("&lt;result&gt;");
     expect(editor).not.toContain("readonly");
     expect(html).toContain("action-python-editor");
+  });
+  it("enables an isolated test with unsaved, unapproved source", () => {
+    const source = "def main(inputs):\n    return inputs\n";
+    const html = render("inspector", false, [], "", false, source);
+    expect(html).toContain(
+      '<button type="button" class="button button-secondary">Test function</button>',
+    );
+    expect(html).not.toContain("Save the draft before testing");
   });
   it("enables generation with requirements and globally configured AI", () => {
     const html = render(

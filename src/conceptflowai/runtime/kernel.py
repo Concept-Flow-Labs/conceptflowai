@@ -97,6 +97,7 @@ class NodeContext:
     attempt_id: UUID
     cancelled: Callable[[], bool] = field(default=_not_cancelled, repr=False)
     heartbeat: Callable[[], bool] = field(default=_heartbeat_ok, repr=False)
+    preview: bool = False
 
     def checkpoint(self) -> None:
         if self.cancelled():
@@ -201,12 +202,17 @@ class ExecutionKernel:
         definition_hash: str,
         execution_hash: str,
         pinned_dependencies: list[JsonObject],
+        *,
+        preview: bool = False,
     ) -> tuple[str, ...]:
         self._verify_installed_code()
         order = self._order(definition)
         try:
             snapshot = publication_snapshot(
-                definition, definition["revision"], self.installed_implementations()
+                definition,
+                definition["revision"],
+                self.installed_implementations(),
+                preview=preview,
             )
         except (WorkflowDocumentError, KeyError, TypeError, ValueError, RecursionError):
             raise KernelError("NODE_IMPLEMENTATION_UNAVAILABLE") from None

@@ -261,7 +261,10 @@ function GraphBuilder({
   const [canvasSettingsEditing, setCanvasSettingsEditing] = useState<
     string | null
   >(null);
-  const [codeEditing, setCodeEditing] = useState<string | null>(null);
+  const [codeEditing, setCodeEditing] = useState<{
+    nodeId: string;
+    source: string;
+  } | null>(null);
   const [localError, setLocalError] = useState<unknown>(null);
   const [activeAction, setActiveAction] = useState<string | null>(null);
   const [automaticActions, setAutomaticActions] = useState<string[]>([]);
@@ -290,11 +293,18 @@ function GraphBuilder({
       busy ? id : previous === id ? null : previous,
     );
   }, []);
-  const trackCodeEdits = useCallback((id: string, dirty: boolean) => {
-    setCodeEditing((previous) =>
-      dirty ? id : previous === id ? null : previous,
-    );
-  }, []);
+  const trackCodeEdits = useCallback(
+    (nodeId: string, source: string | null) => {
+      setCodeEditing((previous) =>
+        source !== null
+          ? { nodeId, source }
+          : previous?.nodeId === nodeId
+            ? null
+            : previous,
+      );
+    },
+    [],
+  );
   const finishAutomatic = useCallback((id: string) => {
     setAutomaticActions((previous) =>
       previous.includes(id) ? previous.filter((item) => item !== id) : previous,
@@ -556,6 +566,25 @@ function GraphBuilder({
     staleCommand;
   const graphLocked =
     locked || settingsDirty || !!activeAction || !!codeEditing;
+  const previewDefinition = useMemo(() => {
+    const definition = editing?.value;
+    if (!definition || !codeEditing) return definition;
+    return {
+      ...definition,
+      nodes: definition.nodes.map((node) =>
+        node.id === codeEditing.nodeId && node.type === "python.function"
+          ? {
+              ...node,
+              config: {
+                ...node.config,
+                source: codeEditing.source,
+                approved_source_hash: "",
+              },
+            }
+          : node,
+      ),
+    };
+  }, [editing?.value, codeEditing]);
   const selected = editing?.value.nodes.find((node) => node.id === selectedId);
   function trackCanvasSettings(id: string, dirty: boolean) {
     setCanvasSettingsEditing(dirty ? id : null);
@@ -664,7 +693,7 @@ function GraphBuilder({
               disabled={
                 locked ||
                 settingsDirty ||
-                (!!codeEditing && codeEditing !== node.id) ||
+                (!!codeEditing && codeEditing.nodeId !== node.id) ||
                 (!!activeAction && activeAction !== node.id) ||
                 (!!automaticActions[0] && automaticActions[0] !== node.id)
               }
@@ -1890,14 +1919,13 @@ function GraphBuilder({
                           ? testSource
                           : undefined
                       }
-                      saved={
-                        !dirty &&
-                        !!(
-                          draft.data?.value.definition as
-                            WorkflowDefinition | undefined
-                        )?.nodes.find((node) => node.id === selected.id)
-                      }
                       disabled={locked || !!activeAction || !!codeEditing}
+                      testDisabled={!canEdit}
+                      editedSource={
+                        codeEditing?.nodeId === selected.id
+                          ? codeEditing.source
+                          : undefined
+                      }
                       onDirty={setSettingsDirty}
                       onApply={(changes) =>
                         commit([
@@ -2100,10 +2128,29 @@ function GraphBuilder({
             {workflowFields}
           </div>
         )}
+        <h2 id="graph-validation-heading">Workflow validation</h2>
+        {canEdit && previewDefinition && previewDefinition.nodes.length > 0 && (
+          <DraftPreview
+            key={editing.token}
+            workflowId={
+              dirty ||
+              settingsDirty ||
+              codeEditing ||
+              activeAction ||
+              conflict ||
+              staleCommand
+                ? ""
+                : workflowId
+            }
+            token={editing.token}
+            definition={previewDefinition}
+            canRunWholeDraft
+            disabled={hasFileSteps(previewDefinition)}
+            hasPendingStepEdits={settingsDirty}
+          />
+        )}
         <div>
-          <h2 id="graph-validation-heading">
-            {workflowId ? "Draft validation" : "Workflow validation"}
-          </h2>
+          <h3>Publication checks</h3>
           <p className="muted">
             {!workflowId
               ? "The server checks steps and inputs when you run a preview."
@@ -2147,18 +2194,6 @@ function GraphBuilder({
           error={validation.error}
           onRetry={() => void validation.refetch()}
         />
-        {canEdit && (workflowId ? !dirty : editing.value.nodes.length > 0) && (
-          <DraftPreview
-            key={editing.token}
-            workflowId={workflowId}
-            token={editing.token}
-            definition={editing.value}
-            canRunWholeDraft={
-              workflowId ? validation.data?.publishable === true : true
-            }
-            disabled={graphLocked}
-          />
-        )}
         <div className="heading-actions">
           <button
             type="button"

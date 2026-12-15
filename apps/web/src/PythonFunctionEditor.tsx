@@ -4,16 +4,32 @@ import { useWorkspace } from "./App";
 import { mutationHeaders, request, sha256 } from "./api";
 import type { WorkflowNode } from "./graph";
 import { SchemaEditor, ValidationIssues } from "./FunctionFields";
-import { parseJson, schemaValid, type FunctionCheck } from "./functionSchemas";
+import {
+  isObject,
+  parseJson,
+  schemaValid,
+  type FunctionCheck,
+} from "./functionSchemas";
 import { reviewedSourceHash } from "./functionRuns";
 import { ErrorNotice } from "./ui";
 import { actionInputQuery, type ActionTestSource } from "./actionRunInput";
+import { inputExample } from "./guidedWorkflow";
+
+function stringFromJson(text: string): string {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "string" ? value : "";
+  } catch {
+    return "";
+  }
+}
 
 export function PythonFunctionEditor({
   node,
   workflowId,
-  saved,
   disabled,
+  testDisabled = disabled,
+  editedSource,
   onApply,
   onDirty,
   onShowCode,
@@ -21,15 +37,17 @@ export function PythonFunctionEditor({
 }: {
   node: WorkflowNode;
   workflowId: string;
-  saved: boolean;
   disabled: boolean;
+  testDisabled?: boolean;
+  editedSource?: string;
   onApply: (changes: Record<string, unknown>) => void;
   onDirty: (dirty: boolean) => void;
   onShowCode: () => void;
   testSource?: ActionTestSource;
 }) {
-  const { session } = useWorkspace();
+  const { session, workspace } = useWorkspace();
   const source = String(node.config.source ?? "");
+  const testSourceCode = editedSource ?? source;
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const [input, setInput] = useState(
@@ -52,23 +70,32 @@ export function PythonFunctionEditor({
   );
   const loadingCaptured =
     !!testSource && captured.isPending && editedTestInputs === undefined;
-  const testInputs = editedTestInputs ?? captured.data ?? "{}";
-  function config() {
+  const stringInput =
+    isObject(node.config.input_schema) &&
+    node.config.input_schema.type === "string";
+  const rawInputs =
+    editedTestInputs ??
+    captured.data ??
+    inputExample(node.config.input_schema) ??
+    (stringInput ? '""' : "{}");
+  const displayedInput = stringInput ? stringFromJson(rawInputs) : rawInputs;
+  const testInputs = stringInput ? JSON.stringify(displayedInput) : rawInputs;
+  function config(code = source) {
     const inputSchema = parseJson(input),
       outputSchema = parseJson(output);
     if (!schemaValid(inputSchema) || !schemaValid(outputSchema))
       throw new Error(
         "Declare valid input and output schemas before applying or testing.",
       );
-    if (!source.trim() || new TextEncoder().encode(source).length > 65536)
+    if (!code.trim() || new TextEncoder().encode(code).length > 65536)
       throw new Error(
         "Use function source within 64 KiB, defining main(inputs) or main(**kwargs).",
       );
     return {
-      source,
+      source: code,
       input_schema: inputSchema,
       output_schema: outputSchema,
-      approved_source_hash: approved,
+      approved_source_hash: code === source ? approved : "",
     };
   }
   function change(action: () => void) {
@@ -80,19 +107,18 @@ export function PythonFunctionEditor({
   }
   const test = useMutation({
     mutationFn: async () => {
-      const value = config();
+      const value = config(testSourceCode);
       parseJson(testInputs);
-      return (
-        await request<FunctionCheck>(
-          `/api/v1/workflows/${workflowId}/functions/${node.id}/test`,
-          {
-            method: "POST",
-            headers: mutationHeaders(session.csrf_token),
-            // Keep JSON numbers such as 1.0 intact for the Python function.
-            body: `{"config":${JSON.stringify(value)},"inputs":${testInputs}}`,
-          },
-        )
-      ).value;
+      const { value: result } = await request<FunctionCheck>(
+        `/api/v1/workspaces/${workspace.id}/functions/test`,
+        {
+          method: "POST",
+          headers: mutationHeaders(session.csrf_token),
+          // Keep JSON numbers such as 1.0 intact for the Python function.
+          body: `{"config":${JSON.stringify(value)},"inputs":${testInputs}}`,
+        },
+      );
+      return { result, source: testSourceCode };
     },
   });
   async function submit(event: FormEvent) {
@@ -123,6 +149,8 @@ export function PythonFunctionEditor({
       setError(failure);
     }
   }
+  const testResult =
+    test.data?.source === testSourceCode ? test.data.result : undefined;
   return (
     <div className="node-config-form">
       <form onSubmit={(event) => void submit(event)}>
@@ -146,9 +174,7 @@ export function PythonFunctionEditor({
             />
           </details>
           <div>
-            <label htmlFor={`function-source-${node.id}`}>
-              Saved Python source
-            </label>
+            <label htmlFor={`function-source-${node.id}`}>Python source</label>
             <textarea
               id={`function-source-${node.id}`}
               className="mono"
@@ -158,28 +184,31 @@ export function PythonFunctionEditor({
               placeholder="Generate this function from the Action’s requirements."
               readOnly
             />
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={reviewed}
-                onChange={(event) => setReviewed(event.target.checked)}
-              />
-              I reviewed this exact source, its calculations and declared
-              inputs/outputs.
-            </label>
-            <button
-              type="button"
-              className="button button-secondary"
-              disabled={!reviewed || !source.trim()}
-              onClick={() => void approve()}
-            >
-              Approve reviewed source
-            </button>
-            <p className="field-help">
-              {approved
-                ? `Approval recorded: ${approved.slice(0, 12)}… The server verifies this exact source hash before publication. Apply the function settings.`
-                : "Source is not approved. Generation never grants approval; source edits clear it."}
-            </p>
+            <details>
+              <summary>Review source for publication</summary>
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={reviewed}
+                  onChange={(event) => setReviewed(event.target.checked)}
+                />
+                I reviewed this exact source, its calculations and declared
+                inputs/outputs.
+              </label>
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={!reviewed || !source.trim()}
+                onClick={() => void approve()}
+              >
+                Approve reviewed source
+              </button>
+              <p className="field-help">
+                {approved
+                  ? `Approval recorded: ${approved.slice(0, 12)}… The server verifies this exact source hash before publication. Apply the function settings.`
+                  : "Source is not approved. Generation never grants approval; source edits clear it."}
+              </p>
+            </details>
           </div>
           <button className="button" disabled={!dirty}>
             Apply function settings
@@ -187,13 +216,13 @@ export function PythonFunctionEditor({
         </fieldset>
       </form>
       <ErrorNotice error={error} />
-      {!workflowId && (
-        <p className="field-help">
-          Approve the reviewed source and apply the function settings, then use
-          Test workflow to run this Action.
-        </p>
-      )}
-      <section aria-label="Test function" hidden={!workflowId}>
+      <details>
+        <summary>Test this Action</summary>
+        {editedSource !== undefined && (
+          <p className="field-help">
+            This test uses the Python code currently in the editor.
+          </p>
+        )}
         {testSource && (
           <>
             <p className="field-help" role="status">
@@ -210,53 +239,61 @@ export function PythonFunctionEditor({
           </>
         )}
         <label htmlFor={`function-test-${node.id}`}>
-          Test input (JSON value)
+          {stringInput ? "Test input" : "Test input (JSON value)"}
         </label>
         <textarea
           id={`function-test-${node.id}`}
           className="mono"
           rows={4}
-          disabled={disabled}
-          value={testInputs}
+          disabled={testDisabled}
+          value={displayedInput}
           onChange={(event) => {
-            setTestInputs(event.target.value);
+            setTestInputs(
+              stringInput
+                ? JSON.stringify(event.target.value)
+                : event.target.value,
+            );
             test.reset();
           }}
         />
         <button
           type="button"
           className="button button-secondary"
-          disabled={disabled || !saved || test.isPending || loadingCaptured}
+          disabled={
+            testDisabled ||
+            !testSourceCode.trim() ||
+            test.isPending ||
+            loadingCaptured
+          }
           onClick={() => test.mutate()}
         >
           {test.isPending ? "Testing in isolation…" : "Test function"}
         </button>
-        {!saved && (
+        {!testSourceCode.trim() && (
           <p className="field-help">
-            Save the draft before testing. Generation saves the Action’s
-            requirements automatically.
+            Generate or apply Python code to test this Action.
           </p>
         )}
         <ErrorNotice error={test.error} />
-        {test.data && (
+        {testResult && (
           <>
             <ValidationIssues
-              issues={test.data.issues}
-              count={test.data.issue_count}
+              issues={testResult.issues}
+              count={testResult.issue_count}
             />
-            {test.data.valid && (
+            {testResult.valid && (
               <>
                 <p className="success-text">Test passed for these inputs.</p>
                 <pre
                   style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
                 >
-                  {JSON.stringify(test.data.output, null, 2)}
+                  {JSON.stringify(testResult.output, null, 2)}
                 </pre>
               </>
             )}
           </>
         )}
-      </section>
+      </details>
       <button
         type="button"
         className="button button-secondary"
